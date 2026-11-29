@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(retroZ
+    VERSION 0.1.0
+    DESCRIPTION "A ZSNES-styled libretro frontend"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    # 13.3 is the first macOS whose libc++ ships std::format's floating-point support.
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
+option(RETROZ_BUILD_TESTS "Build the unit test suite" ON)
+option(RETROZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(RETROZ_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerWarnings)
+include(Dependencies)
+
+if(RETROZ_SANITIZE)
+    if(MSVC)
+        message(FATAL_ERROR "RETROZ_SANITIZE is only supported with GCC/Clang")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/Version.h" @ONLY)
+
+# ---------------------------------------------------------------------------
+# retroz_lib: everything except main(), shared by the executable and the tests.
+# ---------------------------------------------------------------------------
+add_library(retroz_lib STATIC
+    src/app/App.cpp
+    src/app/CommandLine.cpp
+    src/platform/Platform.cpp
+    src/util/Log.cpp
+)
+target_include_directories(retroz_lib PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro)
+retroz_set_warnings(retroz_lib)
+
+# ---------------------------------------------------------------------------
+# retroz: the application.
+# ---------------------------------------------------------------------------
+add_executable(retroz src/main.cpp)
+target_link_libraries(retroz PRIVATE retroz_lib)
+retroz_set_warnings(retroz)
+
+if(TARGET SDL3::SDL3-shared AND WIN32)
+    # Put SDL3.dll next to retroz.exe so it runs straight from the build tree.
+    add_custom_command(TARGET retroz POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:SDL3::SDL3-shared> $<TARGET_FILE_DIR:retroz>)
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(RETROZ_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

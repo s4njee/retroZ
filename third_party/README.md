@@ -1,0 +1,19 @@
+# Third-party code
+
+Everything in this directory is vendored unmodified. Each entry records where it came from so it can be updated deliberately.
+
+| Directory | What | Source | Version | License |
+|---|---|---|---|---|
+| `libretro/` | `libretro.h` core API header | https://github.com/libretro/libretro-common (`include/libretro.h`) | commit `ae22debd425c33fe355ac2e51d9a140d7e8b3fa6` | MIT (see header) |
+| `doctest/` | doctest single-header test framework | https://github.com/doctest/doctest (`doctest/doctest.h`) | tag `v2.5.3` | MIT (`doctest/LICENSE.txt`) |
+| `glad/` | OpenGL 3.3 core function loader (generated) | glad2 generator, https://github.com/Dav1dde/glad | glad2 `2.0.8` | Generated code: public domain / CC0. `khrplatform.h`: MIT (Khronos) |
+
+## Regenerating glad
+
+```bash
+python3 -m venv /tmp/gladenv
+/tmp/gladenv/bin/pip install glad2==2.0.8
+/tmp/gladenv/bin/glad --api gl:core=3.3 --out-path third_party/glad c --loader
+```
+
+retroZ targets GL 3.3 core (4.1 core on macOS). The loader covers 3.3 core plus all extensions, so libretro hardware-render cores can resolve what they need through `get_proc_address`.

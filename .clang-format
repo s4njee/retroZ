@@ -1,0 +1,14 @@
+# Formatting is checked in CI with clang-format 23.1.4 (pip install clang-format==23.1.4).
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AlwaysBreakTemplateDeclarations: Yes
+FixNamespaceComments: true
+IncludeBlocks: Preserve
+PointerAlignment: Left
+SortIncludes: CaseSensitive

@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Packages SDL3 needs to build its X11, Wayland, audio and gamepad backends on Linux.
+  LINUX_SDL_DEPS: >-
+    ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+    libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev
+    libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev
+    libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux GCC,          os: ubuntu-24.04,  preset: linux-debug,       smoke: true }
+          - { name: Linux Clang,        os: ubuntu-24.04,  preset: linux-clang-debug, smoke: false }
+          - { name: Linux ASan+UBSan,   os: ubuntu-24.04,  preset: linux-asan,        smoke: false }
+          - { name: Windows MSVC,       os: windows-latest, preset: windows-debug,    smoke: false }
+          - { name: macOS Universal,    os: macos-latest,  preset: macos-debug,       smoke: false }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_SDL_DEPS xvfb mesa-utils libgl1-mesa-dri
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Cache downloaded dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/${{ matrix.preset }}/_deps
+          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DRETROZ_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+      - name: Window smoke test (Xvfb + Mesa llvmpipe)
+        if: matrix.smoke
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ./build/${{ matrix.preset }}/retroz --smoke-frames 120 --verbose
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: retroz-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/retroz
+            build/${{ matrix.preset }}/retroz.exe
+            build/${{ matrix.preset }}/*.dll
+          if-no-files-found: error
+
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install clang-format==23.1.4
+      - name: Check formatting
+        run: |
+          git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' \
+            | xargs clang-format --dry-run --Werror
+
+  tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_SDL_DEPS clang
+          pipx install clang-tidy==23.1.4
+      - name: Configure (generates compile_commands.json)
+        run: cmake --preset linux-clang-debug
+      - name: Run clang-tidy
+        run: |
+          git ls-files 'src/*.cpp' \
+            | xargs clang-tidy -p build/linux-clang-debug --quiet

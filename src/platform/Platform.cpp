@@ -1,0 +1,122 @@
+#include "platform/Platform.h"
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+
+#include <algorithm>
+#include <cctype>
+
+namespace fs = std::filesystem;
+
+namespace retroz::platform {
+namespace {
+
+constexpr const char* kOrgName = "retroZ";
+constexpr const char* kAppName = "retroZ";
+
+// "/a/b/" -> "/a/b" so filename()/parent_path() behave.
+fs::path withoutTrailingSeparator(const fs::path& p) {
+    fs::path normal = p.lexically_normal();
+    if (!normal.has_filename() && normal.has_parent_path() && normal != normal.root_path()) {
+        normal = normal.parent_path();
+    }
+    return normal;
+}
+
+std::string lowercase(std::string s) {
+    std::ranges::transform(s, s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+void appendUnique(std::vector<fs::path>& out, const fs::path& p) {
+    if (p.empty()) return;
+    const fs::path normal = withoutTrailingSeparator(p);
+    if (std::ranges::find(out, normal) == out.end()) out.push_back(normal);
+}
+
+} // namespace
+
+std::string_view osName(Os os) {
+    switch (os) {
+    case Os::Linux: return "Linux";
+    case Os::Windows: return "Windows";
+    case Os::MacOS: return "macOS";
+    }
+    return "?";
+}
+
+std::string_view dynamicLibraryExtension(Os os) {
+    switch (os) {
+    case Os::Windows: return ".dll";
+    case Os::MacOS: return ".dylib";
+    case Os::Linux: return ".so";
+    }
+    return "";
+}
+
+bool isDynamicLibrary(const fs::path& path, Os os) {
+    std::string ext = pathToUtf8(path.extension());
+    const std::string_view expected = dynamicLibraryExtension(os);
+    if (os == Os::Linux) return ext == expected;
+    return lowercase(std::move(ext)) == expected;
+}
+
+fs::path pathFromUtf8(std::string_view utf8) {
+    std::u8string u8(utf8.size(), u8'\0');
+    std::ranges::transform(utf8, u8.begin(), [](char c) { return static_cast<char8_t>(c); });
+    return fs::path(u8);
+}
+
+std::string pathToUtf8(const fs::path& path) {
+    const std::u8string u8 = path.u8string();
+    std::string out(u8.size(), '\0');
+    std::ranges::transform(u8, out.begin(), [](char8_t c) { return static_cast<char>(c); });
+    return out;
+}
+
+std::vector<fs::path> coreSearchPaths(Os os, const fs::path& exeDir, const fs::path& userDataDir) {
+    std::vector<fs::path> out;
+
+    if (!userDataDir.empty()) appendUnique(out, withoutTrailingSeparator(userDataDir) / "cores");
+
+    if (!exeDir.empty()) {
+        const fs::path exe = withoutTrailingSeparator(exeDir);
+        if (os == Os::MacOS && exe.filename() == "Resources" &&
+            exe.parent_path().filename() == "Contents") {
+            // retroZ.app/Contents/Resources -> retroZ.app/Contents/PlugIns/cores
+            appendUnique(out, exe.parent_path() / "PlugIns" / "cores");
+        }
+        appendUnique(out, exe / "cores");
+    }
+
+    if (os == Os::Linux) {
+        appendUnique(out, "/usr/lib/libretro");
+        appendUnique(out, "/usr/lib64/libretro");
+        appendUnique(out, "/usr/lib/x86_64-linux-gnu/libretro");
+        appendUnique(out, "/usr/lib/aarch64-linux-gnu/libretro");
+        appendUnique(out, "/usr/local/lib/libretro");
+    }
+
+    return out;
+}
+
+fs::path userDataDir() {
+    char* raw = SDL_GetPrefPath(kOrgName, kAppName);
+    if (!raw) return {};
+    fs::path result = withoutTrailingSeparator(pathFromUtf8(raw));
+    SDL_free(raw);
+    return result;
+}
+
+fs::path executableDir() {
+    const char* raw = SDL_GetBasePath(); // owned by SDL, do not free
+    if (!raw) return {};
+    return withoutTrailingSeparator(pathFromUtf8(raw));
+}
+
+std::vector<fs::path> coreSearchPaths() {
+    return coreSearchPaths(currentOs(), executableDir(), userDataDir());
+}
+
+} // namespace retroz::platform

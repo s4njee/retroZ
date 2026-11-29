@@ -1,0 +1,86 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "RETROZ_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "hidden": true,
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "release",
+      "hidden": true,
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "linux",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "windows",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "macos",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64"
+      }
+    },
+
+    { "name": "linux-debug",       "displayName": "Linux Debug (GCC)",      "inherits": ["linux", "debug"],
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" } },
+    { "name": "linux-release",     "displayName": "Linux Release (GCC)",    "inherits": ["linux", "release"],
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" } },
+    { "name": "linux-clang-debug", "displayName": "Linux Debug (Clang)",    "inherits": ["linux", "debug"],
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" } },
+    { "name": "linux-asan",        "displayName": "Linux ASan+UBSan (Clang)", "inherits": ["linux", "debug"],
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "RETROZ_SANITIZE": "ON" } },
+
+    { "name": "windows-debug",     "displayName": "Windows Debug (MSVC)",   "inherits": ["windows", "debug"] },
+    { "name": "windows-release",   "displayName": "Windows Release (MSVC)", "inherits": ["windows", "release"] },
+
+    { "name": "macos-debug",       "displayName": "macOS Debug (Universal)",   "inherits": ["macos", "debug"] },
+    { "name": "macos-release",     "displayName": "macOS Release (Universal)", "inherits": ["macos", "release"] }
+  ],
+  "buildPresets": [
+    { "name": "linux-debug",       "configurePreset": "linux-debug" },
+    { "name": "linux-release",     "configurePreset": "linux-release" },
+    { "name": "linux-clang-debug", "configurePreset": "linux-clang-debug" },
+    { "name": "linux-asan",        "configurePreset": "linux-asan" },
+    { "name": "windows-debug",     "configurePreset": "windows-debug" },
+    { "name": "windows-release",   "configurePreset": "windows-release" },
+    { "name": "macos-debug",       "configurePreset": "macos-debug" },
+    { "name": "macos-release",     "configurePreset": "macos-release" }
+  ],
+  "testPresets": [
+    { "name": "test-base", "hidden": true, "output": { "outputOnFailure": true } },
+    { "name": "linux-debug",       "inherits": "test-base", "configurePreset": "linux-debug" },
+    { "name": "linux-release",     "inherits": "test-base", "configurePreset": "linux-release" },
+    { "name": "linux-clang-debug", "inherits": "test-base", "configurePreset": "linux-clang-debug" },
+    { "name": "linux-asan",        "inherits": "test-base", "configurePreset": "linux-asan" },
+    { "name": "windows-debug",     "inherits": "test-base", "configurePreset": "windows-debug" },
+    { "name": "windows-release",   "inherits": "test-base", "configurePreset": "windows-release" },
+    { "name": "macos-debug",       "inherits": "test-base", "configurePreset": "macos-debug" },
+    { "name": "macos-release",     "inherits": "test-base", "configurePreset": "macos-release" }
+  ]
+}

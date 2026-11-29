@@ -1,0 +1,27 @@
+/build/
+/out/
+/.cache/
+compile_commands.json
+CMakeUserPresets.json
+
+# Editors
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Never commit game content
+*.sfc
+*.smc
+*.nes
+*.gb
+*.gbc
+*.gba
+*.z64
+*.n64
+*.v64
+*.cue
+*.bin
+*.chd
+*.pbp
+*.srm

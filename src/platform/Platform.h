@@ -1,0 +1,57 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// The only place in retroZ allowed to contain OS-specific code (#ifdef _WIN32 / __APPLE__ ...).
+//
+// Pure functions take the target OS and input directories as parameters so every OS's rules
+// can be unit-tested on any host. The no-argument overloads apply them to the running system.
+namespace retroz::platform {
+
+enum class Os { Linux, Windows, MacOS };
+
+constexpr Os currentOs() {
+#if defined(_WIN32)
+    return Os::Windows;
+#elif defined(__APPLE__)
+    return Os::MacOS;
+#else
+    return Os::Linux;
+#endif
+}
+
+std::string_view osName(Os os);
+
+// ".dll", ".dylib" or ".so".
+std::string_view dynamicLibraryExtension(Os os);
+
+// True if `path` has the OS's dynamic library extension. Case-insensitive on Windows and macOS.
+bool isDynamicLibrary(const std::filesystem::path& path, Os os);
+
+// UTF-8 <-> path conversions. Always use these instead of constructing a path from a
+// std::string: on Windows that would interpret the bytes in the ANSI code page.
+std::filesystem::path pathFromUtf8(std::string_view utf8);
+std::string pathToUtf8(const std::filesystem::path& path);
+
+// Directories searched for libretro cores, highest priority first, without duplicates.
+//   1. <userDataDir>/cores          cores the user installed
+//   2. bundled cores                <exeDir>/cores, or retroZ.app/Contents/PlugIns/cores
+//   3. system locations (Linux)     /usr/lib/libretro and friends
+// `exeDir` is what SDL_GetBasePath() returns (inside a macOS bundle that is
+// Contents/Resources). Empty input directories are skipped.
+std::vector<std::filesystem::path> coreSearchPaths(Os os, const std::filesystem::path& exeDir,
+                                                   const std::filesystem::path& userDataDir);
+
+// Per-user writable directory for config, saves and logs. Created if missing.
+// Returns an empty path if it cannot be determined.
+std::filesystem::path userDataDir();
+
+// Directory containing the executable (macOS bundle: Contents/Resources).
+std::filesystem::path executableDir();
+
+std::vector<std::filesystem::path> coreSearchPaths();
+
+} // namespace retroz::platform

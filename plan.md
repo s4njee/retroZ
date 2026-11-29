@@ -1,0 +1,814 @@
+# retroZ — Project Plan
+
+> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
+
+---
+
+## 1. Vision
+
+Launch `retroz game.sfc` (or `.nes`, `.gb`, `.gbc`, `.gba`, `.cue`, `.z64`, …) and the game starts immediately, exactly as ZSNES would. Press **Esc** and the ZSNES GUI appears over the paused game: the menu bar, the blue windows, the bitmap font, the snow, and the mouse cursor. Launch with no arguments and you land in the ZSNES file loader.
+
+ZSNES itself is not used. Emulation is done by libretro cores loaded at runtime. retroZ is the shell around them.
+
+### 1.1 Goals
+
+- **ZSNES fidelity.** The GUI is pixel-accurate to ZSNES 1.51 wherever ZSNES had an equivalent. Behavior follows it too: startup flow, Esc overlay, hotkeys, messages and filters.
+- **One app, seven systems.** NES, SNES, GB, GBC, GBA, PSX and N64 all work through the same UI.
+- **Instant boot.** Open a ROM and play. No setup wizard, no core picker, no library scan.
+- **Cross-platform.** Linux, Windows and macOS (x86_64 and Apple Silicon), built in CI from day one.
+
+### 1.2 Non-goals (for v1.0)
+
+- A game library or collection browser (ZSNES didn't have one).
+- RetroArch feature parity: netplay, achievements, shader presets, playlists, cloud sync.
+- Systems beyond the seven listed.
+- Mobile, console or web ports.
+- Bundling copyrighted BIOS files or ROMs.
+
+### 1.3 Reference target
+
+- **ZSNES 1.51** (the last official release) is the reference for look and behavior.
+- Its GPLv2 source and real screenshots captured from it are the ground truth.
+- Where ZSNES had no equivalent (PSX BIOS settings, N64 analog input, core options, disc swapping), new screens are designed *in the ZSNES visual language*, as if ZSNES had them.
+
+---
+
+## 2. Technology Stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Language | C++20 | Talks directly to the C libretro API. |
+| Build | CMake ≥ 3.25 with `CMakePresets.json` | One preset per OS and compiler. |
+| Dependencies | Installed packages or CMake `FetchContent`, plus vendored headers | SDL3 uses an installed copy if present, otherwise a pinned release is downloaded. glad, libretro.h and doctest are vendored in `third_party/`. (Decided in M0 instead of vcpkg: fewer moving parts in CI. Revisit if the dependency list grows.) |
+| Platform layer | SDL3 | Window, GL context, input, gamepads, audio, high-DPI, drag-and-drop, preferences path. |
+| Graphics | OpenGL 3.3 core profile (macOS: 4.1 core) via glad | Hardware-rendered cores (PSX, N64) require GL. Vulkan via MoltenVK is a post-1.0 option. |
+| Audio | SDL3 `SDL_AudioStream` | Handles resampling. retroZ adds dynamic rate control. |
+| Archives | minizip-ng | `.zip` ROM loading. 7z is a stretch goal. |
+| Config | INI (`inih` or a small in-house parser) | Same spirit as ZSNES's flat config files. |
+| Tests | doctest | Unit and integration tests, plus GUI golden-image tests. |
+| CI | GitHub Actions | Linux (GCC + Clang), Windows (MSVC), macOS (arm64 + x86_64). |
+| Cores | libretro `.so` / `.dll` / `.dylib` | Loaded at runtime. Sourced from the libretro buildbot first, built from source in CI later. |
+
+### 2.1 Default cores
+
+| System | Default core | Alternate | Render path | BIOS |
+|---|---|---|---|---|
+| NES | Mesen | FCEUmm | Software | Optional (FDS) |
+| SNES | Snes9x | bsnes | Software | None (optional for some special-chip games) |
+| GB / GBC | Gambatte | SameBoy | Software | Optional |
+| GBA | mGBA | — | Software | Optional (HLE BIOS built in) |
+| PSX | SwanStation | Beetle PSX HW | Software or GL | **Required** (`scph5501.bin` etc.) |
+| N64 | Mupen64Plus-Next | ParaLLEl-N64 | GL (GLideN64) | None |
+
+---
+
+## 3. Architecture
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│ app/        main(), CLI, lifecycle state machine               │
+│             Boot → NoGameGUI ⇄ Running ⇄ PausedGUI → Shutdown  │
+├──────────────┬──────────────┬──────────────┬───────────────────┤
+│ gui/ (zgui)  │ video/       │ audio/       │ input/            │
+│ 256×224 fb,  │ GL presenter,│ SDL stream,  │ SDL kb/mouse/pad, │
+│ palette,font,│ pixel conv,  │ dynamic rate │ RetroPad mapping, │
+│ widgets,     │ filters,     │ control      │ hotkeys           │
+│ screens      │ HW render FBO│              │                   │
+├──────────────┴──────────────┴──────────────┴───────────────────┤
+│ emu/        Session: game load, SRAM, savestates, cheats,      │
+│             disk control, core options, frame timing           │
+├────────────────────────────────────────────────────────────────┤
+│ libretro/   CoreHost: dlopen, symbol binding, environment      │
+│             handler, callbacks, HW render negotiation          │
+├────────────────────────────────────────────────────────────────┤
+│ systems/    System registry: extensions, header sniffing,      │
+│             core preference list, BIOS manifest                │
+├────────────────────────────────────────────────────────────────┤
+│ config/     INI load/save, defaults, per-system/per-game       │
+├────────────────────────────────────────────────────────────────┤
+│ platform/   Paths, dynlib loading, bundle layout, OS quirks    │
+└────────────────────────────────────────────────────────────────┘
+```
+
+### 3.1 Key design decisions
+
+1. **The GUI is software-rendered into a 256×224 framebuffer**, exactly like ZSNES. It is never drawn with a UI toolkit. The framebuffer is uploaded as a texture and scaled nearest-neighbor, so every GUI pixel is under our control and can be compared against reference images.
+2. **Only one libretro core is loaded at a time.** Changing systems unloads the old core completely. Cores keep global state, so hot-swapping several at once isn't safe.
+3. **Hardware-rendered cores render into a frontend-owned FBO.** retroZ saves and restores its own GL state around `retro_run()` and never assumes the core left the state clean.
+4. **There is a single platform seam.** Everything OS-specific (paths, library extensions, bundle layout, JIT entitlements) lives in `platform/`. Nothing else uses `#ifdef _WIN32` / `__APPLE__`.
+5. **The core loop is deterministic and headless-capable.** `--headless --frames N --hash` runs a core without a window, so CI can do integration testing.
+
+### 3.2 Repository layout
+
+```
+retroZ/
+├── CMakeLists.txt
+├── CMakePresets.json
+├── cmake/                      # Dependencies.cmake, CompilerWarnings.cmake
+├── LICENSE                     # GPLv2-or-later (see §8)
+├── plan.md
+├── docs/
+│   ├── zsnes-reference/        # Reference screenshots and notes from ZSNES 1.51
+│   └── architecture.md
+├── assets/
+│   ├── font/                   # ZSNES GUI font (extracted, provenance documented)
+│   ├── palette/
+│   └── cursor/
+├── src/
+│   ├── app/  platform/  libretro/  emu/  systems/  util/
+│   ├── video/  audio/  input/  config/
+│   └── gui/
+│       ├── core/               # framebuffer, palette, font, draw primitives
+│       ├── widgets/            # window, button, checkbox, slider, list, textbox, menu
+│       └── screens/            # load, config/*, cheat, misc/*, about
+├── shaders/                    # 2xSaI, Super Eagle, hq2x, scanlines, ...
+├── tests/
+│   ├── unit/  integration/
+│   └── golden/                 # Reference PNGs for GUI snapshot tests
+├── third_party/libretro/       # libretro.h (vendored)
+└── tools/
+    ├── fetch-cores.py          # Download pinned cores from the buildbot
+    └── extract-zsnes-font.py
+```
+
+---
+
+## 4. Conventions
+
+### 4.1 IDs
+
+- **Milestone:** `M<n>`
+- **Epic:** `E<milestone>.<n>`, e.g. `E1.2`
+- **User story:** `S<milestone>.<epic>.<n>`, e.g. `S1.2.3`
+
+### 4.2 Personas
+
+- **Player:** someone who wants to double-click a ROM and play, and who remembers ZSNES.
+- **Developer:** someone working on retroZ.
+- **Packager:** someone producing release builds for each OS.
+
+### 4.3 Definition of Done (applies to every story)
+
+- [ ] Builds without warnings (`-Wall -Wextra` / `/W4`) on all CI targets.
+- [ ] All existing tests pass. New logic has unit tests where practical.
+- [ ] GUI changes have an updated or new golden image (see §7).
+- [ ] No new platform `#ifdef` outside `platform/`.
+- [ ] Config keys added in this story have defaults and are documented in `docs/config.md`.
+- [ ] Manually verified on at least one OS. Stories touching platform code are verified on every affected OS.
+
+### 4.4 Sizing
+
+Epics are sized **S** (≤ 3 days), **M** (≤ 2 weeks) or **L** (≤ 1 month) of focused solo work. These are rough estimates for ordering, not commitments.
+
+---
+
+## 5. Milestones Overview
+
+| # | Milestone | Outcome | Size |
+|---|---|---|---|
+| M0 | Foundation | Empty SDL3 window builds and runs on all three OSes in CI. | S |
+| M1 | First Light (SNES) | `retroz game.sfc` plays a SNES game with video, audio, input and saves. | M |
+| M2 | ZSNES GUI Engine | 256×224 GUI renderer with the ZSNES font, palette, widgets and cursor; Esc overlay. | L |
+| M3 | ZSNES Menus & File Loader | All ZSNES menus and the Load dialog work; no-ROM startup lands in the loader. | L |
+| M4 | Multi-System (2D) | NES, GB, GBC and GBA work through the same flow; automatic system detection. | M |
+| M5 | Savestates, Hotkeys & Messages | ZSNES-style state slots, hotkeys, on-screen messages, fast-forward, cheats. | M |
+| M6 | Video Filters & Display | ZSNES filter set as shaders, scaling and aspect modes, fullscreen. | M |
+| M7 | Hardware-Rendered Systems | PSX and N64 with GL rendering, BIOS handling, discs, analog input, rumble. | L |
+| M8 | Packaging & Release | Signed and notarized macOS app, Windows build, Linux AppImage, bundled cores. | M |
+| M9 | Fidelity & Polish (v1.0) | Side-by-side fidelity audit against ZSNES, performance pass, documentation. | M |
+
+Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can proceed in parallel with M2 and M3, but their UI stories need M3. M7 needs M1, and needs M6's video pipeline for compositing. M8 can start after M1 for CI artifacts, but finishes after M7.
+
+---
+
+## M0 — Foundation
+
+**Exit criteria:** `main` builds on Linux, Windows and macOS (arm64 and x86_64) in CI; running the binary opens a black 768×672 window that closes cleanly.
+
+### E0.1 Build system & dependencies (S)
+
+**S0.1.1** As a developer, I want a CMake project with presets per platform so that every OS builds with one command.
+- [ ] `cmake --preset <os>-debug && cmake --build --preset <os>-debug` works on Linux, Windows and macOS.
+- [ ] Release and debug presets exist for each OS.
+- [ ] `compile_commands.json` is generated for tooling.
+
+**S0.1.2** As a developer, I want dependencies pinned so that builds are reproducible.
+- [x] SDL3 is pinned to a release tag (`RETROZ_SDL3_TAG`) and used from the system when available. glad, libretro.h and doctest are vendored with provenance in `third_party/README.md`.
+- [x] A clean machine with only a compiler, CMake, Ninja and git can build the project.
+- [ ] minizip-ng and inih are added when first used (M1 ROM loading, M3 config).
+
+**S0.1.3** As a developer, I want `libretro.h` vendored so that the core API version is fixed.
+- [ ] `third_party/libretro/libretro.h` is committed, and its upstream commit hash is recorded in a README.
+
+### E0.2 Continuous integration (S)
+
+**S0.2.1** As a developer, I want every push built and tested on all platforms so that cross-platform breakage is caught at the commit that caused it.
+- [ ] A GitHub Actions matrix covers ubuntu (GCC, Clang), windows (MSVC) and macOS (arm64, x86_64).
+- [ ] The test suite runs on every target.
+- [ ] Build artifacts (the binary) are uploaded per target.
+- [ ] A failing job blocks merges to `main`.
+
+**S0.2.2** As a developer, I want formatting and static checks enforced so that the codebase stays consistent.
+- [ ] A `.clang-format` file exists, and a CI job fails on unformatted code.
+- [ ] clang-tidy runs with a baseline config. Warnings are reported, and the job fails on new errors.
+
+### E0.3 Application skeleton (S)
+
+**S0.3.1** As a player, I want the app to open a window so that I know it runs.
+- [ ] SDL3 initializes video, audio and gamepad, and creates a GL 3.3 core context (4.1 core on macOS).
+- [ ] The window is titled `retroZ` and is 768×672 by default (3× of 256×224).
+- [ ] Closing the window or pressing Alt+F4 / Cmd+Q exits with code 0 and no leaks under ASan.
+
+**S0.3.2** As a developer, I want a logging facility so that I can diagnose problems in the field.
+- [ ] Log levels are debug, info, warn and error. Output goes to stderr and to `retroz.log` in the user data directory.
+- [ ] `--verbose` enables debug level.
+
+**S0.3.3** As a developer, I want a `platform/` module so that OS differences stay in one place.
+- [ ] It provides the user data directory (`SDL_GetPrefPath`), the executable directory, the dynamic library extension, and a cores search path list.
+- [ ] Unit tests cover path joining and extension logic.
+
+---
+
+## M1 — First Light (SNES)
+
+**Exit criteria:** `retroz path/to/game.sfc` boots straight into the game with Snes9x. Video, audio and keyboard/gamepad input work, and timing is correct. Battery saves persist across runs.
+
+### E1.1 Core host (M)
+
+**S1.1.1** As a developer, I want to load a libretro core from a path and bind all API symbols so that any core can be hosted.
+- [ ] Every `retro_*` function in the vendored header is resolved. A missing required symbol produces a clear error naming the symbol.
+- [ ] `retro_api_version()` is checked against `RETRO_API_VERSION`.
+- [ ] Unloading calls `retro_unload_game` and `retro_deinit`, then closes the library. Running load → unload → load in one process works.
+
+**S1.1.2** As a developer, I want an environment callback handler so that cores can query and configure the frontend.
+- [ ] Handled at minimum: `SET_PIXEL_FORMAT`, `GET_SYSTEM_DIRECTORY`, `GET_SAVE_DIRECTORY`, `GET_LOG_INTERFACE`, `GET_VARIABLE`, `SET_VARIABLES`, `SET_CORE_OPTIONS(_V2)`, `GET_VARIABLE_UPDATE`, `SET_INPUT_DESCRIPTORS`, `SET_CONTROLLER_INFO`, `SET_GEOMETRY`, `SET_SYSTEM_AV_INFO`, `GET_CAN_DUPE`, `SET_MESSAGE(_EXT)`, `GET_LANGUAGE`, `GET_AUDIO_VIDEO_ENABLE`, `GET_FASTFORWARDING`, `SET_SUPPORT_NO_GAME`.
+- [ ] Unhandled calls return `false` and are logged once each at debug level.
+- [ ] Core log output goes to the retroZ log with a `[core]` prefix.
+
+**S1.1.3** As a developer, I want game loading to respect `need_fullpath` and `valid_extensions` so that each core gets content the way it expects.
+- [ ] If `need_fullpath` is false, the ROM is read into memory and passed as `data`/`size`. If true, only the path is passed.
+- [ ] Mismatched extensions are rejected with a clear message before `retro_load_game` is called.
+
+### E1.2 Video output (M)
+
+**S1.2.1** As a player, I want to see the game so that I can play it.
+- [ ] All three pixel formats (`0RGB1555`, `RGB565`, `XRGB8888`) are converted or uploaded correctly. Verified with a test pattern for each.
+- [ ] Pitch other than `width × bpp` is handled.
+- [ ] Dupe frames (`data == NULL`) re-present the last frame.
+- [ ] Geometry changes mid-game, such as SNES 256→512 hi-res, are handled without stretching artifacts.
+
+**S1.2.2** As a player, I want the image scaled crisply so that it looks like ZSNES.
+- [ ] The default is nearest-neighbor, preserving the core's aspect ratio.
+- [ ] Resizing the window letterboxes or pillarboxes correctly.
+- [ ] High-DPI displays (Retina, Windows scaling) render at physical pixel resolution with no blurring.
+
+### E1.3 Audio output (M)
+
+**S1.3.1** As a player, I want game audio so that the game sounds right.
+- [ ] Both `audio_sample` and `audio_sample_batch` feed one SDL audio stream.
+- [ ] Input is resampled from the core's reported rate (e.g. 32040 Hz) to the device rate.
+- [ ] No audible crackle in 10 minutes of play on any CI-supported OS (manual check).
+
+**S1.3.2** As a player, I want audio and video in sync with no drift so that long sessions stay smooth.
+- [ ] Dynamic rate control adjusts the resample ratio by at most ±0.5% based on how full the buffer is.
+- [ ] After 30 minutes, audio latency stays within ±20 ms of its target (logged metric).
+- [ ] Audio output latency is configurable (default 64 ms).
+
+### E1.4 Input (M)
+
+**S1.4.1** As a player, I want keyboard controls with ZSNES's default layout so that it feels familiar.
+- [ ] Player 1 keyboard defaults match ZSNES 1.51 (to be confirmed against the source and documented in `docs/zsnes-reference/input.md`).
+- [ ] `input_poll` and `input_state` report the RetroPad joypad state, including the `RETRO_DEVICE_ID_JOYPAD_MASK` bitmask query.
+
+**S1.4.2** As a player, I want gamepads to work automatically so that I don't have to configure anything.
+- [ ] SDL3 gamepads map to RetroPad by position (south face button = B, east = A, and so on).
+- [ ] Hot-plugging a controller mid-game works.
+- [ ] At least 2 players are supported in M1; the input model allows 4.
+
+### E1.5 Main loop & timing (S)
+
+**S1.5.1** As a player, I want the game to run at its correct speed so that music and gameplay timing are right.
+- [ ] The loop is paced to the core's `fps`. Measured over 60 seconds, the actual rate is within 0.1% of the target.
+- [ ] With VSync on and a display rate within 1% of the core's fps, the game syncs to VSync and audio absorbs the difference.
+- [ ] With VSync off or a mismatched display, the loop is paced by audio and timer.
+
+### E1.6 Battery saves (S)
+
+**S1.6.1** As a player, I want in-game saves to persist so that I don't lose progress.
+- [ ] `RETRO_MEMORY_SAVE_RAM` is loaded from `<saves>/<rom-name>.srm` before the first `retro_run()` and written on unload.
+- [ ] It is also written every 30 seconds if changed, and on clean exit. A crash loses at most 30 seconds of saves.
+- [ ] Writes are atomic (write to a temp file, then rename).
+
+### E1.7 Command line & ROM loading (S)
+
+**S1.7.1** As a player, I want to launch a ROM from the command line or by double-clicking so that it boots immediately.
+- [ ] `retroz <path>` loads and runs the ROM with no GUI shown.
+- [ ] Paths with spaces and Unicode work on all three OSes.
+- [ ] `.zip` archives are opened, and the first file with a supported extension is loaded.
+- [ ] Dropping a file onto the window loads it, replacing the current game after saving its SRAM.
+
+**S1.7.2** As a developer, I want headless mode so that CI can run cores without a display.
+- [ ] `--headless --frames N` runs N frames without creating a window or audio device.
+- [ ] `--hash` prints a hash of the final framebuffer. It is stable across runs on the same core build.
+
+---
+
+## M2 — ZSNES GUI Engine
+
+**Exit criteria:** The GUI renders at 256×224 with ZSNES's exact font, palette, window style and mouse cursor. Pressing Esc in-game pauses the game, shows the GUI over the frozen frame, and Esc again resumes. All widgets needed by M3 exist and have golden-image tests.
+
+### E2.1 Reference capture (S)
+
+**S2.1.1** As a developer, I want a library of reference screenshots from real ZSNES 1.51 so that fidelity can be measured objectively.
+- [ ] Native-resolution screenshots of every menu, every dialog and the Esc overlay are captured from ZSNES 1.51 running natively or under DOSBox/Wine. They are stored in `docs/zsnes-reference/`.
+- [ ] Each screenshot is listed in an index with the ZSNES version and capture method.
+- [ ] Palette RGB values and widget metrics (border widths, padding, title-bar height) are documented from the source and the screenshots.
+
+### E2.2 GUI framebuffer & palette (S)
+
+**S2.2.1** As a developer, I want a 256×224 GUI framebuffer composited over the game so that the GUI matches ZSNES's resolution.
+- [ ] The GUI framebuffer is a CPU buffer, uploaded once per frame only when dirty.
+- [ ] It composites over the game image with alpha (transparent pixels show the game).
+- [ ] It scales by the same integer factor and letterboxing as the game when the game is 256×224, and fits the window otherwise.
+
+**S2.2.2** As a player, I want ZSNES's GUI colors, including customizable themes, so that it looks right and I can tweak it like in ZSNES.
+- [ ] The default palette matches ZSNES 1.51 exactly (per-pixel compare against references, see §7).
+- [ ] Window colors are derived from user-adjustable RGB values, as in ZSNES's GUI color options.
+
+### E2.3 Font & text (S)
+
+**S2.3.1** As a developer, I want the ZSNES GUI font as a bitmap asset so that text is pixel-identical.
+- [ ] `tools/extract-zsnes-font.py` extracts glyph data from the ZSNES 1.51 source. The output and its provenance (file, line, license) are committed in `assets/font/`.
+- [ ] All glyphs ZSNES used are present, including any it used for arrows and symbols.
+- [ ] Characters outside the set (e.g. Unicode filenames) are drawn as a placeholder glyph and never crash.
+
+**S2.3.2** As a developer, I want text drawing with ZSNES's shadow and highlight styles so that labels look authentic.
+- [ ] `drawText(x, y, str, style)` supports the styles ZSNES used: normal, shadowed, disabled/greyed, and highlighted shortcut letter.
+- [ ] Golden-image test: "GAME CONFIG CHEAT NETPLAY MISC" rendered on the menu-bar background matches the reference pixel for pixel.
+
+### E2.4 Widgets (L)
+
+**S2.4.1** As a developer, I want a ZSNES window widget so that every dialog shares the same frame.
+- [ ] Draws the title bar, beveled border and gradient body exactly as ZSNES does.
+- [ ] Windows can be dragged by the title bar and have a close button, as in ZSNES.
+- [ ] Multiple windows are z-ordered; clicking one brings it to the front.
+
+**S2.4.2** As a developer, I want the standard controls so that all ZSNES screens can be built.
+- [ ] Button, checkbox, radio group, horizontal slider, single-line text input, scrollable list (with scrollbar), and key-binding field ("press a key").
+- [ ] Each widget has normal, hover, pressed, focused and disabled visuals matching ZSNES.
+- [ ] Each widget has a golden-image test.
+
+**S2.4.3** As a player, I want the menu bar and drop-down menus to work like ZSNES so that navigation is familiar.
+- [ ] The menu bar draws the top-level items. Clicking one opens a drop-down; hovering across items switches menus while one is open.
+- [ ] Separators and disabled items render as in ZSNES.
+- [ ] Menus can be operated entirely from the keyboard (arrows, Enter, Esc), matching ZSNES's keyboard navigation.
+
+### E2.5 Mouse cursor & input routing (S)
+
+**S2.5.1** As a player, I want the ZSNES mouse cursor in the GUI so that it feels authentic.
+- [ ] The OS cursor is hidden over the GUI, and the ZSNES cursor sprite is drawn in GUI space at 256×224 resolution.
+- [ ] Mouse coordinates are mapped correctly at every scale and letterbox configuration, including high-DPI.
+- [ ] Gamepad navigation of the GUI is supported (D-pad moves focus, south button selects, east button backs out).
+
+**S2.5.2** As a developer, I want input routed to the GUI or the game depending on state so that GUI keystrokes never reach the core.
+- [ ] While the GUI is open, the core receives a neutral input state.
+- [ ] Closing the GUI releases all held keys, so there are no stuck inputs.
+
+### E2.6 Esc overlay & background (M)
+
+**S2.6.1** As a player, I want Esc to pause the game and show the GUI over it, like ZSNES.
+- [ ] Esc while running stops `retro_run()`, pauses audio (no buzzing loop) and shows the GUI over the last frame.
+- [ ] The frozen game frame is shown behind the GUI with the same treatment ZSNES applies (matched against the reference).
+- [ ] Esc again, or GAME → Run, resumes. The game continues from exactly the paused frame.
+
+**S2.6.2** As a player, I want the ZSNES snow effect so that the GUI feels alive.
+- [ ] Snowflake animation matches ZSNES's behavior: count, speed and drift, per the source.
+- [ ] It can be toggled in GUI options, as in ZSNES.
+
+### E2.7 GUI state machine (S)
+
+**S2.7.1** As a developer, I want a lifecycle state machine so that GUI and game states never conflict.
+- [ ] States: `NoGameGUI`, `Running`, `PausedGUI`, `Loading`, `Shutdown`. Transitions are explicit and logged.
+- [ ] Unit tests cover every valid transition and reject invalid ones.
+
+---
+
+## M3 — ZSNES Menus & File Loader
+
+**Exit criteria:** Every ZSNES 1.51 menu item exists. Each item is either fully functional, or present but disabled where the feature is out of scope (e.g. Netplay). Launching with no ROM opens the Load dialog. Settings persist across runs.
+
+### E3.1 Menu structure (S)
+
+**S3.1.1** As a player, I want the same menus as ZSNES so that I can find everything where I expect it.
+- [ ] Top-level menus: **GAME**, **CONFIG**, **CHEAT**, **NETPLAY**, **MISC**.
+- [ ] Items and order match ZSNES 1.51 exactly. The working list, to be verified against the source and references:
+  - GAME: Load, Run, Reset, Save State, Open State, Pick State, Quit
+  - CONFIG: Input, Devices, Chip Cfg, Options, Video, Sound, Paths, Saves, Speed
+  - CHEAT: Add Code, Browse, Search
+  - NETPLAY: (disabled, as in 1.51)
+  - MISC: Misc Keys, GUI Opns, Key Comb., Save Cfg, About
+- [ ] Items irrelevant to the loaded system (e.g. "Chip Cfg" for a GBA game) are greyed out rather than removed, so the layout is stable.
+- [ ] retroZ additions, such as **Core Opts** and **BIOS** under CONFIG, are added in ZSNES style and grouped logically.
+
+### E3.2 Load dialog (L)
+
+**S3.2.1** As a player, I want ZSNES's Load dialog so that I can browse to and open any ROM.
+- [ ] Layout matches the ZSNES 1.51 Load window: file list, directory/drive list, filename field, display-mode options and Load button.
+- [ ] It lists files with extensions for all supported systems, plus `.zip`. "Show all extensions" lists every file.
+- [ ] Directory navigation works, including `..`. Drives are listed on Windows and volumes on macOS (`/Volumes`).
+- [ ] Typing a letter jumps to the first matching entry, as in ZSNES.
+- [ ] Double-click or Enter loads the ROM. The dialog remembers the last directory across runs.
+- [ ] Long filenames are truncated, or scroll on selection, without overflowing the window.
+- [ ] A directory with 10,000 entries opens in under 200 ms.
+
+**S3.2.2** As a player, I want retroZ to open the Load dialog when started without a ROM, like ZSNES.
+- [ ] `retroz` with no arguments opens the `NoGameGUI` state with the Load dialog focused.
+- [ ] The background is the ZSNES GUI with no game frame behind it.
+
+### E3.3 GAME menu actions (S)
+
+**S3.3.1** As a player, I want Run, Reset and Quit to behave like ZSNES.
+- [ ] Run resumes, or is disabled when no game is loaded.
+- [ ] Reset calls `retro_reset()` and resumes.
+- [ ] Quit saves SRAM and config, then exits.
+
+### E3.4 CONFIG screens (L)
+
+**S3.4.1** As a player, I want the Input screen to rebind controls for each player so that I can use my preferred keys and pads.
+- [ ] The ZSNES Input window layout is reproduced, with a player selector and device selector.
+- [ ] Clicking a binding then pressing a key or gamepad button assigns it. Esc cancels.
+- [ ] The button labels shown follow the loaded system, e.g. GBA shows L/R/A/B/Start/Select, N64 shows C-buttons and Z.
+- [ ] Bindings are saved per system.
+
+**S3.4.2** As a player, I want the Video, Sound, Options, Paths, Saves and Speed screens so that I can configure retroZ the ZSNES way.
+- [ ] Each screen matches its ZSNES counterpart's layout. Options with no meaning in retroZ are either mapped to the nearest equivalent or shown disabled; each decision is logged in `docs/zsnes-reference/divergences.md`.
+- [ ] Video: filter selection (wired in M6), fullscreen/windowed, VSync, scale.
+- [ ] Sound: enable, volume, latency.
+- [ ] Paths: ROM, saves, savestates, screenshots, BIOS, cores.
+- [ ] Speed: fast-forward ratio, frame skip, slow-motion ratio.
+- [ ] Every setting applies immediately, or says it applies on next load.
+
+**S3.4.3** As a player, I want a Core Options screen in ZSNES style so that I can tweak core-specific settings.
+- [ ] Lists the current core's options from `SET_CORE_OPTIONS_V2` (or the older `SET_VARIABLES`), with categories where provided.
+- [ ] Changing an option sets `GET_VARIABLE_UPDATE` to true on the next frame.
+- [ ] Values persist per core.
+
+### E3.5 MISC screens (M)
+
+**S3.5.1** As a player, I want GUI Options so that I can toggle snow, adjust GUI colors and change GUI behavior like in ZSNES.
+- [ ] The GUI color RGB sliders update the palette live.
+- [ ] Toggles available in ZSNES 1.51 (snow, mouse behavior, etc.) are reproduced where applicable.
+
+**S3.5.2** As a player, I want Misc Keys and Key Comb. screens so that I can rebind hotkeys.
+- [ ] Every hotkey from M5 can be rebound here, with conflict detection.
+
+**S3.5.3** As a player, I want an About screen in ZSNES style that credits ZSNES, libretro and the loaded core.
+- [ ] Shows the retroZ version, the loaded core's name, version and license, and credits for the ZSNES team and libretro.
+
+### E3.6 Configuration persistence (S)
+
+**S3.6.1** As a player, I want settings saved automatically so that they persist across runs.
+- [ ] `retroz.cfg` (INI) lives in the user data directory and is written on exit and on MISC → Save Cfg.
+- [ ] An unknown or corrupt config falls back to defaults for the bad keys only, and logs a warning.
+- [ ] Config layering, from lowest to highest priority: global, then per system, then per game.
+
+---
+
+## M4 — Multi-System (2D)
+
+**Exit criteria:** NES, GB, GBC and GBA ROMs launch through the same `retroz <rom>` flow and the Load dialog with no user configuration. Each system has correct aspect ratio, input labels and saves.
+
+### E4.1 System registry & detection (M)
+
+**S4.1.1** As a player, I want retroZ to know which system a ROM belongs to so that I never have to choose a core.
+- [ ] Extension map: `.nes/.fds/.unf` → NES; `.sfc/.smc/.fig/.swc/.bs` → SNES; `.gb` → GB; `.gbc/.cgb` → GBC; `.gba` → GBA; `.cue/.chd/.pbp/.m3u/.iso` → PSX; `.z64/.n64/.v64` → N64.
+- [ ] Ambiguous extensions (`.bin`, `.zip` contents) are resolved by sniffing the header: iNES magic, GBA/GB Nintendo logo regions, the N64 header, and PSX disc signatures.
+- [ ] A ROM with an unknown extension and an unknown header gets the ZSNES-style message "Unsupported file", with no crash.
+- [ ] Unit tests cover detection against synthetic headers for every system.
+
+**S4.1.2** As a player, I want retroZ to find the right core automatically so that games just run.
+- [ ] Each system has an ordered core preference list. The first available core is used.
+- [ ] Core search order: user-configured path, then the bundled `cores/` directory, then system paths (`/usr/lib/libretro` on Linux).
+- [ ] If no core is found, the GUI says which core is needed and where to put it.
+- [ ] `--core <name|path>` overrides the choice for that run.
+
+### E4.2 System integration (M)
+
+**S4.2.1** As a player, I want NES games to work like SNES games do.
+- [ ] Mesen (or FCEUmm) loads `.nes` files. Video, audio, input and SRAM work. Aspect is configurable between pixel-perfect and 4:3.
+
+**S4.2.2** As a player, I want GB and GBC games to work, with a sensible display.
+- [ ] Gambatte loads `.gb` and `.gbc`. The 160×144 image scales by integer factor and is centered.
+- [ ] GB colorization or palette choice is exposed through Core Options.
+
+**S4.2.3** As a player, I want GBA games to work.
+- [ ] mGBA loads `.gba`, using the HLE BIOS by default and a real BIOS if one is present in the BIOS directory.
+- [ ] 240×160 integer scaling. L/R are mapped by default.
+
+**S4.2.4** As a player, I want the GUI to adapt to non-SNES resolutions so that it doesn't look broken.
+- [ ] The GUI stays 256×224 logically and scales to fit the window, independent of the game's resolution.
+- [ ] Golden test: the GUI over a 160×144 GB frame and over a 240×160 GBA frame matches the reference layout.
+
+### E4.3 Per-system input profiles (S)
+
+**S4.3.1** As a player, I want sensible default controls for every system.
+- [ ] Each system has default keyboard and gamepad mappings, documented in `docs/input.md`.
+- [ ] Input descriptors from `SET_INPUT_DESCRIPTORS` are used for button labels in the Input screen.
+
+---
+
+## M5 — Savestates, Hotkeys & Messages
+
+**Exit criteria:** Savestate slots, hotkeys, on-screen messages, fast-forward and cheats behave like ZSNES on every 2D system.
+
+### E5.1 Savestates (M)
+
+**S5.1.1** As a player, I want ZSNES-style savestate slots so that I can save anywhere.
+- [ ] 10 slots (0–9), as in ZSNES, stored as `<saves>/<rom>.zs<n>`-style names. The exact naming is documented.
+- [ ] Uses `retro_serialize_size` / `retro_serialize` / `retro_unserialize`. Cores that don't support it show a "State not supported" message.
+- [ ] Each state file has a retroZ header with magic, version, core name and version, and a timestamp. Loading a state from a different core version warns but still tries.
+- [ ] Save and load take under 100 ms for 2D systems.
+
+**S5.1.2** As a player, I want GAME → Save State / Open State / Pick State to work like ZSNES.
+- [ ] Pick State shows the slot picker. Where ZSNES showed a thumbnail, a thumbnail of the saved frame is shown.
+- [ ] Save State and Open State act on the current slot and return to the game.
+
+### E5.2 Hotkeys (S)
+
+**S5.2.1** As a player, I want ZSNES's default hotkeys so that muscle memory works.
+- [ ] Defaults match ZSNES 1.51: save state, load state, slot up/down, fast-forward, pause, reset, screenshot, and so on. The full table is confirmed against the source and documented in `docs/zsnes-reference/hotkeys.md`.
+- [ ] Hotkeys work from keyboard and gamepad (with an optional hotkey-enable button for pads).
+- [ ] All hotkeys can be rebound (M3 S3.5.2).
+
+### E5.3 On-screen messages (S)
+
+**S5.3.1** As a player, I want ZSNES-style in-game messages so that I get feedback for actions.
+- [ ] Messages such as "STATE 0 SAVED." are drawn in the ZSNES font at ZSNES's position and color, for ZSNES's duration.
+- [ ] Core messages from `SET_MESSAGE` are shown the same way.
+- [ ] A frames-per-second counter can be toggled, styled like ZSNES's.
+
+### E5.4 Speed control (S)
+
+**S5.4.1** As a player, I want fast-forward and slow motion so that I can skip slow parts.
+- [ ] Hold fast-forward to run at a configurable ratio (default: unlimited, capped by CPU). Audio is muted or pitch-shifted per setting.
+- [ ] Slow motion runs at a configurable fraction.
+- [ ] `GET_FASTFORWARDING` reports the state to cores.
+
+**S5.4.2** As a player, I want rewind so that I can undo mistakes, if ZSNES 1.51 had it.
+- [ ] Confirm against ZSNES 1.51. If present, implement a ring buffer of states with configurable depth and granularity. If not, defer it as a retroZ extra (post-1.0).
+
+### E5.5 Cheats (M)
+
+**S5.5.1** As a player, I want to enter cheat codes the ZSNES way.
+- [ ] CHEAT → Add Code accepts Game Genie / Pro Action Replay codes, passed to `retro_cheat_set`.
+- [ ] CHEAT → Browse lists codes with toggles and descriptions, like ZSNES.
+- [ ] Cheats persist per game in `<rom>.cht`.
+
+**S5.5.2** As a player, I want ZSNES's cheat search so that I can find my own codes.
+- [ ] CHEAT → Search reproduces the ZSNES search workflow over `RETRO_MEMORY_SYSTEM_RAM`, or the memory maps from `SET_MEMORY_MAPS`.
+- [ ] Found addresses can be turned into cheats.
+
+### E5.6 Screenshots (S)
+
+**S5.6.1** As a player, I want to take screenshots with a hotkey.
+- [ ] Saves a PNG of the core's native-resolution frame (without the GUI or filters) to the screenshots path.
+- [ ] Shows a ZSNES-style confirmation message.
+
+---
+
+## M6 — Video Filters & Display
+
+**Exit criteria:** The ZSNES filter set is available as shaders. Scaling, aspect and fullscreen modes match ZSNES's options where applicable, and frame pacing stays correct.
+
+### E6.1 Shader pipeline (M)
+
+**S6.1.1** As a developer, I want a multi-pass shader pipeline so that filters can be chained.
+- [ ] The pipeline is: core texture → optional filter passes (FBOs) → final scale to window → GUI composite.
+- [ ] Each filter declares its scale factor and input/output filtering.
+- [ ] Shaders compile as GLSL 330 core (410 on macOS). A failed compile falls back to nearest-neighbor with an error message.
+
+### E6.2 ZSNES filter set (M)
+
+**S6.2.1** As a player, I want ZSNES's filters so that games look like they did in ZSNES.
+- [ ] The ZSNES 1.51 list is confirmed. Expected: Interpolation, 2xSaI, Super 2xSaI, Super Eagle, hq2x/hq3x/hq4x, scanlines (full, 50%, 25%), NTSC.
+- [ ] Each filter's output is visually compared with ZSNES on the same frame, and the comparisons are documented.
+- [ ] Filters work for every system's resolution, not just 256×224.
+
+### E6.3 Display modes (S)
+
+**S6.3.1** As a player, I want windowed and fullscreen modes so that I can play how I like.
+- [ ] Alt+Enter (Cmd+Ctrl+F on macOS) toggles borderless fullscreen.
+- [ ] Windowed scale presets of 1×–6× of native resolution.
+- [ ] Scaling modes: integer, aspect-correct, and stretch, with an aspect correction option (e.g. 8:7 vs 4:3 for SNES).
+
+**S6.3.2** As a player, I want smooth frame pacing in fullscreen.
+- [ ] No more than 1 dropped or duplicated frame per minute on a 60 Hz display with VSync on (measured by a debug frame-time log).
+- [ ] VRR displays are supported when the OS exposes them.
+
+---
+
+## M7 — Hardware-Rendered Systems (PSX & N64)
+
+**Exit criteria:** PSX discs (`.cue/.bin`, `.chd`, `.pbp`, `.m3u`) and N64 ROMs boot via `retroz <file>` with GL hardware rendering. The ZSNES GUI overlay works on top of them. BIOS, analog input, rumble and disc swapping are supported.
+
+### E7.1 Hardware render support (L)
+
+**S7.1.1** As a developer, I want to support `SET_HW_RENDER` for OpenGL cores so that 3D systems can render.
+- [ ] Supports the `RETRO_HW_CONTEXT_OPENGL_CORE` and `RETRO_HW_CONTEXT_OPENGL` context types (the latter as a compatibility profile where the OS allows it).
+- [ ] Provides `get_current_framebuffer` (a frontend-owned FBO with depth/stencil as requested), `get_proc_address`, and `context_reset` / `context_destroy` callbacks.
+- [ ] Handles `bottom_left_origin` and `RETRO_HW_FRAME_BUFFER_VALID` frames correctly.
+- [ ] `GET_PREFERRED_HW_RENDER` returns OpenGL core.
+
+**S7.1.2** As a developer, I want GL state isolation between the core and the frontend so that neither corrupts the other.
+- [ ] Frontend GL state is fully reset before presenting each frame. Alternatively, a shared context is used if state reset proves insufficient. The decision is documented.
+- [ ] The GUI overlay, filters and messages render correctly on top of HW frames for both cores.
+- [ ] Toggling fullscreen or resizing triggers the context reset/destroy flow where required, and the game continues.
+
+**S7.1.3** As a developer, I want macOS GL 4.1 core compatibility verified so that 3D cores work on Mac.
+- [ ] Both cores render on Apple Silicon and Intel Macs under a 4.1 core context.
+- [ ] Known limitations are documented.
+
+### E7.2 PlayStation (M)
+
+**S7.2.1** As a player, I want PSX games to boot when I open a `.cue`, `.chd`, `.pbp` or `.m3u`.
+- [ ] SwanStation is the default; Beetle PSX HW is the alternate.
+- [ ] Software rendering works first. HW rendering with an internal resolution option is exposed through Core Options.
+- [ ] Opening a `.bin` that has a matching `.cue` beside it uses the `.cue`.
+
+**S7.2.2** As a player, I want clear BIOS handling so that I know what to do when a BIOS is missing.
+- [ ] A BIOS manifest lists the required filenames and known-good MD5s for each region.
+- [ ] CONFIG → BIOS (a retroZ addition in ZSNES style) shows each BIOS file's status (found / missing / bad hash) and the BIOS directory.
+- [ ] Opening a PSX game without a BIOS shows a ZSNES-style message naming the missing file and folder, and does not crash.
+
+**S7.2.3** As a player, I want to swap discs in multi-disc games.
+- [ ] Supports `SET_DISK_CONTROL_INTERFACE` and the `_EXT` version.
+- [ ] A GAME → Disc submenu (retroZ addition) and hotkeys eject the tray, change the disc and close the tray.
+- [ ] `.m3u` playlists load every disc.
+
+**S7.2.4** As a player, I want memory cards saved automatically.
+- [ ] Memory card SRAM persists per game, same as other systems' saves.
+
+### E7.3 Nintendo 64 (L)
+
+**S7.3.1** As a player, I want N64 games to boot when I open a `.z64`, `.n64` or `.v64`.
+- [ ] Mupen64Plus-Next with GLideN64 is the default, and its dynarec is enabled on x86_64 and arm64.
+- [ ] Byte-swapped formats (`.v64`, `.n64`) load correctly (handled by the core; verified).
+- [ ] A test set of 10 well-known homebrew and test ROMs boots and renders correctly on all three OSes.
+
+**S7.3.2** As a player, I want N64 analog sticks and C-buttons on my gamepad.
+- [ ] Analog stick to `RETRO_DEVICE_ANALOG`, with a configurable deadzone and sensitivity.
+- [ ] C-buttons map to the right stick by default, and can be rebound to face buttons.
+- [ ] Keyboard fallback gives the stick 8 directions, with a modifier for walk speed.
+
+**S7.3.3** As a player, I want rumble on supported gamepads.
+- [ ] Supports `GET_RUMBLE_INTERFACE`, mapped to SDL3 gamepad rumble. It can be toggled in config.
+
+**S7.3.4** As a player, I want the ZSNES GUI to look right over high-resolution 3D output.
+- [ ] The GUI stays 256×224 and scales nearest-neighbor over a 640×480 or upscaled frame, at the same size relative to the window as on SNES.
+- [ ] Golden test: GUI composite over a fixed N64 test frame.
+
+### E7.4 Performance (S)
+
+**S7.4.1** As a player, I want PSX and N64 at full speed on modest hardware.
+- [ ] On a reference mid-range machine (documented in `docs/perf.md`), both systems hold full speed at 1× internal resolution on all three OSes.
+- [ ] The frontend adds no more than 1 ms per frame (profiled).
+
+---
+
+## M8 — Packaging & Release
+
+**Exit criteria:** Tagging a release produces downloadable, installable builds for all three OSes with cores bundled. On macOS the app is signed and notarized and opens without Gatekeeper warnings.
+
+### E8.1 Core acquisition (M)
+
+**S8.1.1** As a developer, I want a script that fetches pinned core builds so that releases are reproducible.
+- [ ] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256.
+- [ ] Versions and hashes are pinned in `cores.lock.json`.
+
+**S8.1.2** As a packager, I want cores built from source in CI eventually so that releases don't depend on nightlies.
+- [ ] A CI workflow builds each default core from a pinned commit for each target. Output is cached and attached to releases.
+- [ ] Each core's license is recorded and shipped in `licenses/`.
+
+### E8.2 Windows (S)
+
+**S8.2.1** As a player on Windows, I want a portable download that just works.
+- [ ] Release `.zip` containing `retroz.exe`, the SDL3 DLL, `cores/` and `licenses/`.
+- [ ] Optional portable mode: a `portable.txt` file next to the exe keeps config and saves in the app directory.
+- [ ] An optional installer (Inno Setup or WiX) registers the ROM file types for "Open with retroZ".
+- [ ] Runs on a clean Windows 10 and 11 VM.
+
+### E8.3 macOS (M)
+
+**S8.3.1** As a player on macOS, I want a proper `.app` that opens without warnings.
+- [ ] Universal (arm64 + x86_64) `retroZ.app` with cores in `Contents/PlugIns/cores/`.
+- [ ] Signed with hardened runtime and entitlements: `com.apple.security.cs.allow-jit` (for dynarecs), plus `disable-library-validation` only if user-supplied cores are supported.
+- [ ] Notarized and stapled. A clean macOS VM opens it with no Gatekeeper prompt beyond the standard first-launch one.
+- [ ] `Info.plist` declares document types for ROM extensions, so double-click and "Open With" work.
+- [ ] Shipped as a `.dmg`.
+
+### E8.4 Linux (S)
+
+**S8.4.1** As a player on Linux, I want a single-file download.
+- [ ] An AppImage with bundled cores that runs on Ubuntu 22.04+, Fedora and Arch/CachyOS.
+- [ ] A `.desktop` file with MIME associations for ROM types.
+- [ ] Optional: a Flatpak manifest (stretch goal).
+
+### E8.5 Release automation (S)
+
+**S8.5.1** As a packager, I want tagging `vX.Y.Z` to produce a GitHub release with all artifacts.
+- [ ] One workflow builds, signs, notarizes, packages and uploads every artifact, along with checksums and changelog notes.
+
+---
+
+## M9 — Fidelity & Polish (v1.0)
+
+**Exit criteria:** A documented side-by-side audit shows every ZSNES screen matched or a justified divergence recorded. There are no known crashers, and the docs are complete.
+
+### E9.1 Fidelity audit (M)
+
+**S9.1.1** As a player, I want retroZ to be indistinguishable from ZSNES at a glance.
+- [ ] Every reference screenshot has a matching retroZ golden image. Pixel diff is 0, or the differences are listed in `divergences.md` with a reason.
+- [ ] Behavior checklist verified side by side with ZSNES: menu open/close timing, keyboard navigation, cursor behavior, message timing, Esc semantics.
+
+### E9.2 Robustness (S)
+
+**S9.2.1** As a player, I want retroZ never to lose my saves or crash on bad input.
+- [ ] Fuzzing on the archive loader and header sniffing (libFuzzer, 1 hour, no crashes).
+- [ ] Corrupt savestates and SRAM files are rejected gracefully.
+- [ ] A crash in a core is caught where possible, and SRAM is flushed regularly (S1.6.1) to limit loss.
+
+### E9.3 Documentation (S)
+
+**S9.3.1** As a player, I want a short README so that I can get started.
+- [ ] Covers installation per OS, where to put BIOS files, the default controls and hotkeys, and supported formats.
+
+**S9.3.2** As a developer, I want architecture and contribution docs.
+- [ ] `docs/architecture.md`, `docs/config.md` and `docs/zsnes-reference/` are complete. A CONTRIBUTING guide covers the golden-image workflow.
+
+---
+
+## 6. Post-1.0 Backlog (unscheduled)
+
+- Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
+- Rewind, if it isn't in v1.0.
+- Movie recording and playback (ZSNES had `.zmv` movies).
+- Netplay through libretro netplay protocols, with the ZSNES NETPLAY menu enabled.
+- 7z archive support.
+- Additional systems (Genesis, Master System, PC Engine) in the same UI.
+- Core updater in a ZSNES-style window.
+- Steam Deck / handheld controller-only mode.
+
+---
+
+## 7. Testing Strategy
+
+| Layer | What | How |
+|---|---|---|
+| Unit | Config parsing, system detection, path handling, pixel conversion, state headers, state machine | doctest, run on every CI target |
+| GUI golden images | Every widget and screen | Render the 256×224 GUI framebuffer headless, compare to `tests/golden/*.png`. Any pixel difference fails. `--update-golden` regenerates. |
+| Core integration | Boot, run N frames, hash framebuffer and audio, save/load a state and confirm determinism | Headless mode with freely licensed homebrew and test ROMs only; no commercial ROMs in the repo. Linux CI uses Mesa llvmpipe for GL. |
+| Timing | Frame rate accuracy, A/V drift | Instrumented runs that emit metrics. Thresholds as in the acceptance criteria. |
+| Manual | Feel, audio quality, controller behavior, per-OS quirks | Release checklist in `docs/release-checklist.md`. |
+
+---
+
+## 8. Licensing
+
+- **retroZ code:** GPLv2-or-later. This keeps it compatible with ZSNES-derived assets (GPLv2) and most cores.
+- **ZSNES-derived assets** (font glyphs, palette values, cursor, layout metrics) come from the GPLv2 ZSNES source. Provenance is recorded in `assets/*/PROVENANCE.md`.
+- **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
+- **Open question:** shipping GPLv3 cores alongside GPLv2-only ZSNES-derived assets. Get a review before the first public release; if needed, prefer GPLv2-compatible default cores.
+- **Never shipped:** BIOS files and ROMs.
+
+---
+
+## 9. Risks & Mitigations
+
+| Risk | Impact | Likelihood | Mitigation |
+|---|---|---|---|
+| macOS drops OpenGL entirely | PSX/N64 HW rendering breaks on Mac | Low (short term) | Keep HW render behind an interface. Vulkan/MoltenVK path in the post-1.0 backlog. |
+| GL state conflicts with HW cores | Corrupted GUI or game output | Medium | S7.1.2 state reset, with a shared-context fallback. Test both default cores early (spike in M1/M2). |
+| Exact ZSNES visuals are hard to reproduce from source alone | Fidelity falls short of the goal | Medium | Reference screenshot capture (E2.1) and pixel-diff golden tests from the start. |
+| Core API quirks per core | Per-core bugs, inconsistent behavior | High | Integration tests per default core. Pin core versions. Use the reference RetroArch behavior when unsure. |
+| A/V sync on varied displays and audio devices | Crackle or stutter | Medium | Dynamic rate control, configurable latency, timing metrics in CI. |
+| macOS signing and JIT entitlements | Dynarec cores crash or are blocked | Medium | Do E8.3 early in a CI spike (after M1) rather than at the end. |
+| Licensing incompatibility | Release blocked | Low–Medium | Licensing review (§8) before M8. |
+| Scope creep (RetroArch parity) | v1.0 never ships | High | Non-goals (§1.2). Anything not in ZSNES 1.51 or required by a core goes to the backlog. |
+
+---
+
+## 10. Early Spikes (do before committing to M2+)
+
+1. **HW render spike (2–3 days, after M1):** Boot Mupen64Plus-Next in a bare GL context on Linux and macOS, and draw one GUI quad on top. This validates E7.1 risks early.
+2. **macOS signing spike (1 day, after M1):** Sign and notarize the M1 build with JIT entitlements in CI.
+3. **ZSNES asset extraction spike (1–2 days, start of M2):** Extract the font and palette from the 1.51 source and render "GAME CONFIG CHEAT NETPLAY MISC" side by side with a real screenshot.
+
+---
+
+## 11. Open Questions
+
+1. **Exact ZSNES version:** 1.51 (proposed) or 1.42 (the classic DOS era, which looks slightly different)?
+2. **Behind the GUI on 3D systems:** keep the frozen frame dimmed like SNES, or use a different treatment for high-resolution output?
+3. **User-supplied cores on macOS:** support them? (This requires the `disable-library-validation` entitlement, which weakens hardened runtime.)
+4. **Default NES core:** Mesen (GPLv3, most accurate) or FCEUmm (GPLv2, simpler licensing)?
+5. **GB vs GBC:** should one core (Gambatte) handle both, or should GB games optionally run in GBC mode for colorization?
