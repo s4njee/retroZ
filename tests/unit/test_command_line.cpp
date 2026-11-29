@@ -19,7 +19,10 @@ TEST_CASE("no arguments means no ROM and default options") {
     CHECK_FALSE(r.options.verbose);
     CHECK_FALSE(r.options.showHelp);
     CHECK_FALSE(r.options.showVersion);
-    CHECK(r.options.smokeFrames == 0);
+    CHECK(r.options.frames == 0);
+    CHECK_FALSE(r.options.headless);
+    CHECK_FALSE(r.options.printHash);
+    CHECK_FALSE(r.options.corePath.has_value());
 }
 
 TEST_CASE("a single positional argument is the ROM path") {
@@ -46,13 +49,31 @@ TEST_CASE("flags are recognised") {
     CHECK(parse({"-h"}).options.showHelp);
 }
 
-TEST_CASE("--smoke-frames takes a positive number") {
-    CHECK(parse({"--smoke-frames", "60"}).options.smokeFrames == 60);
-    CHECK_FALSE(parse({"--smoke-frames"}).ok());
-    CHECK_FALSE(parse({"--smoke-frames", "0"}).ok());
-    CHECK_FALSE(parse({"--smoke-frames", "-5"}).ok());
-    CHECK_FALSE(parse({"--smoke-frames", "12abc"}).ok());
+TEST_CASE("--frames takes a positive number") {
+    CHECK(parse({"--frames", "60"}).options.frames == 60);
+    CHECK_FALSE(parse({"--frames"}).ok());
+    CHECK_FALSE(parse({"--frames", "0"}).ok());
+    CHECK_FALSE(parse({"--frames", "-5"}).ok());
+    CHECK_FALSE(parse({"--frames", "12abc"}).ok());
 }
+
+TEST_CASE("--core and --save-dir take paths") {
+    const auto r = parse({"--core", "cores/snes9x_libretro.so", "--save-dir", "my saves", "g.sfc"});
+    REQUIRE(r.ok());
+    CHECK(retroz::platform::pathToUtf8(*r.options.corePath) == "cores/snes9x_libretro.so");
+    CHECK(retroz::platform::pathToUtf8(*r.options.saveDir) == "my saves");
+    CHECK_FALSE(parse({"--core"}).ok());
+    CHECK_FALSE(parse({"--save-dir"}).ok());
+}
+
+TEST_CASE("--headless needs a ROM and a frame count") {
+    CHECK(parse({"--headless", "--frames", "10", "g.sfc"}).ok());
+    CHECK_FALSE(parse({"--headless", "--frames", "10"}).ok());
+    CHECK_FALSE(parse({"--headless", "g.sfc"}).ok());
+    CHECK(parse({"--headless", "--help"}).ok()); // help still works
+}
+
+TEST_CASE("--hash is a flag") { CHECK(parse({"--hash"}).options.printHash); }
 
 TEST_CASE("options and the ROM can appear in any order") {
     const auto r = parse({"game.nes", "--verbose"});

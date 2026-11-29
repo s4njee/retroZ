@@ -1,0 +1,271 @@
+/*
+ * retroZ test core: a tiny, deterministic libretro core used by the test suite.
+ *
+ * Content: any file with the .rztest extension (at least 1 byte); its bytes seed the output.
+ *
+ * Video (row 0 is a fixed palette so format conversion can be checked exactly):
+ *   (0,0) red  (1,0) green  (2,0) blue  (3,0) white  (4,0) black
+ *   every other pixel: a gradient that moves with the frame counter.
+ *   Every 8th frame is a dupe (video_cb(NULL, ...)).
+ *   Rows are padded by 64 bytes, so the pitch never equals width * bytes-per-pixel.
+ *
+ * Audio: square wave, 534 stereo frames per video frame at 32040 Hz.
+ * Save RAM (2 KiB): [0..3] total frames run across sessions (u32 LE, continues from the
+ *   restored save), [4..5] joypad mask from the last frame.
+ *
+ * Core options:
+ *   testcore_pixel_format  xrgb8888 | rgb565 | 0rgb1555
+ *   testcore_resolution    256x224 | 512x448   (changes take effect via SET_GEOMETRY)
+ */
+#include <libretro.h>
+
+#include <stdint.h>
+#include <string.h>
+
+#define MAX_WIDTH 512
+#define MAX_HEIGHT 448
+#define PITCH_PADDING 64
+#define SAMPLE_RATE 32040.0
+#define AUDIO_FRAMES 534
+#define SRAM_SIZE 2048
+
+static retro_environment_t environ_cb;
+static retro_video_refresh_t video_cb;
+static retro_audio_sample_t audio_cb;
+static retro_audio_sample_batch_t audio_batch_cb;
+static retro_input_poll_t input_poll_cb;
+static retro_input_state_t input_state_cb;
+
+static uint8_t framebuffer[(MAX_WIDTH * 4 + PITCH_PADDING) * MAX_HEIGHT];
+static int16_t audio_buffer[AUDIO_FRAMES * 2];
+static uint8_t sram[SRAM_SIZE];
+
+static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
+static unsigned width = 256;
+static unsigned height = 224;
+static uint32_t frame_counter;
+static uint32_t seed;
+static uint32_t audio_phase;
+
+static const char *get_option(const char *key) {
+    struct retro_variable var = {key, NULL};
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) return var.value;
+    return NULL;
+}
+
+static void read_resolution(void) {
+    const char *res = get_option("testcore_resolution");
+    if (res && strcmp(res, "512x448") == 0) {
+        width = 512;
+        height = 448;
+    } else {
+        width = 256;
+        height = 224;
+    }
+}
+
+static void write_pixel(uint8_t *row, unsigned x, uint8_t r, uint8_t g, uint8_t b) {
+    switch (pixel_format) {
+    case RETRO_PIXEL_FORMAT_XRGB8888: {
+        uint32_t p = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+        memcpy(row + x * 4, &p, 4);
+        break;
+    }
+    case RETRO_PIXEL_FORMAT_RGB565: {
+        uint16_t p = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+        memcpy(row + x * 2, &p, 2);
+        break;
+    }
+    default: {
+        uint16_t p = (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+        memcpy(row + x * 2, &p, 2);
+        break;
+    }
+    }
+}
+
+RETRO_API void retro_set_environment(retro_environment_t cb) {
+    static const struct retro_variable vars[] = {
+        {"testcore_pixel_format", "Pixel format; xrgb8888|rgb565|0rgb1555"},
+        {"testcore_resolution", "Resolution; 256x224|512x448"},
+        {NULL, NULL},
+    };
+    bool can_dupe = false;
+    environ_cb = cb;
+    cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)vars);
+    cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe);
+}
+
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
+RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
+RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
+RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
+RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
+
+RETRO_API void retro_init(void) {
+    frame_counter = 0;
+    audio_phase = 0;
+    memset(sram, 0, sizeof(sram));
+}
+
+RETRO_API void retro_deinit(void) {}
+
+RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
+
+RETRO_API void retro_get_system_info(struct retro_system_info *info) {
+    memset(info, 0, sizeof(*info));
+    info->library_name = "retroZ Test Core";
+    info->library_version = "1.0";
+    info->valid_extensions = "rztest";
+    info->need_fullpath = false;
+    info->block_extract = false;
+}
+
+RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info) {
+    memset(info, 0, sizeof(*info));
+    info->geometry.base_width = width;
+    info->geometry.base_height = height;
+    info->geometry.max_width = MAX_WIDTH;
+    info->geometry.max_height = MAX_HEIGHT;
+    info->geometry.aspect_ratio = 4.0f / 3.0f;
+    info->timing.fps = 60.0;
+    info->timing.sample_rate = SAMPLE_RATE;
+}
+
+RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) {
+    (void)port;
+    (void)device;
+}
+
+RETRO_API void retro_reset(void) { frame_counter = 0; }
+
+RETRO_API void retro_run(void) {
+    bool updated = false;
+    unsigned bpp;
+    size_t pitch;
+    unsigned x, y, i;
+    int16_t mask;
+    uint32_t saved_frames;
+
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
+        unsigned old_w = width, old_h = height;
+        read_resolution();
+        if (old_w != width || old_h != height) {
+            struct retro_game_geometry geom = {width, height, MAX_WIDTH, MAX_HEIGHT, 4.0f / 3.0f};
+            environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geom);
+        }
+    }
+
+    input_poll_cb();
+    mask = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+
+    ++frame_counter;
+    /* The save RAM counter continues from whatever the frontend restored. */
+    saved_frames = (uint32_t)sram[0] | ((uint32_t)sram[1] << 8) | ((uint32_t)sram[2] << 16) |
+                   ((uint32_t)sram[3] << 24);
+    ++saved_frames;
+    sram[0] = (uint8_t)(saved_frames & 0xFF);
+    sram[1] = (uint8_t)((saved_frames >> 8) & 0xFF);
+    sram[2] = (uint8_t)((saved_frames >> 16) & 0xFF);
+    sram[3] = (uint8_t)((saved_frames >> 24) & 0xFF);
+    sram[4] = (uint8_t)(mask & 0xFF);
+    sram[5] = (uint8_t)((mask >> 8) & 0xFF);
+
+    /* Audio: a square wave whose period depends on the seed. */
+    for (i = 0; i < AUDIO_FRAMES; ++i) {
+        int16_t s = ((audio_phase / (40 + seed % 40)) & 1) ? 8000 : -8000;
+        audio_buffer[i * 2] = s;
+        audio_buffer[i * 2 + 1] = (int16_t)-s;
+        ++audio_phase;
+    }
+    audio_batch_cb(audio_buffer, AUDIO_FRAMES);
+
+    if (frame_counter % 8 == 0) {
+        video_cb(NULL, width, height, 0); /* dupe */
+        return;
+    }
+
+    bpp = pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2;
+    pitch = (size_t)width * bpp + PITCH_PADDING;
+    for (y = 0; y < height; ++y) {
+        uint8_t *row = framebuffer + y * pitch;
+        for (x = 0; x < width; ++x) {
+            write_pixel(row, x, (uint8_t)(x + frame_counter), (uint8_t)(y + seed),
+                        (uint8_t)(x ^ y));
+        }
+    }
+    write_pixel(framebuffer, 0, 255, 0, 0);
+    write_pixel(framebuffer, 1, 0, 255, 0);
+    write_pixel(framebuffer, 2, 0, 0, 255);
+    write_pixel(framebuffer, 3, 255, 255, 255);
+    write_pixel(framebuffer, 4, 0, 0, 0);
+    video_cb(framebuffer, width, height, pitch);
+}
+
+RETRO_API size_t retro_serialize_size(void) { return 8; }
+
+RETRO_API bool retro_serialize(void *data, size_t size) {
+    if (size < 8) return false;
+    memcpy(data, &frame_counter, 4);
+    memcpy((uint8_t *)data + 4, &audio_phase, 4);
+    return true;
+}
+
+RETRO_API bool retro_unserialize(const void *data, size_t size) {
+    if (size < 8) return false;
+    memcpy(&frame_counter, data, 4);
+    memcpy(&audio_phase, (const uint8_t *)data + 4, 4);
+    return true;
+}
+
+RETRO_API void retro_cheat_reset(void) {}
+
+RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+    (void)index;
+    (void)enabled;
+    (void)code;
+}
+
+RETRO_API bool retro_load_game(const struct retro_game_info *game) {
+    const char *fmt;
+    size_t i;
+    if (!game || !game->data || game->size == 0) return false;
+
+    seed = 0;
+    for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t *)game->data)[i];
+
+    fmt = get_option("testcore_pixel_format");
+    if (fmt && strcmp(fmt, "rgb565") == 0) {
+        pixel_format = RETRO_PIXEL_FORMAT_RGB565;
+    } else if (fmt && strcmp(fmt, "0rgb1555") == 0) {
+        pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
+    } else {
+        pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
+    }
+    if (pixel_format != RETRO_PIXEL_FORMAT_0RGB1555 &&
+        !environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &pixel_format)) {
+        return false;
+    }
+    read_resolution();
+    return true;
+}
+
+RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info *info,
+                                       size_t num) {
+    (void)type;
+    (void)info;
+    (void)num;
+    return false;
+}
+
+RETRO_API void retro_unload_game(void) {}
+
+RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
+
+RETRO_API void *retro_get_memory_data(unsigned id) {
+    return id == RETRO_MEMORY_SAVE_RAM ? sram : NULL;
+}
+
+RETRO_API size_t retro_get_memory_size(unsigned id) {
+    return id == RETRO_MEMORY_SAVE_RAM ? sizeof(sram) : 0;
+}

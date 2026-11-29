@@ -4,6 +4,7 @@
 #            builds a pinned release statically. Set RETROZ_FETCH_SDL3=ON to always download.
 #   glad     Vendored, generated GL 3.3 core loader (third_party/glad).
 #   libretro Vendored API header (third_party/libretro).
+#   miniz    Vendored zip reader (third_party/miniz).
 #   doctest  Vendored single header (third_party/doctest), used by tests/ only.
 
 include(FetchContent)
@@ -48,3 +49,9 @@ add_library(retroz::libretro ALIAS retroz_libretro)
 add_library(retroz_doctest INTERFACE)
 target_include_directories(retroz_doctest SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/third_party/doctest")
 add_library(retroz::doctest ALIAS retroz_doctest)
+
+# miniz (zip archives, C)
+add_library(retroz_miniz STATIC "${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.c")
+target_include_directories(retroz_miniz SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/third_party/miniz")
+set_target_properties(retroz_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(retroz::miniz ALIAS retroz_miniz)

@@ -22,6 +22,15 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
     Options& opt = result.options;
     bool optionsEnded = false;
 
+    // Fetches the value following an option, or records an error.
+    auto takeValue = [&](std::size_t& i, std::string_view name) -> std::optional<std::string_view> {
+        if (i + 1 >= args.size()) {
+            result.error = std::format("{} needs a value", name);
+            return std::nullopt;
+        }
+        return args[++i];
+    };
+
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string_view arg = args[i];
 
@@ -43,21 +52,38 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
             opt.showVersion = true;
         } else if (arg == "-v" || arg == "--verbose") {
             opt.verbose = true;
-        } else if (arg == "--smoke-frames") {
-            if (i + 1 >= args.size()) {
-                result.error = "--smoke-frames needs a number";
-                return result;
-            }
-            const auto frames = parsePositiveInt(args[++i]);
+        } else if (arg == "--headless") {
+            opt.headless = true;
+        } else if (arg == "--hash") {
+            opt.printHash = true;
+        } else if (arg == "--frames") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            const auto frames = parsePositiveInt(*value);
             if (!frames) {
-                result.error =
-                    std::format("--smoke-frames expects a positive number, got '{}'", args[i]);
+                result.error = std::format("--frames expects a positive number, got '{}'", *value);
                 return result;
             }
-            opt.smokeFrames = *frames;
+            opt.frames = *frames;
+        } else if (arg == "--core") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            opt.corePath = platform::pathFromUtf8(*value);
+        } else if (arg == "--save-dir") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            opt.saveDir = platform::pathFromUtf8(*value);
         } else {
             result.error = std::format("unknown option '{}'", arg);
             return result;
+        }
+    }
+
+    if (opt.headless && !opt.showHelp && !opt.showVersion) {
+        if (!opt.romPath) {
+            result.error = "--headless needs a ROM";
+        } else if (opt.frames == 0) {
+            result.error = "--headless needs --frames N";
         }
     }
     return result;
@@ -73,7 +99,11 @@ std::string usageText(std::string_view programName) {
         "  -h, --help            Show this help and exit\n"
         "      --version         Show the version and exit\n"
         "  -v, --verbose         Enable debug logging\n"
-        "      --smoke-frames N  Render N frames, then exit (for testing)\n"
+        "      --core PATH       Use this libretro core instead of choosing one\n"
+        "      --save-dir DIR    Store battery saves in DIR\n"
+        "      --frames N        Run N frames, then exit\n"
+        "      --headless        Run without a window or sound (needs a ROM and --frames)\n"
+        "      --hash            Print hashes of the last frame and the audio on exit\n"
         "  --                    Treat every following argument as a file\n",
         programName);
 }

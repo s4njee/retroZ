@@ -1,18 +1,64 @@
+# --- Test cores --------------------------------------------------------------------------
+# Built as real shared libraries so the tests exercise the same loading path as real cores.
+foreach(core retroz_testcore retroz_badcore)
+    if(core STREQUAL "retroz_testcore")
+        add_library(${core} MODULE testcore/testcore.c)
+    else()
+        add_library(${core} MODULE testcore/badcore.c)
+    endif()
+    target_link_libraries(${core} PRIVATE retroz::libretro)
+    set_target_properties(${core} PROPERTIES
+        PREFIX ""
+        C_STANDARD 99
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cores")
+    if(APPLE)
+        set_target_properties(${core} PROPERTIES SUFFIX ".dylib")
+    endif()
+endforeach()
+
+# --- Unit and integration tests -----------------------------------------------------------
 add_executable(retroz_tests
     unit/main.cpp
     unit/test_command_line.cpp
+    unit/test_content.cpp
+    unit/test_core_options.cpp
+    unit/test_file.cpp
+    unit/test_frame.cpp
+    unit/test_input.cpp
     unit/test_log.cpp
     unit/test_platform.cpp
+    unit/test_rate_control.cpp
+    unit/test_session.cpp
+    unit/test_sram.cpp
+    unit/test_systems.cpp
+    unit/test_viewport.cpp
 )
 target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)
+target_compile_definitions(retroz_tests PRIVATE
+    RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>"
+    RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>")
+add_dependencies(retroz_tests retroz_testcore retroz_badcore)
 retroz_set_warnings(retroz_tests)
 
 add_test(NAME unit COMMAND retroz_tests)
 
-# CLI smoke checks: these run the real executable but never open a window.
+# --- CLI checks (no window is ever opened) ------------------------------------------------
 add_test(NAME cli_version COMMAND retroz --version)
 set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^retroZ ${PROJECT_VERSION}")
 add_test(NAME cli_help COMMAND retroz --help)
 set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: retroz")
 add_test(NAME cli_bad_option COMMAND retroz --no-such-option)
 set_tests_properties(cli_bad_option PROPERTIES WILL_FAIL TRUE)
+
+set(RETROZ_TEST_SAVES "${CMAKE_CURRENT_BINARY_DIR}/test-saves")
+add_test(NAME cli_headless_hash
+    COMMAND retroz --headless --frames 120 --hash
+            --core $<TARGET_FILE:retroz_testcore>
+            --save-dir ${RETROZ_TEST_SAVES}
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
+set_tests_properties(cli_headless_hash PROPERTIES
+    PASS_REGULAR_EXPRESSION "frame-hash: [0-9a-f]+\naudio-hash: [0-9a-f]+\nframes: 120")
+add_test(NAME cli_headless_missing_core
+    COMMAND retroz --headless --frames 1 --core no-such-core.so
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
+set_tests_properties(cli_headless_missing_core PROPERTIES WILL_FAIL TRUE)

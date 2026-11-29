@@ -6,6 +6,7 @@ Everything in this directory is vendored unmodified. Each entry records where it
 |---|---|---|---|---|
 | `libretro/` | `libretro.h` core API header | https://github.com/libretro/libretro-common (`include/libretro.h`) | commit `ae22debd425c33fe355ac2e51d9a140d7e8b3fa6` | MIT (see header) |
 | `doctest/` | doctest single-header test framework | https://github.com/doctest/doctest (`doctest/doctest.h`) | tag `v2.5.3` | MIT (`doctest/LICENSE.txt`) |
+| `miniz/` | miniz zip library (`miniz.c`/`miniz.h` from the release zip) | https://github.com/richgel999/miniz | release `3.1.2` | MIT (`miniz/LICENSE`) |
 | `glad/` | OpenGL 3.3 core function loader (generated) | glad2 generator, https://github.com/Dav1dde/glad | glad2 `2.0.8` | Generated code: public domain / CC0. `khrplatform.h`: MIT (Khronos) |
 
 ## Regenerating glad

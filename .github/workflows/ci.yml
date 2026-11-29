@@ -66,7 +66,10 @@ jobs:
 
       - name: Window smoke test (Xvfb + Mesa llvmpipe)
         if: matrix.smoke
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ./build/${{ matrix.preset }}/retroz --smoke-frames 120 --verbose
+        run: |
+          B=./build/${{ matrix.preset }}
+          xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 60 --verbose
+          xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 120 --verbose --hash --save-dir $B/smoke-saves --core $B/tests/cores/retroz_testcore.so tests/data/sample.rztest
 
       - name: Upload binary
         uses: actions/upload-artifact@v4

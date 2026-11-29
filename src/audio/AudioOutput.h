@@ -1,0 +1,50 @@
+#pragma once
+
+#include "audio/RateControl.h"
+
+#include <cstddef>
+#include <cstdint>
+
+struct SDL_AudioStream;
+
+namespace retroz::audio {
+
+// Plays the core's 16-bit stereo audio on the default output device.
+// SDL resamples from the core's rate to the device's; RateControl keeps latency steady.
+class AudioOutput {
+public:
+    AudioOutput() = default;
+    ~AudioOutput();
+    AudioOutput(const AudioOutput&) = delete;
+    AudioOutput& operator=(const AudioOutput&) = delete;
+
+    // Opens (or reopens) the device for a core producing `sampleRate` Hz.
+    bool open(double sampleRate, int latencyMs);
+    void close();
+    bool isOpen() const { return stream_ != nullptr; }
+
+    void push(const std::int16_t* interleavedStereo, std::size_t frames);
+
+    // Call once per emulated frame: starts playback after the initial prefill and applies
+    // dynamic rate control.
+    void update();
+
+    // Stops the device without discarding queued audio (used while paused or minimized).
+    void pause();
+    void resume();
+
+    double queuedSeconds() const;
+    double targetSeconds() const { return latencyMs_ / 1000.0; }
+    double currentRatio() const { return ratio_; }
+
+private:
+    SDL_AudioStream* stream_ = nullptr;
+    int inputRate_ = 0;
+    int latencyMs_ = 64;
+    bool started_ = false;
+    bool paused_ = false;
+    double ratio_ = 1.0;
+    RateControl rateControl_;
+};
+
+} // namespace retroz::audio

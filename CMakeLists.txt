@@ -39,13 +39,25 @@ configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/V
 add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
+    src/audio/AudioOutput.cpp
+    src/emu/Content.cpp
+    src/emu/Session.cpp
+    src/emu/Sram.cpp
+    src/input/InputManager.cpp
+    src/libretro/CoreHost.cpp
+    src/libretro/CoreOptions.cpp
     src/platform/Platform.cpp
+    src/systems/Systems.cpp
+    src/util/File.cpp
     src/util/Log.cpp
+    src/video/Frame.cpp
+    src/video/Presenter.cpp
+    src/video/Viewport.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro)
+target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
 retroz_set_warnings(retroz_lib)
 
 # ---------------------------------------------------------------------------

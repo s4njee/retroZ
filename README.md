@@ -2,7 +2,7 @@
 
 A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
 
-> **Status:** early development. Milestone M0 (foundation) is in place: the app opens an empty window. ROM loading arrives in M1. See [plan.md](plan.md) for the full roadmap.
+> **Status:** early development. Milestone M1 is in place: `retroz game.sfc` plays SNES games through the Snes9x libretro core, with sound, keyboard/gamepad input and battery saves. There is no ZSNES GUI yet (that's M2). See [plan.md](plan.md) for the roadmap.
 
 ## Building
 
@@ -44,6 +44,16 @@ ctest --preset macos-debug
 
 macOS presets build a universal (arm64 + x86_64) binary.
 
+## Getting a core
+
+retroZ runs games through [libretro](https://www.libretro.com/) cores. For SNES it looks for `snes9x_libretro` (then `bsnes_libretro`) in:
+
+1. `<user data>/cores/`
+2. a `cores/` folder next to the retroZ executable
+3. on Linux, the system libretro folders (`/usr/lib/libretro`, ...)
+
+On Arch/CachyOS: `sudo pacman -S libretro-snes9x`. Elsewhere, download the core for your OS from the [libretro buildbot](https://buildbot.libretro.com/nightly/) and unzip it into one of those folders.
+
 ## Usage
 
 ```
@@ -52,22 +62,41 @@ retroz [options] [rom]
   -h, --help            Show help and exit
       --version         Show the version and exit
   -v, --verbose         Enable debug logging
-      --smoke-frames N  Render N frames, then exit (for testing)
+      --core PATH       Use this libretro core instead of choosing one
+      --save-dir DIR    Store battery saves in DIR
+      --frames N        Run N frames, then exit
+      --headless        Run without a window or sound (needs a ROM and --frames)
+      --hash            Print hashes of the last frame and the audio on exit
 ```
 
-The log file is written to the per-user data directory:
+`.zip` files work too. You can also drag a ROM onto the window. Until the ZSNES GUI arrives, **Esc quits**.
+
+### Default controls (player 1)
+
+| SNES | Keyboard | Gamepad (by position) |
+|---|---|---|
+| D-pad | Arrow keys | D-pad |
+| A / B | X / Z | East / South |
+| X / Y | S / A | North / West |
+| L / R | D / C | Shoulders |
+| Start / Select | Enter / Right Shift | Start / Back |
+
+The keyboard layout follows ZSNES's defaults (still to be verified against the ZSNES source). Gamepads are assigned to players 1–4 in the order they're connected.
+
+Logs, battery saves (`saves/`), BIOS files (`system/`) and user-installed cores (`cores/`) live in the per-user data directory:
 
 | OS | Location |
 |---|---|
-| Linux | `~/.local/share/retroZ/retroZ/retroz.log` |
-| Windows | `%APPDATA%\retroZ\retroZ\retroz.log` |
-| macOS | `~/Library/Application Support/retroZ/retroZ/retroz.log` |
+| Linux | `~/.local/share/retroZ/retroZ/` |
+| Windows | `%APPDATA%\retroZ\retroZ\` |
+| macOS | `~/Library/Application Support/retroZ/retroZ/` |
 
 ## Development
 
 - Formatting: `clang-format` 23.1.4 (`pipx install clang-format==23.1.4`). CI rejects unformatted code.
 - Static analysis: `clang-tidy -p build/linux-clang-debug src/**/*.cpp`, using the baseline in `.clang-tidy`.
 - Everything OS-specific lives in `src/platform/`.
+- `tests/testcore/` is a tiny deterministic libretro core, so tests exercise real core loading without needing emulators installed.
 - Third-party code and its provenance: [third_party/README.md](third_party/README.md).
 
 ## License

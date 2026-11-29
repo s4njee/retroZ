@@ -1,0 +1,263 @@
+// Integration tests: real shared-library loading through the in-tree test core
+// (tests/testcore/testcore.c).
+#include "TestUtil.h"
+#include "emu/Session.h"
+#include "libretro/CoreHost.h"
+#include "util/File.h"
+
+#include <doctest.h>
+
+#include <chrono>
+#include <cstring>
+#include <string>
+
+namespace emu = retroz::emu;
+using retroz::test::bytes;
+using retroz::test::TempDir;
+
+namespace {
+
+const std::filesystem::path kTestCore = RETROZ_TESTCORE_PATH;
+const std::filesystem::path kBadCore = RETROZ_BADCORE_PATH;
+
+struct FakeInput : emu::InputSource {
+    std::uint16_t buttons = 0;
+    int polls = 0;
+    void poll() override { ++polls; }
+    std::int16_t state(unsigned port, unsigned device, unsigned, unsigned id) const override {
+        if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<std::int16_t>(buttons);
+        return (buttons >> id) & 1;
+    }
+};
+
+// A temp dir with a content file and session directories.
+struct Fixture {
+    TempDir dir;
+    std::filesystem::path rom = dir / "Sample Game.rztest";
+
+    Fixture() { REQUIRE(retroz::file::writeAtomic(rom, bytes("seed bytes")).empty()); }
+    emu::SessionDirs dirs() const { return {dir / "saves", dir / "system", dir / "tmp"}; }
+};
+
+std::uint32_t sramFrameCounter(const std::filesystem::path& srm) {
+    const auto data = retroz::file::readAll(srm);
+    REQUIRE(data);
+    REQUIRE(data->size() >= 4);
+    std::uint32_t v = 0;
+    std::memcpy(&v, data->data(), 4);
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("CoreHost binds the test core and reports its info") {
+    std::string error;
+    auto host = retroz::CoreHost::open(kTestCore, error);
+    REQUIRE_MESSAGE(host, error);
+    CHECK(host->info().name == "retroZ Test Core");
+    CHECK(host->info().validExtensions == "rztest");
+    CHECK_FALSE(host->info().needFullpath);
+}
+
+TEST_CASE("CoreHost rejects a library missing libretro symbols, naming them") {
+    std::string error;
+    auto host = retroz::CoreHost::open(kBadCore, error);
+    CHECK_FALSE(host);
+    CHECK(error.find("retro_run") != std::string::npos);
+    CHECK(error.find("retro_load_game") != std::string::npos);
+}
+
+TEST_CASE("CoreHost reports a missing file") {
+    std::string error;
+    CHECK_FALSE(retroz::CoreHost::open("does-not-exist_libretro.so", error));
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("a session loads, runs and produces video and audio") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    std::size_t audioFrames = 0;
+    s.audioSink = [&](const std::int16_t*, std::size_t frames) { audioFrames += frames; };
+
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    CHECK(s.loaded());
+    CHECK(s.avInfo().timing.fps == doctest::Approx(60.0));
+    CHECK(s.avInfo().timing.sample_rate == doctest::Approx(32040.0));
+    CHECK(s.aspectRatio() == doctest::Approx(4.0 / 3.0));
+    CHECK(s.pixelFormat() == retroz::video::PixelFormat::XRGB8888);
+
+    s.runFrame();
+    CHECK(s.takeFrameUpdated());
+    CHECK(s.frame().width == 256);
+    CHECK(s.frame().height == 224);
+    CHECK(s.frame().at(0, 0) == 0xFFFF0000);
+    CHECK(s.frame().at(1, 0) == 0xFF00FF00);
+    CHECK(s.frame().at(2, 0) == 0xFF0000FF);
+    CHECK(s.frame().at(3, 0) == 0xFFFFFFFF);
+    CHECK(audioFrames == 534);
+}
+
+TEST_CASE("every pixel format reaches the screen with exact reference colors") {
+    using retroz::video::PixelFormat;
+    const std::pair<const char*, PixelFormat> formats[] = {
+        {"xrgb8888", PixelFormat::XRGB8888},
+        {"rgb565", PixelFormat::RGB565},
+        {"0rgb1555", PixelFormat::RGB1555}, // never announced: libretro's default
+    };
+    for (const auto& [name, format] : formats) {
+        CAPTURE(name);
+        Fixture fx;
+        emu::Session s(fx.dirs());
+        s.setOptionOverride("testcore_pixel_format", name);
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        CHECK(s.pixelFormat() == format);
+        s.runFrame();
+        REQUIRE(s.takeFrameUpdated());
+        CHECK(s.frame().at(0, 0) == 0xFFFF0000);
+        CHECK(s.frame().at(1, 0) == 0xFF00FF00);
+        CHECK(s.frame().at(2, 0) == 0xFF0000FF);
+        CHECK(s.frame().at(3, 0) == 0xFFFFFFFF);
+        CHECK(s.frame().at(4, 0) == 0xFF000000);
+    }
+}
+
+TEST_CASE("option overrides survive reloads") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    s.setOptionOverride("testcore_resolution", "512x448");
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        CHECK(std::string(s.options().get("testcore_resolution")) == "512x448");
+        s.runFrame();
+        CHECK(s.frame().width == 512);
+        s.unload();
+    }
+}
+
+TEST_CASE("dupe frames keep the previous image") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    for (int i = 0; i < 7; ++i) s.runFrame();
+    REQUIRE(s.takeFrameUpdated());
+    const std::string before = s.frameHash();
+    s.runFrame(); // frame 8 is a dupe
+    CHECK_FALSE(s.takeFrameUpdated());
+    CHECK(s.frameHash() == before);
+    s.runFrame();
+    CHECK(s.takeFrameUpdated());
+}
+
+TEST_CASE("input reaches the core") {
+    Fixture fx;
+    FakeInput input;
+    {
+        emu::Session s(fx.dirs());
+        s.setInput(&input);
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        input.buttons = (1 << RETRO_DEVICE_ID_JOYPAD_A) | (1 << RETRO_DEVICE_ID_JOYPAD_START);
+        s.runFrame();
+        CHECK(input.polls == 1);
+    } // unload writes SRAM, which records the last mask in bytes 4..5
+
+    const auto data = retroz::file::readAll(fx.dir / "saves" / "Sample Game.srm");
+    REQUIRE(data);
+    const unsigned mask = (*data)[4] | ((*data)[5] << 8);
+    CHECK(mask == ((1u << RETRO_DEVICE_ID_JOYPAD_A) | (1u << RETRO_DEVICE_ID_JOYPAD_START)));
+}
+
+TEST_CASE("SRAM is saved on unload and restored on the next load") {
+    Fixture fx;
+    const auto srm = fx.dir / "saves" / "Sample Game.srm";
+    {
+        emu::Session s(fx.dirs());
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        CHECK(s.sramFile() == srm);
+        for (int i = 0; i < 10; ++i) s.runFrame();
+    }
+    CHECK(sramFrameCounter(srm) == 10);
+
+    // The test core counts frames in SRAM; a restored save keeps counting from 10.
+    {
+        emu::Session s(fx.dirs());
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        s.runFrame();
+    }
+    CHECK(sramFrameCounter(srm) == 11);
+}
+
+TEST_CASE("autosave writes changed SRAM only after the interval") {
+    Fixture fx;
+    const auto srm = fx.dir / "saves" / "Sample Game.srm";
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+
+    const auto start = std::chrono::steady_clock::now();
+    s.autosave(start, std::chrono::seconds(30));
+    CHECK_FALSE(std::filesystem::exists(srm));
+    s.autosave(start + std::chrono::seconds(31), std::chrono::seconds(30));
+    CHECK(std::filesystem::exists(srm));
+    CHECK(sramFrameCounter(srm) == 1);
+}
+
+TEST_CASE("the same content produces identical hashes on every run") {
+    Fixture fx;
+    std::string frame[2];
+    std::string audio[2];
+    for (int run = 0; run < 2; ++run) {
+        TempDir saves; // fresh SRAM each run
+        emu::Session s({saves / "saves", saves / "system", saves / "tmp"});
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        for (int i = 0; i < 61; ++i) s.runFrame();
+        frame[run] = s.frameHash();
+        audio[run] = s.audioHash().hex();
+    }
+    CHECK(frame[0] == frame[1]);
+    CHECK(audio[0] == audio[1]);
+}
+
+TEST_CASE("geometry changes from the core are applied mid-game") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+    CHECK(s.frame().width == 256);
+
+    REQUIRE(s.options().set("testcore_resolution", "512x448"));
+    s.runFrame(); // core sees the option update and calls SET_GEOMETRY
+    CHECK(s.avInfo().geometry.base_width == 512);
+    CHECK(s.frame().width == 512);
+    CHECK(s.frame().height == 448);
+}
+
+TEST_CASE("wrong extension is rejected before the core sees the file") {
+    Fixture fx;
+    const auto other = fx.dir / "game.sfc";
+    REQUIRE(retroz::file::writeAtomic(other, bytes("x")).empty());
+    emu::Session s(fx.dirs());
+    const std::string err = s.load(kTestCore, other);
+    CHECK(err.find(".sfc") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+}
+
+TEST_CASE("a core can be loaded, unloaded and loaded again in one process") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        s.runFrame();
+        CHECK(s.frame().at(0, 0) == 0xFFFF0000);
+        s.unload();
+        CHECK_FALSE(s.loaded());
+    }
+}
+
+TEST_CASE("only one core can be active at a time") {
+    Fixture fx;
+    emu::Session a(fx.dirs());
+    REQUIRE(a.load(kTestCore, fx.rom).empty());
+    emu::Session b(fx.dirs());
+    CHECK(b.load(kTestCore, fx.rom).find("already") != std::string::npos);
+}

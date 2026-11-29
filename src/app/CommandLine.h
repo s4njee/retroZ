@@ -10,11 +10,17 @@ namespace retroz {
 
 struct Options {
     std::optional<std::filesystem::path> romPath;
+    std::optional<std::filesystem::path> corePath; // overrides automatic core selection
+    std::optional<std::filesystem::path> saveDir;  // overrides <user data>/saves
     bool verbose = false;
     bool showHelp = false;
     bool showVersion = false;
-    // Developer/CI option: render this many frames, then exit. 0 = run until closed.
-    int smokeFrames = 0;
+    // Run this many frames, then exit. 0 = run until the window is closed.
+    int frames = 0;
+    // Run the core without a window or audio device (requires a ROM and --frames).
+    bool headless = false;
+    // Print hashes of the last frame and all audio on exit.
+    bool printHash = false;
 };
 
 struct ParseResult {

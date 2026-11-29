@@ -43,7 +43,7 @@ ZSNES itself is not used. Emulation is done by libretro cores loaded at runtime.
 | Platform layer | SDL3 | Window, GL context, input, gamepads, audio, high-DPI, drag-and-drop, preferences path. |
 | Graphics | OpenGL 3.3 core profile (macOS: 4.1 core) via glad | Hardware-rendered cores (PSX, N64) require GL. Vulkan via MoltenVK is a post-1.0 option. |
 | Audio | SDL3 `SDL_AudioStream` | Handles resampling. retroZ adds dynamic rate control. |
-| Archives | minizip-ng | `.zip` ROM loading. 7z is a stretch goal. |
+| Archives | miniz (vendored) | `.zip` ROM loading. 7z is a stretch goal. |
 | Config | INI (`inih` or a small in-house parser) | Same spirit as ZSNES's flat config files. |
 | Tests | doctest | Unit and integration tests, plus GUI golden-image tests. |
 | CI | GitHub Actions | Linux (GCC + Clang), Windows (MSVC), macOS (arm64 + x86_64). |
@@ -195,7 +195,7 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 **S0.1.2** As a developer, I want dependencies pinned so that builds are reproducible.
 - [x] SDL3 is pinned to a release tag (`RETROZ_SDL3_TAG`) and used from the system when available. glad, libretro.h and doctest are vendored with provenance in `third_party/README.md`.
 - [x] A clean machine with only a compiler, CMake, Ninja and git can build the project.
-- [ ] minizip-ng and inih are added when first used (M1 ROM loading, M3 config).
+- [x] Zip support uses vendored miniz (M1). An INI parser is added in M3.
 
 **S0.1.3** As a developer, I want `libretro.h` vendored so that the core API version is fixed.
 - [ ] `third_party/libretro/libretro.h` is committed, and its upstream commit hash is recorded in a README.
@@ -236,41 +236,41 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 ### E1.1 Core host (M)
 
 **S1.1.1** As a developer, I want to load a libretro core from a path and bind all API symbols so that any core can be hosted.
-- [ ] Every `retro_*` function in the vendored header is resolved. A missing required symbol produces a clear error naming the symbol.
-- [ ] `retro_api_version()` is checked against `RETRO_API_VERSION`.
-- [ ] Unloading calls `retro_unload_game` and `retro_deinit`, then closes the library. Running load → unload → load in one process works.
+- [x] Every `retro_*` function in the vendored header is resolved. A missing required symbol produces a clear error naming the symbol.
+- [x] `retro_api_version()` is checked against `RETRO_API_VERSION`.
+- [x] Unloading calls `retro_unload_game` and `retro_deinit`, then closes the library. Running load → unload → load in one process works.
 
 **S1.1.2** As a developer, I want an environment callback handler so that cores can query and configure the frontend.
-- [ ] Handled at minimum: `SET_PIXEL_FORMAT`, `GET_SYSTEM_DIRECTORY`, `GET_SAVE_DIRECTORY`, `GET_LOG_INTERFACE`, `GET_VARIABLE`, `SET_VARIABLES`, `SET_CORE_OPTIONS(_V2)`, `GET_VARIABLE_UPDATE`, `SET_INPUT_DESCRIPTORS`, `SET_CONTROLLER_INFO`, `SET_GEOMETRY`, `SET_SYSTEM_AV_INFO`, `GET_CAN_DUPE`, `SET_MESSAGE(_EXT)`, `GET_LANGUAGE`, `GET_AUDIO_VIDEO_ENABLE`, `GET_FASTFORWARDING`, `SET_SUPPORT_NO_GAME`.
-- [ ] Unhandled calls return `false` and are logged once each at debug level.
-- [ ] Core log output goes to the retroZ log with a `[core]` prefix.
+- [x] Handled at minimum: `SET_PIXEL_FORMAT`, `GET_SYSTEM_DIRECTORY`, `GET_SAVE_DIRECTORY`, `GET_LOG_INTERFACE`, `GET_VARIABLE`, `SET_VARIABLES`, `SET_CORE_OPTIONS(_V2)`, `GET_VARIABLE_UPDATE`, `SET_INPUT_DESCRIPTORS`, `SET_CONTROLLER_INFO`, `SET_GEOMETRY`, `SET_SYSTEM_AV_INFO`, `GET_CAN_DUPE`, `SET_MESSAGE(_EXT)`, `GET_LANGUAGE`, `GET_AUDIO_VIDEO_ENABLE`, `GET_FASTFORWARDING`, `SET_SUPPORT_NO_GAME`.
+- [x] Unhandled calls return `false` and are logged once each at debug level.
+- [x] Core log output goes to the retroZ log with a `[core]` prefix.
 
 **S1.1.3** As a developer, I want game loading to respect `need_fullpath` and `valid_extensions` so that each core gets content the way it expects.
-- [ ] If `need_fullpath` is false, the ROM is read into memory and passed as `data`/`size`. If true, only the path is passed.
-- [ ] Mismatched extensions are rejected with a clear message before `retro_load_game` is called.
+- [x] If `need_fullpath` is false, the ROM is read into memory and passed as `data`/`size`. If true, only the path is passed.
+- [x] Mismatched extensions are rejected with a clear message before `retro_load_game` is called.
 
 ### E1.2 Video output (M)
 
 **S1.2.1** As a player, I want to see the game so that I can play it.
-- [ ] All three pixel formats (`0RGB1555`, `RGB565`, `XRGB8888`) are converted or uploaded correctly. Verified with a test pattern for each.
-- [ ] Pitch other than `width × bpp` is handled.
-- [ ] Dupe frames (`data == NULL`) re-present the last frame.
-- [ ] Geometry changes mid-game, such as SNES 256→512 hi-res, are handled without stretching artifacts.
+- [x] All three pixel formats (`0RGB1555`, `RGB565`, `XRGB8888`) are converted or uploaded correctly. Verified with a test pattern for each.
+- [x] Pitch other than `width × bpp` is handled.
+- [x] Dupe frames (`data == NULL`) re-present the last frame.
+- [x] Geometry changes mid-game, such as SNES 256→512 hi-res, are handled without stretching artifacts.
 
 **S1.2.2** As a player, I want the image scaled crisply so that it looks like ZSNES.
-- [ ] The default is nearest-neighbor, preserving the core's aspect ratio.
-- [ ] Resizing the window letterboxes or pillarboxes correctly.
+- [x] The default is nearest-neighbor, preserving the core's aspect ratio.
+- [x] Resizing the window letterboxes or pillarboxes correctly.
 - [ ] High-DPI displays (Retina, Windows scaling) render at physical pixel resolution with no blurring.
 
 ### E1.3 Audio output (M)
 
 **S1.3.1** As a player, I want game audio so that the game sounds right.
-- [ ] Both `audio_sample` and `audio_sample_batch` feed one SDL audio stream.
-- [ ] Input is resampled from the core's reported rate (e.g. 32040 Hz) to the device rate.
+- [x] Both `audio_sample` and `audio_sample_batch` feed one SDL audio stream.
+- [x] Input is resampled from the core's reported rate (e.g. 32040 Hz) to the device rate.
 - [ ] No audible crackle in 10 minutes of play on any CI-supported OS (manual check).
 
 **S1.3.2** As a player, I want audio and video in sync with no drift so that long sessions stay smooth.
-- [ ] Dynamic rate control adjusts the resample ratio by at most ±0.5% based on how full the buffer is.
+- [x] Dynamic rate control adjusts the resample ratio by at most ±0.5% based on how full the buffer is.
 - [ ] After 30 minutes, audio latency stays within ±20 ms of its target (logged metric).
 - [ ] Audio output latency is configurable (default 64 ms).
 
@@ -278,38 +278,38 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 
 **S1.4.1** As a player, I want keyboard controls with ZSNES's default layout so that it feels familiar.
 - [ ] Player 1 keyboard defaults match ZSNES 1.51 (to be confirmed against the source and documented in `docs/zsnes-reference/input.md`).
-- [ ] `input_poll` and `input_state` report the RetroPad joypad state, including the `RETRO_DEVICE_ID_JOYPAD_MASK` bitmask query.
+- [x] `input_poll` and `input_state` report the RetroPad joypad state, including the `RETRO_DEVICE_ID_JOYPAD_MASK` bitmask query.
 
 **S1.4.2** As a player, I want gamepads to work automatically so that I don't have to configure anything.
-- [ ] SDL3 gamepads map to RetroPad by position (south face button = B, east = A, and so on).
+- [x] SDL3 gamepads map to RetroPad by position (south face button = B, east = A, and so on).
 - [ ] Hot-plugging a controller mid-game works.
-- [ ] At least 2 players are supported in M1; the input model allows 4.
+- [x] At least 2 players are supported in M1; the input model allows 4.
 
 ### E1.5 Main loop & timing (S)
 
 **S1.5.1** As a player, I want the game to run at its correct speed so that music and gameplay timing are right.
-- [ ] The loop is paced to the core's `fps`. Measured over 60 seconds, the actual rate is within 0.1% of the target.
+- [x] The loop is paced to the core's `fps`. Measured over 60 seconds, the actual rate is within 0.1% of the target. (Snes9x, 65 s: 60.099 fps vs 60.0988 NTSC; 50.007 vs 50.0070 PAL.)
 - [ ] With VSync on and a display rate within 1% of the core's fps, the game syncs to VSync and audio absorbs the difference.
-- [ ] With VSync off or a mismatched display, the loop is paced by audio and timer.
+- [x] With VSync off or a mismatched display, the loop is paced by audio and timer.
 
 ### E1.6 Battery saves (S)
 
 **S1.6.1** As a player, I want in-game saves to persist so that I don't lose progress.
-- [ ] `RETRO_MEMORY_SAVE_RAM` is loaded from `<saves>/<rom-name>.srm` before the first `retro_run()` and written on unload.
-- [ ] It is also written every 30 seconds if changed, and on clean exit. A crash loses at most 30 seconds of saves.
-- [ ] Writes are atomic (write to a temp file, then rename).
+- [x] `RETRO_MEMORY_SAVE_RAM` is loaded from `<saves>/<rom-name>.srm` before the first `retro_run()` and written on unload.
+- [x] It is also written every 30 seconds if changed, and on clean exit. A crash loses at most 30 seconds of saves.
+- [x] Writes are atomic (write to a temp file, then rename).
 
 ### E1.7 Command line & ROM loading (S)
 
 **S1.7.1** As a player, I want to launch a ROM from the command line or by double-clicking so that it boots immediately.
-- [ ] `retroz <path>` loads and runs the ROM with no GUI shown.
-- [ ] Paths with spaces and Unicode work on all three OSes.
-- [ ] `.zip` archives are opened, and the first file with a supported extension is loaded.
+- [x] `retroz <path>` loads and runs the ROM with no GUI shown.
+- [x] Paths with spaces and Unicode work on all three OSes.
+- [x] `.zip` archives are opened, and the first file with a supported extension is loaded.
 - [ ] Dropping a file onto the window loads it, replacing the current game after saving its SRAM.
 
 **S1.7.2** As a developer, I want headless mode so that CI can run cores without a display.
-- [ ] `--headless --frames N` runs N frames without creating a window or audio device.
-- [ ] `--hash` prints a hash of the final framebuffer. It is stable across runs on the same core build.
+- [x] `--headless --frames N` runs N frames without creating a window or audio device.
+- [x] `--hash` prints a hash of the final framebuffer. It is stable across runs on the same core build.
 
 ---
 
