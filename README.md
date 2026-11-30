@@ -2,7 +2,7 @@
 
 A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
 
-> **Status:** early development. `retroz game.sfc` plays SNES games through the Snes9x libretro core, with sound, keyboard/gamepad input and battery saves (M1). Esc opens the ZSNES GUI over the paused game, ported from the ZSNES 1.51 source (M2). The ZSNES windows behind the menus work (M3): LOAD GAME, the recent-games list, INPUT, OPTIONS, VIDEO, SOUND, PATHS, SAVES, SPEED, MISC KEYS, GUI OPTIONS and ABOUT, plus a CORE OPTIONS window; settings are kept in `retroz.cfg`. Savestates, cheats and hotkeys arrive in M5, video filters in M6; until then those items say so. See [plan.md](plan.md) for the roadmap.
+> **Status:** retroZ plays NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games with sound, keyboard and gamepad input, and battery saves (M4). ZSNES's savestates, shortcuts, in-game messages, fast forward, rewind, snapshots and cheats work too (M5). Open a ROM from the command line or LOAD GAME. Esc opens the GUI over the paused game. Settings are kept in `retroz.cfg`. See [plan.md](plan.md) for upcoming milestones, including video filters, PlayStation and Nintendo 64.
 
 ## Building
 
@@ -46,13 +46,24 @@ macOS presets build a universal (arm64 + x86_64) binary.
 
 ## Getting a core
 
-retroZ runs games through [libretro](https://www.libretro.com/) cores. For SNES it looks for `snes9x_libretro` (then `bsnes_libretro`) in:
+retroZ runs games through libretro cores. Install a core for each system you want to play.
 
-1. `<user data>/cores/`
-2. a `cores/` folder next to the retroZ executable
-3. on Linux, the system libretro folders (`/usr/lib/libretro`, ...)
+| System | ROM extensions | Cores in preference order |
+|---|---|---|
+| NES | `.nes`, `.fds`, `.unf`, `.unif` | `mesen`, `fceumm` |
+| SNES | `.sfc`, `.smc`, `.fig`, `.swc`, `.bs`, `.st` | `snes9x`, `bsnes` |
+| Game Boy | `.gb` | `gambatte`, `sameboy` |
+| Game Boy Color | `.gbc`, `.cgb` | `gambatte`, `sameboy` |
+| Game Boy Advance | `.gba` | `mgba` |
 
-On Arch/CachyOS: `sudo pacman -S libretro-snes9x`. Elsewhere, download the core for your OS from the [libretro buildbot](https://buildbot.libretro.com/nightly/) and unzip it into one of those folders.
+Within each folder, retroZ tries core names in the order shown above. It searches these folders in order.
+
+1. The directory set under CONFIG → PATHS → CORES, which defaults to `<user data>/cores/`.
+2. `<user data>/cores/` if the configured directory is different.
+3. The `cores/` folder next to the executable or the macOS app’s bundled cores.
+4. Standard Linux libretro folders such as `/usr/lib/libretro`.
+
+On Arch/CachyOS, the packages are `libretro-mesen`, `libretro-snes9x`, `libretro-gambatte` and `libretro-mgba`. To install a downloaded core, extract the `*_libretro` library for your OS and CPU into one of the folders above. [Libretro buildbot](https://buildbot.libretro.com/nightly/)
 
 ## Usage
 
@@ -62,32 +73,30 @@ retroz [options] [rom]
   -h, --help            Show help and exit
       --version         Show the version and exit
   -v, --verbose         Enable debug logging
-      --core PATH       Use this libretro core instead of choosing one
+      --core NAME|PATH  Use this libretro core instead of choosing one
       --save-dir DIR    Store battery saves in DIR
       --frames N        Run N frames, then exit
       --headless        Run without a window or sound (needs a ROM and --frames)
       --hash            Print hashes of the last frame and the audio on exit
 ```
 
-`.zip` files work too. You can also drag a ROM onto the window.
+You can also drag a ROM onto the window. retroZ recognizes common ROM headers when the filename has an ambiguous extension such as `.bin`. It opens the first recognized ROM inside a `.zip`.
+
+For NES, toggle **USE 4:3 RATIO** under CONFIG → VIDEO → FILTERS to switch between 4:3 and square-pixel integer scaling in ratio-preserving modes. The handheld systems default to centered integer scaling. Use CONFIG → CORE OPTIONS for Game Boy colorization in Gambatte. mGBA can use `gba_bios.bin` from the BIOS folder when present and its built-in BIOS emulation otherwise. [Gambatte options](https://docs.libretro.com/library/gambatte/#core-options), [mGBA BIOS options](https://docs.libretro.com/library/mgba/#bios)
 
 Started without a ROM, retroZ opens ZSNES's **LOAD GAME** window on the folder you last loaded from. Type the start of a name to jump to it, Enter or double-click to load; the arrow keys move, Left/Right switch between files and folders. The top-left arrow of the menu bar lists the last ten games.
 
 **Esc** pauses the game and opens the ZSNES GUI with the GAME menu open; Esc again (or GAME → RUN) resumes. Use the mouse, or the arrow keys, Enter and ZSNES's letter hotkeys; a gamepad's d-pad, A and B work too. See [docs/zsnes-reference/input.md](docs/zsnes-reference/input.md) for every key, and [docs/zsnes-reference/divergences.md](docs/zsnes-reference/divergences.md) for where retroZ's windows differ from ZSNES's.
 
-### Default controls (player 1)
+ZSNES's shortcuts work in game: F2 saves a state, F4 loads it, F3 picks the slot, ` fast-forwards and P pauses. The rest can be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS; see [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md). Savestates go to the STATES folder as `<game>.zst`, `.zs1` and so on, snapshots to the SNAPSHOTS folder, and cheats to `<game>.cht` next to the battery save.
 
-| SNES | Keyboard | Gamepad (by position) |
-|---|---|---|
-| D-pad | Arrow keys | D-pad |
-| A / B | X / Z | East / South |
-| X / Y | S / A | North / West |
-| L / R | D / C | Shoulders |
-| Start / Select | Enter / Right Shift | Start / Back |
-
-The keyboard layout is ZSNES 1.51's; change it in CONFIG → INPUT (click a box, then press a key or gamepad button; Esc clears it). Gamepads are assigned to players 1–5 in the order they're connected.
+Change bindings under CONFIG → INPUT. Gamepads are assigned in the order they connect. [Default controls by system](docs/input.md)
 
 Settings (`retroz.cfg`, written on exit and by MISC → SAVE CFG), logs, battery saves (`saves/`), BIOS files (`system/`), per-game input (`games/`) and user-installed cores (`cores/`) live in the per-user data directory. CONFIG → PATHS moves the saves, screenshots, BIOS and cores folders.
+
+NES and handheld saves and per-game bindings use the `nes/`, `gb/`, `gbc/` and `gba/` subfolders inside `saves/` and `games/`. For example, a GBA game named `Demo.gba` writes `saves/gba/Demo.srm`. SNES saves and bindings use the root of `saves/` and `games/`.
+
+If you played an NES or handheld game with `--core` before M4, move its existing `.srm` and per-game `.cfg` into the appropriate system folders to keep using them.
 
 | OS | Location |
 |---|---|

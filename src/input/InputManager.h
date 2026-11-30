@@ -10,8 +10,12 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace retroz::input {
+
+// RetroPad button for a binding, including turbo aliases, or -1 for a diagonal.
+int retroButtonForControl(config::Control control);
 
 constexpr unsigned kMaxPorts = 5;       // ZSNES's five players (a SNES multitap)
 constexpr unsigned kJoypadButtons = 16; // RETRO_DEVICE_ID_JOYPAD_B .. R3
@@ -49,7 +53,8 @@ public:
     InputManager(const InputManager&) = delete;
     InputManager& operator=(const InputManager&) = delete;
 
-    // Handles gamepad hot-plug events. Other events are ignored.
+    // Handles gamepad hot-plug events, and remembers keys and buttons that go down for
+    // heldOrTapped().
     void handleEvent(const SDL_Event& event);
 
     // The INPUT window's settings.
@@ -57,6 +62,10 @@ public:
 
     // Whether a binding is held right now (for the GUI's key prompt and hotkeys).
     bool held(const Binding& binding) const;
+    // Held now, or pressed since the last clearTaps(): a key tapped between two frames still
+    // counts, as it did in ZSNES's pressed[] array, which key-down interrupts set.
+    bool heldOrTapped(const Binding& binding) const;
+    void clearTaps() { taps_.clear(); }
     // The gamepad slot of an SDL joystick id, or -1.
     int padSlot(SDL_JoystickID id) const;
 
@@ -82,6 +91,7 @@ private:
     unsigned turboFrame_ = 0; // TurboSw
     std::array<std::uint16_t, kMaxPorts> suppressed_{};
     bool suppressPending_ = false;
+    std::vector<Binding> taps_; // pressed since the last clearTaps()
     bool enabled_ = true;
 };
 

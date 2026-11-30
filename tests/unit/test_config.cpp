@@ -148,6 +148,29 @@ TEST_CASE("ConfigFile saves and loads, and overlays later files") {
     CHECK(missing.gui.mouseShadow);
 }
 
+TEST_CASE("system input profiles override only changed fields and can be reset") {
+    using retroz::config::Control;
+    retroz::test::TempDir dir;
+    Settings global;
+    auto gba = global.input;
+    const ConfigFile profile(dir / "systems" / "gba.cfg");
+    REQUIRE(profile.saveInputProfile(gba, &global.input).empty());
+    CHECK_FALSE(std::filesystem::exists(profile.path()));
+
+    gba.players[0][Control::L] = {}; // clearing an inherited key must survive serialization
+    REQUIRE(profile.saveInputProfile(gba, &global.input).empty());
+    Settings layered = global;
+    layered.input.players[0][Control::R] = Binding::key(5);
+    profile.load(layered);
+    CHECK(layered.input.players[0][Control::L].empty());
+    CHECK(layered.input.players[0][Control::R] == Binding::key(5));
+
+    REQUIRE(profile.saveInputProfile(global.input, &global.input).empty());
+    layered = global;
+    profile.load(layered);
+    CHECK(layered.input.players[0] == global.input.players[0]);
+}
+
 TEST_CASE("bindings serialize, parse and name themselves like ZSNES") {
     for (const Binding& b :
          {Binding{}, Binding::key(4), Binding::button(0, 0), Binding::button(3, 10),

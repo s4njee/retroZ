@@ -132,12 +132,13 @@ bool CoreHost::init(CoreListener& listener, std::string& error) {
 
     // retro_set_environment must come first: cores query the frontend from inside it.
     api_.set_environment(&CoreTrampolines::environment);
+    // Mesen creates its renderer, audio sink and input manager in retro_init().
+    api_.init();
     api_.set_video_refresh(&CoreTrampolines::videoRefresh);
     api_.set_audio_sample(&CoreTrampolines::audioSample);
     api_.set_audio_sample_batch(&CoreTrampolines::audioBatch);
     api_.set_input_poll(&CoreTrampolines::inputPoll);
     api_.set_input_state(&CoreTrampolines::inputState);
-    api_.init();
     initialized_ = true;
     return true;
 }

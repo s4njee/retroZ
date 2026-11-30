@@ -24,10 +24,12 @@ void main() {
 
 constexpr const char* kFragmentShader = R"(#version 330 core
 uniform sampler2D uTexture;
+uniform float uBlend;
 in vec2 vUv;
 out vec4 fragColor;
 void main() {
-    fragColor = vec4(texture(uTexture, vUv).rgb, 1.0);
+    vec4 texel = texture(uTexture, vUv);
+    fragColor = vec4(texel.rgb, mix(1.0, texel.a, uBlend));
 }
 )";
 
@@ -75,6 +77,7 @@ Presenter::Presenter() {
     if (!program_) return;
 
     uvScaleLocation_ = glGetUniformLocation(program_, "uUvScale");
+    blendLocation_ = glGetUniformLocation(program_, "uBlend");
     glUseProgram(program_);
     glUniform1i(glGetUniformLocation(program_, "uTexture"), 0);
 
@@ -129,12 +132,23 @@ void Presenter::draw(int drawableWidth, int drawableHeight, const Rect& viewport
     glDisable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    if (!ok() || frameWidth_ == 0) return;
+    drawQuad(drawableHeight, viewport, false);
+}
 
+void Presenter::overlay(int drawableHeight, const Rect& viewport) const {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawQuad(drawableHeight, viewport, true);
+    glDisable(GL_BLEND);
+}
+
+void Presenter::drawQuad(int drawableHeight, const Rect& viewport, bool blend) const {
+    if (!ok() || frameWidth_ == 0) return;
     // Viewport rects are top-left based; GL's origin is bottom-left.
     glViewport(viewport.x, drawableHeight - viewport.y - viewport.height, viewport.width,
                viewport.height);
     glUseProgram(program_);
+    glUniform1f(blendLocation_, blend ? 1.0f : 0.0f);
     glUniform2f(uvScaleLocation_,
                 static_cast<float>(frameWidth_) / static_cast<float>(textureWidth_),
                 static_cast<float>(frameHeight_) / static_cast<float>(textureHeight_));

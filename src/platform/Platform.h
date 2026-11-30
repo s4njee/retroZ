@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -64,5 +65,8 @@ struct VolumeRoot {
     std::filesystem::path path;
 };
 std::vector<VolumeRoot> volumeRoots();
+
+// The local calendar time of `t` (localtime_r / localtime_s).
+std::tm localTime(std::time_t t);
 
 } // namespace retroz::platform

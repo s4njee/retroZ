@@ -64,28 +64,41 @@ void Session::setDirs(SessionDirs dirs) {
 
 Session::~Session() { unload(); }
 
-std::string Session::load(const fs::path& corePath, const fs::path& contentPath) {
+std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
+                          const ContentSelection* selection, bool coreOverride) {
     unload();
 
     std::string error;
     core_ = CoreHost::open(corePath, error);
     if (!core_) return error;
 
-    pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise
-    options_ = CoreOptions{};
-    if (!core_->init(*this, error)) {
-        core_.reset();
-        return error;
-    }
-
     const CoreInfo& info = core_->info();
     const auto extensions = splitExtensions(info.validExtensions);
     const auto accepts = [&](std::string_view ext) {
         return std::ranges::find(extensions, ext) != extensions.end();
     };
-    error = openContent(contentPath, accepts, info.needFullpath, dirs_.temp, content_);
+    if (selection && selection->zipIndex && coreOverride &&
+        (accepts("zip") || (!accepts(selection->extension) &&
+                            !accepts(systems::alternateExtension(selection->extension))))) {
+        selection = nullptr;
+    }
+    const auto* system = selection ? selection->system : nullptr;
+    const auto saveDir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
+    std::error_code ec;
+    if (!saveDir.empty()) fs::create_directories(saveDir, ec);
+    saveDirUtf8_ = platform::pathToUtf8(saveDir);
+
+    pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise
+    options_ = CoreOptions{};
+    if (loadOptions) optionOverrides_ = loadOptions(info);
+    if (!core_->init(*this, error)) {
+        unload();
+        return error;
+    }
+    error = openContent(contentPath, accepts, info.needFullpath, dirs_.temp, content_, selection,
+                        info.blockExtract);
     if (!error.empty()) {
-        core_.reset();
+        unload();
         return error;
     }
 
@@ -96,18 +109,19 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath)
     game.size = content_.data.size();
 
     if (!core_->loadGame(&game)) {
-        releaseContent(content_);
-        core_.reset();
-        return std::format("{} could not load {}", info.name, platform::pathToUtf8(contentPath));
+        error = std::format("{} could not load {}", info.name, platform::pathToUtf8(contentPath));
+        unload();
+        return error;
     }
 
+    system_ = system;
     core_->api().get_system_av_info(&avInfo_);
     for (unsigned port = 0; port < 2; ++port) {
         core_->api().set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
     }
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
-    const fs::path sramFile = dirs_.saves / content_.sourcePath.stem().concat(".srm");
+    const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
     sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
                  core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
     sram_.load();
@@ -136,6 +150,8 @@ void Session::unload() {
     core_.reset(); // unload game, deinit, close library
     releaseContent(content_);
     content_ = Content{};
+    system_ = nullptr;
+    inputLabels_.clear();
 }
 
 void Session::runFrame() {
@@ -146,6 +162,45 @@ void Session::runFrame() {
 
 void Session::reset() {
     if (loaded()) core_->api().reset();
+}
+
+bool Session::supportsStates() const {
+    return loaded() && core_->api().serialize_size && core_->api().serialize_size() > 0;
+}
+
+std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
+    if (!supportsStates()) return "The core doesn't support savestates";
+    out.assign(core_->api().serialize_size(), 0);
+    if (!core_->api().serialize(out.data(), out.size())) return "The core couldn't save its state";
+    return {};
+}
+
+std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram) {
+    if (!supportsStates()) return "The core doesn't support savestates";
+    const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
+    std::vector<std::uint8_t> kept;
+    if (keepSram) kept.assign(sram.begin(), sram.end());
+    if (!core_->api().unserialize(data.data(), data.size())) {
+        return "The core couldn't load the state";
+    }
+    if (keepSram && memory(RETRO_MEMORY_SAVE_RAM).size() == kept.size()) {
+        std::ranges::copy(kept, memory(RETRO_MEMORY_SAVE_RAM).begin());
+    }
+    return {};
+}
+
+void Session::applyCheats(std::span<const std::string> enabledCodes) {
+    if (!loaded() || !core_->api().cheat_reset || !core_->api().cheat_set) return;
+    core_->api().cheat_reset();
+    unsigned index = 0;
+    for (const auto& code : enabledCodes) core_->api().cheat_set(index++, true, code.c_str());
+}
+
+std::span<std::uint8_t> Session::memory(unsigned id) const {
+    if (!loaded() || !core_->api().get_memory_data || !core_->api().get_memory_size) return {};
+    auto* data = static_cast<std::uint8_t*>(core_->api().get_memory_data(id));
+    const std::size_t size = core_->api().get_memory_size(id);
+    return data && size ? std::span(data, size) : std::span<std::uint8_t>{};
 }
 
 double Session::aspectRatio() const {
@@ -181,6 +236,12 @@ void Session::applyOptionOverrides() {
             log::warn("Core option {} has no value \"{}\"; using the default", key, value);
         }
     }
+}
+
+std::string_view Session::inputLabel(unsigned port, unsigned button) const {
+    const auto labels = inputLabels_.find(port);
+    if (labels == inputLabels_.end() || button >= labels->second.size()) return {};
+    return labels->second[button];
 }
 
 // --- libretro callbacks ------------------------------------------------------------------
@@ -275,8 +336,18 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
 
     // --- Input ---
     case envId(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS):
-    case envId(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS): // used for button labels in M3
     case envId(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO): return true;
+    case envId(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS): {
+        inputLabels_.clear();
+        const auto* descriptor = static_cast<const retro_input_descriptor*>(data);
+        for (; descriptor && descriptor->description; ++descriptor) {
+            if (descriptor->device == RETRO_DEVICE_JOYPAD && descriptor->index == 0 &&
+                descriptor->id < 16) {
+                inputLabels_[descriptor->port][descriptor->id] = descriptor->description;
+            }
+        }
+        return true;
+    }
 
     // --- Messages ---
     case envId(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION):
@@ -284,12 +355,23 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         return true;
     case envId(RETRO_ENVIRONMENT_SET_MESSAGE): {
         const auto* msg = static_cast<const retro_message*>(data);
-        if (msg && msg->msg) log::info("[core message] {}", msg->msg); // on-screen in M5
+        if (msg && msg->msg) {
+            log::info("[core message] {}", msg->msg);
+            if (onMessage) onMessage(msg->msg, msg->frames);
+        }
         return true;
     }
     case envId(RETRO_ENVIRONMENT_SET_MESSAGE_EXT): {
         const auto* msg = static_cast<const retro_message_ext*>(data);
-        if (msg && msg->msg) log::info("[core message] {}", msg->msg);
+        if (msg && msg->msg) {
+            log::info("[core message] {}", msg->msg);
+            // Log-only messages (target LOG) and progress bars aren't for the screen.
+            if (onMessage && msg->target != RETRO_MESSAGE_TARGET_LOG &&
+                msg->type != RETRO_MESSAGE_TYPE_PROGRESS) {
+                // duration is in milliseconds; ZSNES counts frames at 60 Hz.
+                onMessage(msg->msg, std::max(1u, msg->duration * 60u / 1000u));
+            }
+        }
         return true;
     }
 
@@ -301,7 +383,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         *static_cast<int*>(data) = 3; // bit 0: video wanted, bit 1: audio wanted
         return true;
     case envId(RETRO_ENVIRONMENT_GET_FASTFORWARDING):
-        *static_cast<bool*>(data) = false; // fast-forward arrives in M5
+        *static_cast<bool*>(data) = fastForwarding_;
         return true;
     case envId(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME):
     case envId(RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL): return true;

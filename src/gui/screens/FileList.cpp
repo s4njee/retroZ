@@ -152,10 +152,9 @@ DirListing listDirectory(const fs::path& dir, const ListOptions& options) {
             subdirs.push_back({std::move(name), entry.path()});
             continue;
         }
-        if (!options.showAllExtensions) {
-            const std::string ext = file::extensionLower(entry.path());
-            if (!options.isGame || !options.isGame(ext)) continue;
-        }
+        if (!entry.is_regular_file(typeEc)) continue;
+        if (!options.showAllExtensions && (!options.isGame || !options.isGame(entry.path())))
+            continue;
         out.shown.push_back(options.headerNames ? snesHeaderName(entry.path()) : name);
         out.names.push_back(std::move(name));
     }

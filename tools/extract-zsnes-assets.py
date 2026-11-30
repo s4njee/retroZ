@@ -34,6 +34,8 @@ TABLES = [
     ("kSnowVelDist", "gui/gui.asm", "SnowVelDist", "db", 800),
     ("kGrayTable", "gui/gui.asm", ".multab", "db", 48),
     ("kAsciiToFont", "video/procvid.asm", "ASCII2Font", "db", 256),
+    # The 8x8 font of in-game messages (48 glyphs; ASCII2Font entries past 2Fh had none).
+    ("kGameFont", "video/procvid.asm", "FontData", "db", 384),
     # The water effect's fixed-point sine and cosine (C arrays, not assembly).
     ("kFSin", "effects/fixsin.h", "FSinTab", "c-int", 2048),
     ("kFCos", "effects/fixsin.h", "FCosTab", "c-int", 2048),

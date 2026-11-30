@@ -5,6 +5,7 @@
 #pragma once
 
 #include "config/Settings.h"
+#include "emu/Cheats.h"
 #include "gui/Canvas.h"
 #include "gui/Effects.h"
 #include "gui/Menu.h"
@@ -14,7 +15,9 @@
 #include "gui/Window.h"
 #include "input/Binding.h"
 #include "platform/Platform.h"
+#include "systems/Systems.h"
 #include "video/Frame.h"
+#include "video/Viewport.h"
 
 #include <array>
 #include <cstdint>
@@ -22,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -37,6 +41,7 @@ struct GameInfo {
     std::string coreVersion;
     std::string coreLicense;
     std::string systemName;
+    std::optional<systems::SystemId> systemId = std::nullopt;
 };
 
 // What the GUI asks the application to do.
@@ -58,6 +63,24 @@ public:
     // The loaded core's options (CORE OPTIONS window); null without a core.
     virtual CoreOptions* coreOptions() { return nullptr; }
     virtual std::string coreName() { return {}; }
+    virtual std::string_view inputLabel(unsigned, unsigned) { return {}; }
+    // Savestates (GAME > SAVE STATE, OPEN STATE, PICK STATE): the current slot (0..99,
+    // ZSNES's current_zst) and saving or loading it.
+    // Cheats (CHEAT menu): the loaded game's list, applied to the game by cheatsChanged().
+    virtual std::vector<emu::Cheat>* cheats() { return nullptr; }
+    virtual void cheatsChanged() {}
+    // CHEAT > SAVE / LOAD: the game's .cht file. Return whether it worked.
+    virtual bool saveCheatFile() { return false; }
+    virtual bool loadCheatFile() { return false; }
+    // CHEAT > SEARCH: the search and the RAM it looks at (RETRO_MEMORY_SYSTEM_RAM).
+    virtual emu::CheatSearch* cheatSearch() { return nullptr; }
+    virtual std::span<const std::uint8_t> systemRam() { return {}; }
+    // Whether RAM offsets are shown as SNES addresses ($7E0000 up).
+    virtual bool snesAddresses() { return true; }
+    virtual int stateSlot() { return 0; }
+    virtual void setStateSlot(int) {}
+    virtual void saveState() {}
+    virtual void loadState() {}
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
     // Drives or volumes the Load window lists after the directories.
@@ -72,8 +95,14 @@ public:
     Gui& operator=(const Gui&) = delete;
 
     // StartGUI: show the GUI over `game` (the frozen last frame; null without a game).
-    void open(const video::Frame* game, bool gameLoaded);
+    void open(const video::Frame* game, bool gameLoaded,
+              std::optional<video::ScaleMode> backdropMode = std::nullopt);
     bool gameLoaded() const { return gameLoaded_; }
+    // Whether STATE CONFIRM asks about loading (GUIStatesText5) rather than saving.
+    bool stateConfirmLoads() const { return stateConfirmLoads_; }
+    // Which part of the CHEAT window has the keyboard (GUIcurrentcheatwin): 0 the list, 1 the
+    // code box, 2 the description box. Set by ADD CODE and BROWSE.
+    int cheatFocus() const { return cheatFocus_; }
     void setGameInfo(GameInfo info) { gameInfo_ = std::move(info); }
     const GameInfo& gameInfo() const { return gameInfo_; }
 
@@ -212,6 +241,8 @@ private:
     MenuId previousMenu_ = MenuId::None; // GUIpmenupos
     Hold hold_ = Hold::None;             // GUIHold
     bool gameLoaded_ = false;
+    bool stateConfirmLoads_ = false;
+    int cheatFocus_ = 0;
     bool mouseDown_ = false;
     bool mouseVisible_ = true;
     bool clickHandled_ = false; // GUIpclicked

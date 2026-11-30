@@ -25,6 +25,7 @@
 | `kSnowVelDist` | `SnowVelDist` | `src/gui/gui.asm` | 3729-3768 |
 | `kGrayTable` | `GUISetPal16.multab` | `src/gui/gui.asm` | 3218-3219 |
 | `kAsciiToFont` | `ASCII2Font` | `src/video/procvid.asm` | 514-529 |
+| `kGameFont` | `FontData` | `src/video/procvid.asm` | 533-627 |
 | `kFSin` | `FSinTab` | `src/effects/fixsin.h` | 26-221 |
 | `kFCos` | `FCosTab` | `src/effects/fixsin.h` | 222-417 |
 

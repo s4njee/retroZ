@@ -1,6 +1,7 @@
 // Behaviour of the M3 windows: what clicks and keys do, checked against ZSNES's handlers.
 #include "GuiTestHost.h"
 #include "TestUtil.h"
+#include "gui/screens/CheatScreens.h"
 #include "gui/screens/ConfigScreens.h"
 #include "gui/screens/InputScreen.h"
 #include "gui/screens/LoadScreen.h"
@@ -79,6 +80,44 @@ TEST_CASE("Load window: typing jumps, Enter loads and remembers the game") {
     CHECK_FALSE(h.g.isOpen(WindowId::Load)); // GUILoadData closes the window
     CHECK(h.settings.recent.games[0].file == "Super Metroid.sfc");
     CHECK(h.settings.recent.games[0].dir == roms.utf8());
+}
+
+TEST_CASE("Load window lists handheld ROMs and recognizable files with ambiguous names") {
+    RomFolder roms;
+    std::ofstream(roms.dir / "NES.bin", std::ios::binary) << "NES\x1A";
+    std::ofstream(roms.dir / "unknown.bin") << "bad header";
+    // Only generic dump extensions are sniffed, so other files are never read while listing.
+    std::ofstream(roms.dir / "notes.txt", std::ios::binary) << "NES\x1A";
+    for (const char* name : {"game.gb", "game.cgb", "game.gba", "game.nes"}) {
+        std::ofstream(roms.dir / name) << "test";
+    }
+    GuiHarness h;
+    h.settings.load.dir = roms.utf8();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    CHECK(loadScreen(h.g).listing().names.size() == 10);
+    type(h.g, "nes");
+    h.host.loadResult = false;
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.loads.size() == 1);
+    CHECK(h.host.loads.front().filename() == "NES.bin");
+    CHECK(h.g.isOpen(WindowId::Load));
+    CHECK(h.settings.recent.games[0].empty());
+}
+
+TEST_CASE("CHIP CFG stays in the menu and is inactive for a known non-SNES game") {
+    GuiHarness h;
+    h.g.setGameInfo({"mGBA", "", "", "Game Boy Advance", retroz::systems::SystemId::GBA});
+    h.g.open(nullptr, true);
+    type(h.g, "cf");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.g.message().empty());
+
+    h.g.setGameInfo({"Snes9x", "", "", "Super Nintendo", retroz::systems::SystemId::SNES});
+    h.g.open(nullptr, true);
+    type(h.g, "cf");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.g.message().find("CHIP CFG") != std::string_view::npos);
 }
 
 TEST_CASE("Load window: arrows, Home/End and switching to the folder list") {
@@ -389,4 +428,138 @@ TEST_CASE("windows keep their place when SAVE GUI WIN POS is on") {
     h.g.key(GuiKey::Escape);
     h.g.openWindow(WindowId::About);
     CHECK(h.g.windowPosition(WindowId::About) == std::pair{wx, wy});
+}
+
+TEST_CASE("GAME > SAVE STATE and OPEN STATE ask first, as ZSNES's STATE CONFIRM") {
+    GuiHarness h;
+    const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};
+    h.g.open(&game, true);
+    h.g.key(GuiKey::Character, 's');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.windows() == std::vector{WindowId::StateConfirm});
+    CHECK_FALSE(h.g.stateConfirmLoads());
+    h.g.key(GuiKey::Enter); // NO is preselected
+    CHECK(h.host.stateSaves == 0);
+    CHECK(h.g.windows().empty());
+
+    h.g.key(GuiKey::Character, 'o');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.windows() == std::vector{WindowId::StateConfirm});
+    CHECK(h.g.stateConfirmLoads());
+    h.g.key(GuiKey::Character, 'y');
+    CHECK(h.host.stateLoads == 1);
+    CHECK(h.g.openMenu() == MenuId::None); // YES doesn't reopen the menu
+
+    h.g.open(&game, true);
+    h.g.key(GuiKey::Character, 's');
+    h.g.key(GuiKey::Enter);
+    clickIn(h.g, WindowId::StateConfirm, 30, 35); // YES fires on release
+    CHECK(h.host.stateSaves == 1);
+    CHECK(h.g.windows().empty());
+}
+
+TEST_CASE("GAME > PICK STATE: radio buttons, slot level and keys") {
+    GuiHarness h;
+    const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};
+    h.g.open(&game, true);
+    h.g.key(GuiKey::Character, 'p');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.windows() == std::vector{WindowId::ChooseSave});
+
+    clickIn(h.g, WindowId::ChooseSave, 74, 47); // the radio button for 8
+    CHECK(h.host.slot == 8);
+    clickIn(h.g, WindowId::ChooseSave, 97, 62); // + slot level
+    CHECK(h.host.slot == 18);
+    h.g.key(GuiKey::Right); // 8 -> 9
+    CHECK(h.host.slot == 19);
+    h.g.key(GuiKey::Right); // wraps within the row: 9 -> 5
+    CHECK(h.host.slot == 15);
+    h.g.key(GuiKey::Up); // the other row
+    CHECK(h.host.slot == 10);
+    h.g.key(GuiKey::Character, '3');
+    CHECK(h.host.slot == 13);
+    h.g.key(GuiKey::PageDown);
+    CHECK(h.host.slot == 3);
+    h.g.key(GuiKey::PageDown); // stays on level 0
+    CHECK(h.host.slot == 3);
+    for (int i = 0; i < 12; ++i) {
+        clickIn(h.g, WindowId::ChooseSave, 108, 62); // - stops at 0
+    }
+    CHECK(h.host.slot == 3);
+    h.g.key(GuiKey::Enter);
+    CHECK(h.g.windows().empty());
+    CHECK(h.g.openMenu() == MenuId::Game);
+}
+
+TEST_CASE("CHEAT > ADD CODE: type a code and description, Enter adds it; the list toggles it") {
+    GuiHarness h;
+    const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};
+    h.g.open(&game, true);
+    h.g.mouseMoved(110, 5); // CHEAT
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    h.g.key(GuiKey::Character, 'a');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.windows() == std::vector{WindowId::Cheat});
+    auto& cheat = static_cast<gui::CheatScreen&>(h.g.screen(WindowId::Cheat));
+    CHECK(cheat.focus() == 1); // ADD CODE starts in the code box
+    type(h.g, "c2a6-d4dd");
+    h.g.key(GuiKey::Enter);
+    CHECK(cheat.focus() == 2);
+    type(h.g, "Lives");
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.cheatList.size() == 1);
+    CHECK(h.host.cheatList[0].code == "C2A6-D4DD");
+    CHECK(h.host.cheatList[0].description == "Lives");
+    CHECK(h.host.cheatChanges == 1);
+
+    clickIn(h.g, WindowId::Cheat, 50, 30); // the list takes the keyboard
+    CHECK(cheat.focus() == 0);
+    h.g.key(GuiKey::Character, 't');
+    CHECK_FALSE(h.host.cheatList[0].enabled);
+    h.g.key(GuiKey::Character, 's');
+    CHECK(h.host.cheatSaves == 1);
+    h.g.key(GuiKey::Character, 'a');
+    CHECK(h.settings.cheats.autoLoad);
+    clickIn(h.g, WindowId::Cheat, 20, 118); // REMOVE
+    CHECK(h.host.cheatList.empty());
+}
+
+TEST_CASE("CHEAT > SEARCH: exact search, view and add a RAM cheat") {
+    GuiHarness h;
+    h.host.ram = {5, 7, 5, 1, 5, 0, 0, 0};
+    const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};
+    h.g.open(&game, true);
+    h.g.openWindow(WindowId::CheatSearch);
+    auto& search = static_cast<gui::CheatSearchScreen&>(h.g.screen(WindowId::CheatSearch));
+    h.g.key(GuiKey::Enter); // START: 1 byte, decimal, exact
+    REQUIRE(search.mode() == 1);
+    type(h.g, "5");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.search.count() == 3);
+    CHECK(h.host.search.waiting()); // "NOW RETURN TO YOUR GAME"
+
+    h.host.ram = {5, 7, 6, 1, 5, 0, 0, 0};
+    h.g.open(&game, true); // back from the game
+    CHECK_FALSE(h.host.search.waiting());
+    type(h.g, "5");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.search.results(0, 10) == std::vector<std::uint32_t>{0, 4});
+
+    h.g.open(&game, true);
+    h.g.key(GuiKey::Character, 'v');
+    REQUIRE(search.mode() == 2);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Enter); // ADD for the second result
+    REQUIRE(search.mode() == 3);
+    type(h.g, "99");
+    h.g.key(GuiKey::Tab);
+    type(h.g, "Max");
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.cheatList.size() == 1);
+    CHECK(h.host.cheatList[0].ram);
+    CHECK(h.host.cheatList[0].address == 4);
+    CHECK(h.host.cheatList[0].value == 99);
+    CHECK(h.host.cheatList[0].description == "Max");
+    CHECK(search.mode() == 2);
 }

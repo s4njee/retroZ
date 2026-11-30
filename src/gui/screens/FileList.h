@@ -36,8 +36,8 @@ struct DirListing {
 struct ListOptions {
     bool showAllExtensions = false; // showallext
     bool headerNames = false;       // GUIloadfntype = 1
-    // Which extensions count as games (lowercase, no dot) when showAllExtensions is off.
-    std::function<bool(std::string_view)> isGame;
+    // Which files count as games when showAllExtensions is off.
+    std::function<bool(const std::filesystem::path&)> isGame;
     std::vector<platform::VolumeRoot> volumes;
 };
 

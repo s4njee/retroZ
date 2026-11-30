@@ -99,7 +99,7 @@ std::string usageText(std::string_view programName) {
         "  -h, --help            Show this help and exit\n"
         "      --version         Show the version and exit\n"
         "  -v, --verbose         Enable debug logging\n"
-        "      --core PATH       Use this libretro core instead of choosing one\n"
+        "      --core NAME|PATH  Use this libretro core instead of choosing one\n"
         "      --save-dir DIR    Store battery saves in DIR\n"
         "      --frames N        Run N frames, then exit\n"
         "      --headless        Run without a window or sound (needs a ROM and --frames)\n"

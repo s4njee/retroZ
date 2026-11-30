@@ -44,8 +44,12 @@ static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
 static unsigned width = 256;
 static unsigned height = 224;
 static uint32_t frame_counter;
+/* System RAM for cheat tests: byte 0 counts frames, byte 1 counts cheat codes the frontend
+ * set, bytes 16.. hold the last code. Byte 8 is left for RAM cheats to write. */
+static uint8_t system_ram[256];
 static uint32_t seed;
 static uint32_t audio_phase;
+static bool initialized;
 
 static const char *get_option(const char *key) {
     struct retro_variable var = {key, NULL};
@@ -96,19 +100,22 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe);
 }
 
-RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
+/* Mesen can only register the video callback after retro_init creates its renderer. */
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = initialized ? cb : NULL; }
 RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
 RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
 RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
 
 RETRO_API void retro_init(void) {
+    initialized = true;
     frame_counter = 0;
     audio_phase = 0;
     memset(sram, 0, sizeof(sram));
+    memset(system_ram, 0, sizeof(system_ram));
 }
 
-RETRO_API void retro_deinit(void) {}
+RETRO_API void retro_deinit(void) { initialized = false; }
 
 RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
@@ -116,7 +123,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     memset(info, 0, sizeof(*info));
     info->library_name = "retroZ Test Core";
     info->library_version = "1.0";
-    info->valid_extensions = "rztest";
+    info->valid_extensions = "rztest|nes|gb|gbc|gba";
     info->need_fullpath = false;
     info->block_extract = false;
 }
@@ -160,6 +167,7 @@ RETRO_API void retro_run(void) {
     mask = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
 
     ++frame_counter;
+    ++system_ram[0];
     /* The save RAM counter continues from whatever the frontend restored. */
     saved_frames = (uint32_t)sram[0] | ((uint32_t)sram[1] << 8) | ((uint32_t)sram[2] << 16) |
                    ((uint32_t)sram[3] << 24);
@@ -218,18 +226,28 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
     return true;
 }
 
-RETRO_API void retro_cheat_reset(void) {}
+RETRO_API void retro_cheat_reset(void) { system_ram[1] = 0; }
 
 RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+    size_t i;
     (void)index;
-    (void)enabled;
-    (void)code;
+    if (!enabled || !code) return;
+    ++system_ram[1];
+    for (i = 0; i < 64 && code[i]; ++i) system_ram[16 + i] = (uint8_t)code[i];
+    system_ram[16 + i] = 0;
 }
 
 RETRO_API bool retro_load_game(const struct retro_game_info *game) {
+    static const struct retro_input_descriptor descriptors[] = {
+        {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Fire"},
+        {1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Jump"},
+        {0, RETRO_DEVICE_ANALOG, 0, 0, "Ignored analog axis"},
+        {0, 0, 0, 0, NULL},
+    };
     const char *fmt;
     size_t i;
-    if (!game || !game->data || game->size == 0) return false;
+    if (!video_cb || !game || !game->data || game->size == 0) return false;
+    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)descriptors);
 
     seed = 0;
     for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t *)game->data)[i];
@@ -263,9 +281,11 @@ RETRO_API void retro_unload_game(void) {}
 RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 RETRO_API void *retro_get_memory_data(unsigned id) {
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return system_ram;
     return id == RETRO_MEMORY_SAVE_RAM ? sram : NULL;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
+    if (id == RETRO_MEMORY_SYSTEM_RAM) return sizeof(system_ram);
     return id == RETRO_MEMORY_SAVE_RAM ? sizeof(sram) : 0;
 }

@@ -10,6 +10,22 @@
 namespace retroz::config {
 namespace {
 
+template <typename Input, typename V>
+void visitInput(Input& in, V& v) {
+    v.boolean("input", "game_specific", in.gameSpecific);
+    v.boolean("input", "allow_opposite", in.allowOpposite);
+    v.boolean("input", "turbo_30hz", in.turbo30hz);
+    v.boolean("input", "swap_12_and_34", in.swap12and34);
+    for (std::size_t n = 0; n < kPlayers; ++n) {
+        auto& player = in.players[n];
+        const std::string section = std::format("player{}", n + 1);
+        v.integer(section, "device", player.device, 0, 1);
+        for (std::size_t c = 0; c < kControlCount; ++c) {
+            v.binding(section, controlKey(static_cast<Control>(c)), player.keys[c]);
+        }
+    }
+}
+
 // Visits every setting as (section, key, field, limits). Loading and saving both walk this
 // one list, so a setting can't be read without also being written.
 template <typename S, typename V>
@@ -109,20 +125,10 @@ void visit(S& s, V&& v) {
     v.integer("saves", "rewind_states", sa.rewindStates, 0, 99);
     v.integer("saves", "rewind_frames", sa.rewindFrames, 1, 99);
 
-    auto& in = s.input;
-    v.boolean("input", "game_specific", in.gameSpecific);
-    v.boolean("input", "allow_opposite", in.allowOpposite);
-    v.boolean("input", "turbo_30hz", in.turbo30hz);
-    v.boolean("input", "swap_12_and_34", in.swap12and34);
-    for (std::size_t n = 0; n < kPlayers; ++n) {
-        auto& player = in.players[n];
-        const std::string section = std::format("player{}", n + 1);
-        v.integer(section, "device", player.device, 0, 1);
-        for (std::size_t c = 0; c < kControlCount; ++c) {
-            v.binding(section, controlKey(static_cast<Control>(c)), player.keys[c]);
-        }
-    }
+    visitInput(s.input, v);
 
+    v.boolean("cheats", "auto_load", s.cheats.autoLoad);
+    v.binding("hotkeys", "enable_button", s.hotkeyEnable);
     for (std::size_t h = 0; h < kHotkeyCount; ++h) {
         v.binding("hotkeys", hotkeyKey(static_cast<Hotkey>(h)), s.hotkeys[h]);
     }
@@ -380,6 +386,32 @@ std::string ConfigFile::save(const Settings& settings) const {
         "Unknown keys are ignored; a bad value falls back to its default.");
     const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
     return file::writeAtomic(path_, std::span(data, text.size()));
+}
+
+std::string ConfigFile::saveInputProfile(const Settings::Input& input,
+                                         const Settings::Input* inherited) const {
+    Ini all;
+    Writer writer{all};
+    visitInput(input, writer);
+    if (inherited) {
+        Ini base;
+        Writer baseWriter{base};
+        visitInput(*inherited, baseWriter);
+        Ini changed;
+        for (const auto& section : all.sections()) {
+            for (const auto& entry : section.entries) {
+                if (base.get(section.name, entry.key) != entry.value) {
+                    changed.set(section.name, entry.key, entry.value);
+                }
+            }
+        }
+        std::error_code ec;
+        if (changed.sections().empty() && !std::filesystem::exists(path_, ec)) return {};
+        all = std::move(changed);
+    }
+    const std::string text = all.serialize("retroZ input profile.");
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(text.data());
+    return file::writeAtomic(path_, std::span(bytes, text.size()));
 }
 
 } // namespace retroz::config

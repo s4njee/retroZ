@@ -6,6 +6,9 @@
 
 #include "gui/Gui.h"
 #include "gui/screens/Screens.h"
+#include "input/InputManager.h"
+
+#include <libretro.h>
 
 #include <array>
 #include <memory>
@@ -53,14 +56,49 @@ constexpr std::array<std::pair<Control, std::string_view>, 12> kSetKeys{{
     {Control::R, "FOR THE R BUTTON"},
 }};
 
+std::string_view descriptor(Gui& gui, unsigned player, Control control) {
+    const int button = input::retroButtonForControl(control);
+    return button < 0 ? std::string_view{}
+                      : gui.host().inputLabel(player, static_cast<unsigned>(button));
+}
+
+bool showsControl(Gui& gui, unsigned player, Control control) {
+    using systems::SystemId;
+    const auto system = gui.gameInfo().systemId;
+    if (system != SystemId::NES && system != SystemId::GB && system != SystemId::GBC &&
+        system != SystemId::GBA)
+        return true;
+    if (!descriptor(gui, player, control).empty()) return true;
+    switch (input::retroButtonForControl(control)) {
+    case RETRO_DEVICE_ID_JOYPAD_X:
+    case RETRO_DEVICE_ID_JOYPAD_Y: return false;
+    case RETRO_DEVICE_ID_JOYPAD_L:
+    case RETRO_DEVICE_ID_JOYPAD_R: return system == SystemId::GBA;
+    default: return true;
+    }
+}
+
+void drawBindingLabel(Gui& gui, WindowPainter& p, unsigned player, Control control, int x, int y,
+                      std::string_view fallback, std::size_t maxChars) {
+    if (!showsControl(gui, player, control)) return;
+    const auto label = toGuiText(descriptor(gui, player, control));
+    p.text(x, y, !label.empty() && label.size() <= maxChars ? std::string_view(label) : fallback);
+}
+
 // guipresstestb, one key after another. Esc skips a key and keeps its binding.
 void askNext(Gui& gui, std::size_t player, std::size_t step) {
-    if (step >= kSetKeys.size()) {
+    const auto port = static_cast<unsigned>(player);
+    while (step < kSetKeys.size() && !showsControl(gui, port, kSetKeys[step].first)) ++step;
+    if (step == kSetKeys.size()) {
         gui.host().settingsChanged();
         return;
     }
+    const auto [control, fallback] = kSetKeys[step];
+    const auto label = descriptor(gui, port, control);
     gui.promptBinding(
-        {"ENTER THE KEY", "OR BUTTON TO USE", std::string(kSetKeys[step].second), "(ESC TO SKIP)"},
+        {"ENTER THE KEY", "OR BUTTON TO USE",
+         label.empty() ? std::string(fallback) : "FOR " + std::string(label.substr(0, 16)),
+         "(ESC TO SKIP)"},
         [player, step](Gui& g, std::optional<input::Binding> b) {
             if (b) g.settings().input.players[player][kSetKeys[step].first] = *b;
             askNext(g, player, step + 1);
@@ -92,25 +130,22 @@ void InputScreen::draw(Gui& gui, WindowPainter& p) {
     p.textYellow(60, 83, kDevices[static_cast<std::size_t>(pl.device)]);
     p.textYellow(6, 83, "CURRENT:");
     p.textYellow(6, 94, "KEYS:");
-    p.text(6, 104, "    UP");
-    p.text(6, 114, "  DOWN");
-    p.text(6, 124, "  LEFT");
-    p.text(6, 134, " RIGHT");
-    p.text(6, 144, " START");
-    p.text(6, 154, "SELECT");
-    p.text(76, 104, "A");
-    p.text(76, 114, "B");
-    p.text(76, 124, "X");
-    p.text(76, 134, "Y");
-    p.text(76, 144, "L");
-    p.text(76, 154, "R");
+    const auto port = static_cast<unsigned>(tab_);
+    constexpr std::array<std::string_view, 6> kDirections{"    UP", "  DOWN", "  LEFT",
+                                                          " RIGHT", " START", "SELECT"};
+    constexpr std::array<std::string_view, 6> kFaceButtons{"A", "B", "X", "Y", "L", "R"};
+    for (std::size_t i = 0; i < kDirections.size(); ++i) {
+        const int y = 104 + 10 * static_cast<int>(i);
+        drawBindingLabel(gui, p, port, kBoxes[i].control, 6, y, kDirections[i], 6);
+        drawBindingLabel(gui, p, port, kBoxes[i + kDirections.size()].control, 76, y,
+                         kFaceButtons[i], 1);
+    }
     p.textYellow(116, 94, "TURBO:");
-    p.text(156, 104, "A");
-    p.text(156, 114, "B");
-    p.text(156, 124, "R");
-    p.text(116, 104, "X");
-    p.text(116, 114, "Y");
-    p.text(116, 124, "L");
+    constexpr std::array<std::string_view, 6> kTurboButtons{"X", "Y", "L", "A", "B", "R"};
+    for (std::size_t i = 0; i < kTurboButtons.size(); ++i) {
+        const KeyBox& box = kBoxes[i + kDirections.size() + kFaceButtons.size()];
+        drawBindingLabel(gui, p, port, box.control, box.x - 9, box.y + 2, kTurboButtons[i], 1);
+    }
     p.textYellow(113, 134, "DIAGONALS:");
     p.text(153, 144, "UL");
     p.text(153, 154, "UR");
@@ -137,7 +172,21 @@ void InputScreen::draw(Gui& gui, WindowPainter& p) {
     }
     p.scrollBar(109, 34, view_, static_cast<int>(kDevices.size()), kDeviceRows, 44);
 
-    for (const KeyBox& box : kBoxes) p.keyField(box.x - 1, box.y - 1, pl[box.control].shortName());
+    for (const KeyBox& box : kBoxes) {
+        if (!showsControl(gui, port, box.control)) continue;
+        p.keyField(box.x - 1, box.y - 1, pl[box.control].shortName());
+        const int x = gui.mouseX() - p.style().x;
+        const int y = gui.mouseY() - p.style().y;
+        if (!p.front() || !inArea(x, y, box.x - 8, box.y, box.x + 19, box.y + 6)) continue;
+        const std::string label = toGuiText(descriptor(gui, port, box.control));
+        // The area under SET KEYS has room for three lines of the core's full label.
+        constexpr std::size_t kLineWidth = 12;
+        for (std::size_t start = 0; start < label.size() && start < kLineWidth * 3;
+             start += kLineWidth) {
+            p.textGreen(116, 67 + 8 * static_cast<int>(start / kLineWidth),
+                        std::string_view(label).substr(start, kLineWidth));
+        }
+    }
 }
 
 void InputScreen::click(Gui& gui, int x, int y) {
@@ -165,12 +214,18 @@ void InputScreen::click(Gui& gui, int x, int y) {
             if (!inArea(x, y, box.x, box.y, box.x + 19, box.y + 6)) continue;
             const auto playerIndex = static_cast<std::size_t>(tab_);
             const Control control = box.control;
-            gui.promptBinding({"ENTER THE KEY", "OR BUTTON TO USE", "(ESC TO CLEAR)"},
-                              [playerIndex, control](Gui& g, std::optional<input::Binding> b) {
-                                  g.settings().input.players[playerIndex][control] =
-                                      b.value_or(input::Binding{});
-                                  g.host().settingsChanged();
-                              });
+            if (!showsControl(gui, static_cast<unsigned>(playerIndex), control)) continue;
+            const auto label = descriptor(gui, static_cast<unsigned>(playerIndex), control);
+            std::vector<std::string> lines{"ENTER THE KEY", "OR BUTTON TO USE"};
+            if (!label.empty()) lines.emplace_back(label.substr(0, 20));
+            lines.emplace_back("(ESC TO CLEAR)");
+            gui.promptBinding(
+                std::move(lines),
+                [playerIndex, control](Gui& g, std::optional<input::Binding> b) {
+                    g.settings().input.players[playerIndex][control] = b.value_or(input::Binding{});
+                    g.host().settingsChanged();
+                },
+                !label.empty());
             return;
         }
     }

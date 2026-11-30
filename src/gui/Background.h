@@ -5,6 +5,9 @@
 
 #include "gui/Canvas.h"
 #include "video/Frame.h"
+#include "video/Viewport.h"
+
+#include <optional>
 
 namespace retroz::gui {
 
@@ -14,9 +17,10 @@ namespace retroz::gui {
 //
 // ZSNES summed the 5-bit red, top 5 bits of green and 5-bit blue of each RGB565 pixel, halved
 // the sum and looked it up in a 47-entry table. Game line 0 lands on canvas row 1, the first
-// visible row. Frames that aren't 256x224 (other systems, hi-res modes) are sampled to
-// 256x224 with nearest-neighbour.
-void buildBackground(Canvas& canvas, const video::Frame* game);
+// visible row. SNES fills the canvas (including hi-res modes). Other systems can fit an
+// aspect-preserving or integer-scaled image inside it.
+void buildBackground(Canvas& canvas, const video::Frame* game,
+                     std::optional<video::ScaleMode> mode = std::nullopt);
 
 // The background index for one 0xFFRRGGBB pixel.
 std::uint8_t backgroundIndex(std::uint32_t xrgb8888);

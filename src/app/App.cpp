@@ -1,5 +1,6 @@
 #include "app/App.h"
 
+#include "app/InGame.h"
 #include "app/Lifecycle.h"
 #include "app/Pacing.h"
 #include "app/Version.h"
@@ -12,7 +13,6 @@
 #include "libretro/CoreOptions.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
-#include "util/File.h"
 #include "util/Log.h"
 #include "video/Presenter.h"
 #include "video/Viewport.h"
@@ -21,15 +21,22 @@
 #include <glad/gl.h>
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <format>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -154,9 +161,38 @@ struct GuiActions final : gui::GuiHost {
     std::function<bool(const fs::path&)> onLoad;
     std::function<CoreOptions*()> coreOptionsFn;
     std::function<std::string()> coreNameFn;
+    std::function<std::string_view(unsigned, unsigned)> inputLabelFn;
     std::function<void(const std::string&, const std::string&)> setCoreOptionFn;
+    std::function<int()> stateSlotFn;
+    std::function<void(int)> setStateSlotFn;
+    std::function<void()> onSaveState, onLoadState;
+    InGame* game = nullptr; // cheats
+    std::vector<emu::Cheat>* cheats() override { return game ? &game->cheats() : nullptr; }
+    void cheatsChanged() override {
+        if (game) game->cheatsChanged();
+    }
+    bool saveCheatFile() override { return game && game->saveCheatFile(); }
+    bool loadCheatFile() override { return game && game->loadCheatFile(); }
+    emu::CheatSearch* cheatSearch() override { return game ? &game->cheatSearch() : nullptr; }
+    std::span<const std::uint8_t> systemRam() override {
+        return game ? game->systemRam() : std::span<const std::uint8_t>{};
+    }
+    bool snesAddresses() override { return !game || game->snesAddresses(); }
+    int stateSlot() override { return stateSlotFn ? stateSlotFn() : 0; }
+    void setStateSlot(int slot) override {
+        if (setStateSlotFn) setStateSlotFn(slot);
+    }
+    void saveState() override {
+        if (onSaveState) onSaveState();
+    }
+    void loadState() override {
+        if (onLoadState) onLoadState();
+    }
     CoreOptions* coreOptions() override { return coreOptionsFn ? coreOptionsFn() : nullptr; }
     std::string coreName() override { return coreNameFn ? coreNameFn() : std::string{}; }
+    std::string_view inputLabel(unsigned port, unsigned button) override {
+        return inputLabelFn ? inputLabelFn(port, button) : std::string_view{};
+    }
     void setCoreOption(const std::string& key, const std::string& value) override {
         if (setCoreOptionFn) setCoreOptionFn(key, value);
     }
@@ -257,61 +293,57 @@ int App::run() {
     return code;
 }
 
-std::string App::resolveCore(const fs::path& rom, fs::path& core,
+std::string App::resolveCore(const fs::path& rom, fs::path& core, emu::ContentSelection& selection,
                              const fs::path& extraCoreDir) const {
-    if (options_.corePath) {
-        core = *options_.corePath;
-        return {};
-    }
-
-    // Find the system from the file, looking inside zips.
-    std::string ext = file::extensionLower(rom);
-    if (ext == "zip") {
-        const auto bytes = file::readAll(rom);
-        const auto entries = bytes ? emu::listZip(*bytes) : std::nullopt;
-        if (!entries) return std::format("Could not read {}", platform::pathToUtf8(rom));
-        ext.clear();
-        for (const auto& entry : *entries) {
-            const std::string entryExt = file::extensionLower(platform::pathFromUtf8(entry));
-            if (systems::forExtension(entryExt)) {
-                ext = entryExt;
-                break;
-            }
-        }
-        if (ext.empty()) return "This zip doesn't contain a game retroZ recognizes.";
-    }
-
-    const systems::System* system = systems::forExtension(ext);
-    if (!system) {
-        return std::format("retroZ doesn't recognize .{} files. (This build supports SNES; more "
-                           "systems are coming.)",
-                           ext);
-    }
+    auto error = emu::detectContent(rom, selection);
+    if (!options_.corePath && !error.empty()) return error;
 
     auto searchPaths = platform::coreSearchPaths();
-    if (!extraCoreDir.empty() &&
-        std::ranges::find(searchPaths, extraCoreDir) == searchPaths.end()) {
+    if (!extraCoreDir.empty()) {
+        std::erase(searchPaths, extraCoreDir);
         searchPaths.insert(searchPaths.begin(), extraCoreDir);
     }
-    if (auto found = systems::findCore(*system, searchPaths, platform::currentOs())) {
+
+    const auto os = platform::currentOs();
+    std::array<std::string_view, 1> forcedCore;
+    std::span<const std::string_view> preferences;
+    std::string forcedName;
+    if (options_.corePath) {
+        const auto& requested = *options_.corePath;
+        std::error_code ec;
+        if (requested.has_parent_path() || requested.has_extension() ||
+            fs::is_regular_file(requested, ec)) {
+            core = requested;
+            return {};
+        }
+        forcedName = platform::pathToUtf8(requested);
+        constexpr std::string_view suffix = "_libretro";
+        if (forcedName.ends_with(suffix)) forcedName.resize(forcedName.size() - suffix.size());
+        forcedCore[0] = forcedName;
+        preferences = forcedCore;
+    } else {
+        preferences = selection.system->cores;
+    }
+
+    if (auto found = systems::findCore(preferences, searchPaths, os)) {
         core = *found;
         return {};
     }
 
-    std::string message =
-        std::format("No {} core found. Put {} in one of these folders:", system->name,
-                    systems::coreFileName(system->cores.front(), platform::currentOs()));
+    const std::string fileName = systems::coreFileName(preferences.front(), os);
+    std::string message = options_.corePath
+                              ? std::format("Core {} not found.", forcedName)
+                              : std::format("No {} core found.", selection.system->name);
+    message += " Put " + fileName;
+    for (const auto alternative : preferences.subspan(1)) {
+        message += " or " + systems::coreFileName(alternative, os);
+    }
+    message += " in one of these folders:";
     for (const auto& dir : searchPaths) message += "\n  " + platform::pathToUtf8(dir);
     return message;
 }
 
 namespace {
-emu::SessionDirs sessionDirs(const fs::path& dataDir, const Options& options) {
-    const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
-    return emu::SessionDirs{options.saveDir.value_or(base / "saves"), base / "system",
-                            base / "tmp"};
-}
-
 // Fills unset SETUP PATHS entries with retroZ's defaults, so the window shows real folders.
 void fillDefaultPaths(config::Settings::Paths& p, const fs::path& dataDir) {
     const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
@@ -340,10 +372,43 @@ std::string coreKey(std::string_view name) {
     return key;
 }
 
+std::map<std::string, std::string> coreSettings(const config::Settings& settings,
+                                                const CoreInfo& info) {
+    std::map<std::string, std::string> values;
+    const auto name = coreKey(info.name);
+    if (const auto it = settings.coreOptions.find(name); it != settings.coreOptions.end()) {
+        values = it->second;
+    }
+    if (name == "snes9x") {
+        static constexpr std::array<const char*, 3> kRegion{"auto", "ntsc", "pal"};
+        static constexpr std::array<const char*, 3> kInterpolation{"none", "gaussian", "cubic"};
+        values.try_emplace("snes9x_audio_interpolation",
+                           kInterpolation[static_cast<std::size_t>(settings.sound.interpolation)]);
+        if (settings.load.forceTiming != 0) {
+            values["snes9x_region"] = kRegion[static_cast<std::size_t>(settings.load.forceTiming)];
+        }
+    }
+    return values;
+}
+
 // Per-game settings (INPUT > GAME SPECIFIC): <data dir>/games/<rom name>.cfg.
-fs::path gameConfigPath(const fs::path& dataDir, const fs::path& rom) {
+fs::path gameConfigPath(const fs::path& dataDir, const fs::path& rom,
+                        const systems::System* system) {
     const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
-    return base / "games" / rom.stem().concat(".cfg");
+    const auto dir = system ? base / "games" / system->dataSubdirectory() : base / "games";
+    return dir / rom.stem().concat(".cfg");
+}
+
+fs::path systemInputPath(const fs::path& dataDir, const systems::System& system) {
+    const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
+    return base / "systems" / (std::string(system.key) + ".cfg");
+}
+
+void saveInputProfile(const fs::path& path, const config::Settings::Input& input,
+                      const config::Settings::Input* inherited = nullptr) {
+    if (auto err = config::ConfigFile(path).saveInputProfile(input, inherited); !err.empty()) {
+        log::warn("Could not save input profile {}: {}", platform::pathToUtf8(path), err);
+    }
 }
 
 void printHashes(const emu::Session& session) {
@@ -357,14 +422,24 @@ void printHashes(const emu::Session& session) {
 int App::runHeadless() {
     if (!options_.romPath) return 2; // the command line parser guarantees a ROM
     const fs::path rom = *options_.romPath;
+    config::Settings settings;
+    const config::ConfigFile configFile((dataDir_.empty() ? fs::current_path() : dataDir_) /
+                                        "retroz.cfg");
+    configFile.load(settings);
+    fillDefaultPaths(settings.paths, dataDir_);
     fs::path core;
-    if (auto err = resolveCore(rom, core); !err.empty()) {
+    emu::ContentSelection selection;
+    if (auto err = resolveCore(rom, core, selection, platform::pathFromUtf8(settings.paths.cores));
+        !err.empty()) {
         showError(options_, err);
         return 1;
     }
 
-    emu::Session session(sessionDirs(dataDir_, options_));
-    if (auto err = session.load(core, rom); !err.empty()) {
+    emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
+    session.setSramWritable(!settings.saves.noSaveSram);
+    session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
+    if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
+        !err.empty()) {
         showError(options_, err);
         return 1;
     }
@@ -383,39 +458,30 @@ int App::runWindowed() {
     fillDefaultPaths(settings.paths, dataDir_);
     // The global input layout, kept aside while a game uses its own (GAME SPECIFIC).
     config::Settings::Input globalInput = settings.input;
+    config::Settings::Input systemInput = globalInput;
+    bool editingGameInput = false;
     fs::path loadedRom;
-    auto saveSettings = [&] {
-        config::Settings toSave = settings;
+    const systems::System* loadedSystem = nullptr;
+    auto storeInput = [&] {
         if (!loadedRom.empty()) {
             // GAME SPECIFIC input goes to the game's own file; the global file keeps the
             // global layout.
-            const fs::path gameFile = gameConfigPath(dataDir_, loadedRom);
+            const fs::path gameFile = gameConfigPath(dataDir_, loadedRom, loadedSystem);
             std::error_code ec;
             if (settings.input.gameSpecific || fs::exists(gameFile, ec)) {
-                config::Settings gameSettings;
-                gameSettings.input = settings.input;
-                const config::Ini all = config::toIni(gameSettings);
-                config::Ini inputOnly;
-                for (const auto& section : all.sections()) {
-                    if (section.name != "input" && !section.name.starts_with("player")) continue;
-                    for (const auto& e : section.entries)
-                        inputOnly.set(section.name, e.key, e.value);
-                }
-                const std::string text = inputOnly.serialize("retroZ per-game input settings.");
-                const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
-                if (auto err = file::writeAtomic(gameFile, std::span(data, text.size()));
-                    !err.empty()) {
-                    log::warn("Could not save game settings: {}", err);
-                }
+                saveInputProfile(gameFile, settings.input);
             }
-            if (settings.input.gameSpecific) {
-                toSave.input = globalInput;
-            } else {
-                globalInput = settings.input;
-            }
-        } else {
+        }
+        if (loadedSystem) {
+            saveInputProfile(systemInputPath(dataDir_, *loadedSystem), systemInput, &globalInput);
+        } else if (loadedRom.empty() || !settings.input.gameSpecific) {
             globalInput = settings.input;
         }
+    };
+    auto saveSettings = [&] {
+        storeInput();
+        config::Settings toSave = settings;
+        toSave.input = globalInput;
         if (auto err = configFile.save(toSave); !err.empty()) {
             log::warn("Could not save settings: {}", err);
         } else {
@@ -464,7 +530,8 @@ int App::runWindowed() {
     // --- Subsystems ------------------------------------------------------------------------
     video::Presenter presenter;    // the game
     video::Presenter guiPresenter; // the ZSNES GUI
-    if (!presenter.ok() || !guiPresenter.ok()) {
+    video::Presenter osdPresenter; // messages, FPS, clock and the slot picker over the game
+    if (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok()) {
         showError(options_, "Could not set up the video renderer");
         return 1;
     }
@@ -472,11 +539,14 @@ int App::runWindowed() {
     input::InputManager input;
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
     session.setInput(&input);
+    session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
     input.configure(settings.input);
     session.setSramWritable(!settings.saves.noSaveSram);
     presenter.setSmooth(settings.video.bilinear);
     std::vector<std::int16_t> soundBuffer;
+    bool soundMuted = false; // paused, fast forward or slow motion
     session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
+        if (soundMuted) return;
         soundBuffer.assign(data, data + 2 * frames);
         applySoundSettings(settings.sound, soundBuffer.data(), frames);
         audio.push(soundBuffer.data(), frames);
@@ -527,36 +597,40 @@ int App::runWindowed() {
             audio.pause(); // stop the device so the last buffer doesn't loop
             if (auto err = session.saveSram(); !err.empty()) log::warn("{}", err);
         }
-        gui.open(session.loaded() ? &session.frame() : nullptr, session.loaded());
+        std::optional<video::ScaleMode> backdropMode;
+        if (loadedSystem && loadedSystem->id != systems::SystemId::SNES) {
+            backdropMode =
+                loadedSystem->handheld() ? video::ScaleMode::Integer : video::ScaleMode::AspectFit;
+        }
+        gui.open(session.loaded() ? &session.frame() : nullptr, session.loaded(), backdropMode);
     };
+
+    InGame inGame(session, settings,
+                  {.openLoadWindow =
+                       [&] {
+                           // QUICK LOAD: the GUI with the Load window.
+                           life.transition(AppState::PausedGUI, "quick load");
+                           showGui();
+                           gui.openWindow(gui::WindowId::Load);
+                       },
+                   .quit =
+                       [&] {
+                           life.transition(AppState::Shutdown, "quick exit");
+                           running = false;
+                       },
+                   .inputChanged = [&] { input.configure(settings.input); }});
+    session.onMessage = [&](std::string_view text, unsigned frames) {
+        inGame.osd().show(std::string(text), frames);
+    };
+    const auto wallClock = [] { return static_cast<std::int64_t>(std::time(nullptr)); };
 
     auto resumeGame = [&] {
         if (!life.transition(AppState::Running, "resume")) return;
+        inGame.resumed();
         input.releaseAll(); // the key that closed the GUI must not reach the game
         audio.resume();
         speed.resume();
         nextFrameNs = SDL_GetTicksNS();
-    };
-
-    // Core options from retroZ's settings, applied when a game loads: whatever CORE OPTIONS
-    // or SOUND last set for this core, SOUND's interpolation for a core that has no stored
-    // value yet, and the Load window's FORCE region when it is set (ZSNES applied it at load).
-    auto applyCoreSettings = [&] {
-        static constexpr std::array<const char*, 3> kRegion{"auto", "ntsc", "pal"};
-        static constexpr std::array<const char*, 3> kInterpolation{"none", "gaussian", "cubic"};
-        std::map<std::string, std::string> values;
-        values["snes9x_audio_interpolation"] =
-            kInterpolation[static_cast<std::size_t>(settings.sound.interpolation)];
-        if (const auto* info = session.coreInfo()) {
-            const auto it = settings.coreOptions.find(coreKey(info->name));
-            if (it != settings.coreOptions.end()) {
-                for (const auto& [key, value] : it->second) values[key] = value;
-            }
-        }
-        if (settings.load.forceTiming != 0) {
-            values["snes9x_region"] = kRegion[static_cast<std::size_t>(settings.load.forceTiming)];
-        }
-        for (const auto& [key, value] : values) session.setOptionOverride(key, value);
     };
 
     // Adds a game loaded from outside the Load window (command line, drag and drop) to the
@@ -580,20 +654,42 @@ int App::runWindowed() {
     auto loadGame = [&](const fs::path& requested) {
         std::error_code ec;
         const fs::path rom = fs::absolute(requested, ec).lexically_normal();
+        const auto reportError = [&](const std::string& error) {
+            if (error == emu::kUnsupportedFile) {
+                log::error("{}: {}", error, platform::pathToUtf8(requested));
+                if (life.state() == AppState::Running) {
+                    life.transition(AppState::PausedGUI, "unsupported file");
+                    showGui();
+                }
+                gui.showMessage(error);
+            } else {
+                showError(options_, error);
+            }
+        };
+        fs::path core;
+        emu::ContentSelection selection;
+        const auto extraCoreDir = platform::pathFromUtf8(settings.paths.cores);
+        if (auto err = resolveCore(rom, core, selection, extraCoreDir); !err.empty()) {
+            reportError(err);
+            return false;
+        }
+
         life.transition(AppState::Loading, "load " + platform::pathToUtf8(rom.filename()));
+        storeInput();
+        inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
         audio.close();
         session.unload();
         // A game's own input settings replace the global ones while it is loaded.
         settings.input = globalInput;
+        editingGameInput = false;
         loadedRom.clear();
+        loadedSystem = nullptr;
         session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
         session.setSramWritable(!settings.saves.noSaveSram);
-        fs::path core;
-        std::string err = resolveCore(rom, core, platform::pathFromUtf8(settings.paths.cores));
-        applyCoreSettings();
-        if (err.empty()) err = session.load(core, rom);
-        if (!err.empty()) {
-            showError(options_, err);
+        if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
+            !err.empty()) {
+            reportError(err);
+            gui.setGameInfo({});
             SDL_SetWindowTitle(sdl.window, kAppName);
             life.transition(AppState::NoGameGUI, "load failed");
             showGui();
@@ -606,25 +702,34 @@ int App::runWindowed() {
         // ZSNES remembers where the last game came from (ZRomPath).
         settings.load.dir = platform::pathToUtf8(rom.parent_path());
         loadedRom = rom;
+        loadedSystem = session.system();
         if (const auto* info = session.coreInfo()) {
+            const std::string systemName = loadedSystem ? std::string(loadedSystem->name) : "";
             gui.setGameInfo({info->name, info->version,
-                             std::string(systems::knownCoreLicense(info->name)), "SNES"});
-            applyCoreSettings(); // the core's own options are declared now
+                             std::string(systems::knownCoreLicense(info->name)), systemName,
+                             loadedSystem ? std::optional(loadedSystem->id) : std::nullopt});
             if (settings.options.logRomInfo) {
-                log::info("ROM: {} ({} core {} {})", platform::pathToUtf8(rom.filename()), "SNES",
-                          info->name, info->version);
+                log::info("ROM: {} ({} core {} {})", platform::pathToUtf8(rom.filename()),
+                          systemName, info->name, info->version);
             }
         }
         // GAME SPECIFIC input, if this game has its own.
         {
             config::Settings gameSettings;
             gameSettings.input = settings.input;
-            config::ConfigFile::overlay(gameConfigPath(dataDir_, rom), gameSettings);
-            if (gameSettings.input.gameSpecific) settings.input = gameSettings.input;
+            if (loadedSystem) {
+                config::ConfigFile::overlay(systemInputPath(dataDir_, *loadedSystem), gameSettings);
+                gameSettings.input.gameSpecific = false;
+            }
+            systemInput = gameSettings.input;
+            config::ConfigFile::overlay(gameConfigPath(dataDir_, rom, loadedSystem), gameSettings);
+            editingGameInput = gameSettings.input.gameSpecific;
+            settings.input = editingGameInput ? gameSettings.input : systemInput;
             input.configure(settings.input);
         }
         configureAudio();
         configurePacing();
+        inGame.gameLoaded(rom, loadedSystem);
         life.transition(AppState::Running, "loaded");
         input.releaseAll();
         speed = SpeedMeter{};
@@ -675,6 +780,7 @@ int App::runWindowed() {
         }
     };
     actions.onSettingsChanged = [&] {
+        inGame.settingsChanged();
         if (settings.options.disableScreenSaver == SDL_ScreenSaverEnabled()) applyScreenSaver();
         if (settings.video.vsync != appliedVsync) {
             appliedVsync = settings.video.vsync;
@@ -682,6 +788,11 @@ int App::runWindowed() {
         }
         if (settings.video.mode != appliedMode) applyVideoMode();
         presenter.setSmooth(settings.video.bilinear);
+        if (loadedSystem) {
+            if (editingGameInput && !settings.input.gameSpecific) settings.input = systemInput;
+            editingGameInput = settings.input.gameSpecific;
+            if (!editingGameInput) systemInput = settings.input;
+        }
         input.configure(settings.input);
         session.setSramWritable(!settings.saves.noSaveSram);
     };
@@ -691,6 +802,14 @@ int App::runWindowed() {
     actions.coreNameFn = [&]() -> std::string {
         const auto* info = session.coreInfo();
         return info ? info->name : std::string{};
+    };
+    actions.game = &inGame;
+    actions.stateSlotFn = [&] { return inGame.slot(); };
+    actions.setStateSlotFn = [&](int slot) { inGame.setSlot(slot); };
+    actions.onSaveState = [&] { inGame.saveState(wallClock()); };
+    actions.onLoadState = [&] { inGame.loadState(); };
+    actions.inputLabelFn = [&](unsigned port, unsigned button) {
+        return session.inputLabel(port, button);
     };
     actions.setCoreOptionFn = [&](const std::string& key, const std::string& value) {
         const auto* info = session.coreInfo();
@@ -705,6 +824,8 @@ int App::runWindowed() {
             rememberGame(fs::absolute(*options_.romPath));
         } else if (options_.frames > 0) {
             return 1;
+        } else {
+            gui.openWindow(gui::WindowId::Load);
         }
     } else {
         // Like ZSNES started without a game: the GUI, with the Load window open.
@@ -718,7 +839,6 @@ int App::runWindowed() {
     bool backgroundPaused = false;
     bool textInput = false;
     int frames = 0;
-    video::Rect gameViewport;
     video::Rect guiViewport;
     bool cursorHidden = false;
     std::uint64_t guiClockNs = SDL_GetTicksNS();
@@ -834,6 +954,30 @@ int App::runWindowed() {
         }
     };
 
+    // The F3 slot picker's keys (saveselect's testpressed): digits pick a slot on this level,
+    // the arrows move, Enter or Esc close it.
+    auto handlePickerKey = [&](const SDL_KeyboardEvent& key) {
+        using PK = InGame::PickerKey;
+        switch (key.scancode) {
+        case SDL_SCANCODE_LEFT: inGame.pickerKey(PK::Left); return;
+        case SDL_SCANCODE_RIGHT: inGame.pickerKey(PK::Right); return;
+        case SDL_SCANCODE_UP: inGame.pickerKey(PK::Up); return;
+        case SDL_SCANCODE_DOWN: inGame.pickerKey(PK::Down); return;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: inGame.pickerKey(PK::Enter); return;
+        case SDL_SCANCODE_ESCAPE: inGame.pickerKey(PK::Escape); return;
+        default: break;
+        }
+        if (key.scancode >= SDL_SCANCODE_1 && key.scancode <= SDL_SCANCODE_0) {
+            inGame.pickerDigit((key.scancode - SDL_SCANCODE_1 + 1) % 10);
+        } else if (key.scancode >= SDL_SCANCODE_KP_1 && key.scancode <= SDL_SCANCODE_KP_0 &&
+                   (key.mod & SDL_KMOD_NUM)) {
+            inGame.pickerDigit((key.scancode - SDL_SCANCODE_KP_1 + 1) % 10);
+        }
+    };
+    video::Frame osdFrame;
+    std::uint64_t pickerClockNs = SDL_GetTicksNS();
+
     while (running) {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
@@ -852,6 +996,10 @@ int App::runWindowed() {
                 running = false;
                 break;
             case SDL_EVENT_KEY_DOWN:
+                if (inGame.pickerOpen() && !guiWasVisible) {
+                    handlePickerKey(event.key);
+                    break;
+                }
                 if (event.key.scancode == SDL_SCANCODE_ESCAPE && !event.key.repeat &&
                     !guiWasVisible && life.state() == AppState::Running) {
                     life.transition(AppState::PausedGUI, "Esc");
@@ -931,18 +1079,31 @@ int App::runWindowed() {
         int drawableHeight = 0;
         SDL_GetWindowSizeInPixels(sdl.window, &drawableWidth, &drawableHeight);
         const auto& frame = session.frame();
-        // R modes keep the core's 4:3 (or square pixels without USE 4:3 RATIO); S modes stretch.
+        // R modes keep the system's aspect; S modes explicitly stretch the game.
         const bool stretch =
             config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].stretch;
-        gameViewport = video::computeViewport(
-            drawableWidth, drawableHeight, static_cast<int>(frame.width),
-            static_cast<int>(frame.height), settings.video.keep43 ? session.aspectRatio() : 0.0,
-            stretch ? video::ScaleMode::Stretch : video::ScaleMode::AspectFit);
+        const bool nes = loadedSystem && loadedSystem->id == systems::SystemId::NES;
+        const bool handheld = loadedSystem && loadedSystem->handheld();
+        const bool legacyGui = !loadedSystem || loadedSystem->id == systems::SystemId::SNES;
+        auto scaleMode = video::ScaleMode::AspectFit;
+        if (stretch)
+            scaleMode = video::ScaleMode::Stretch;
+        else if (handheld || (nes && !settings.video.keep43))
+            scaleMode = video::ScaleMode::Integer;
+        const auto gameViewport = [&] {
+            double aspect = 0.0;
+            if (settings.video.keep43 && !handheld) {
+                aspect = nes ? 4.0 / 3.0 : session.aspectRatio();
+            }
+            return video::computeViewport(drawableWidth, drawableHeight,
+                                          static_cast<int>(frame.width),
+                                          static_cast<int>(frame.height), aspect, scaleMode);
+        };
         // The GUI covers the game exactly when the game is 256x224; otherwise it fits the
         // window with square pixels.
         guiViewport =
-            session.loaded() && frame.width == 256 && frame.height == 224
-                ? gameViewport
+            legacyGui && session.loaded() && frame.width == 256 && frame.height == 224
+                ? gameViewport()
                 : video::computeViewport(drawableWidth, drawableHeight, gui::kGuiWidth,
                                          gui::kGuiHeight, 0.0, video::ScaleMode::AspectFit);
 
@@ -956,15 +1117,28 @@ int App::runWindowed() {
             guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
         } else {
             guiClockNs = SDL_GetTicksNS();
+            const std::uint64_t nowNs = SDL_GetTicksNS();
+            const std::uint64_t pickerTicks = (nowNs - pickerClockNs) * 36 / 1'000'000'000;
+            pickerClockNs += pickerTicks * 1'000'000'000 / 36;
+            inGame.advanceTicks(static_cast<unsigned>(pickerTicks));
             if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
-                session.runFrame();
+                inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
+                             wallClock());
+                soundMuted = inGame.muted() || inGame.pickerOpen();
                 if (session.takeFrameUpdated()) presenter.upload(session.frame());
                 audio.update();
                 // SRAM CHECK+SAVE (SRAMSave5Sec) saves every 5 seconds instead of 30.
                 session.autosave(std::chrono::steady_clock::now(),
                                  std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
-            presenter.draw(drawableWidth, drawableHeight, gameViewport);
+            presenter.draw(drawableWidth, drawableHeight, gameViewport());
+            if (session.loaded()) {
+                const std::tm local = platform::localTime(std::time(nullptr));
+                if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {
+                    osdPresenter.upload(osdFrame);
+                    osdPresenter.overlay(drawableHeight, guiViewport);
+                }
+            }
         }
 
         if (!vsync) {
@@ -987,6 +1161,7 @@ int App::runWindowed() {
                        audio.currentRatio());
         }
 
+        input.clearTaps(); // hotkeys read this frame's taps above
         ++frames;
         if (options_.frames > 0 && frames >= options_.frames) {
             log::info("Ran {} frames, exiting (--frames)", frames);
@@ -996,7 +1171,8 @@ int App::runWindowed() {
     }
 
     if (cursorHidden) SDL_ShowCursor();
-    saveSettings(); // ZSNES saved its configuration on exit too
+    inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
+    saveSettings();                   // ZSNES saved its configuration on exit too
     if (session.loaded()) {
         log::info("Average speed {:.3f} fps (target {:.3f})", speed.average(),
                   session.avInfo().timing.fps);

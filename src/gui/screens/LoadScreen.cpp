@@ -5,6 +5,7 @@
 #include "gui/Gui.h"
 #include "gui/screens/Screens.h"
 #include "systems/Systems.h"
+#include "util/File.h"
 #include "util/Log.h"
 
 #include <algorithm>
@@ -25,8 +26,13 @@ constexpr int kVisibleRows = 15; // visible list rows
 constexpr int kListTop = 27;     // first row of the lists
 constexpr int kRowHeight = 7;    // pixels per row
 
-bool isGameExtension(std::string_view ext) {
-    return ext == "zip" || systems::forExtension(ext) != nullptr;
+// Sniffing reads up to 66 KB of a file, so the list only sniffs the generic extensions dumps
+// often have; with any other name, a folder of large non-ROM files would stall the window.
+// Loading a file by name still sniffs whatever it is.
+bool isGameFile(const fs::path& path) {
+    const auto ext = file::extensionLower(path);
+    if (ext == "zip" || systems::forExtension(ext)) return true;
+    return (ext == "bin" || ext == "rom") && !systems::sniffFileExtension(path).empty();
 }
 
 std::string withSlash(const fs::path& dir) {
@@ -61,7 +67,7 @@ void LoadScreen::refresh(Gui& gui) {
     ListOptions options;
     options.showAllExtensions = load.showAllExtensions;
     options.headerNames = load.nameType == 1;
-    options.isGame = isGameExtension;
+    options.isGame = isGameFile;
     options.volumes = gui.host().volumeRoots();
     const auto start = std::chrono::steady_clock::now();
     list_ = listDirectory(dir, options);
@@ -371,10 +377,11 @@ void LoadScreen::changeDir(Gui& gui, const fs::path& dir) {
 void LoadScreen::loadFile(Gui& gui, std::size_t index) {
     const std::string name = list_.names[index];
     const std::string dir = platform::pathToUtf8(list_.dir);
+    const std::string shown = list_.shown[index].substr(0, 27);
+    if (!gui.host().loadGame(platform::pathFromUtf8(dir) / platform::pathFromUtf8(name))) return;
     auto& recent = gui.settings().recent;
     if (!recent.freeze) {
         // Update or add the recent-games entry, then move it to the top.
-        std::string shown = list_.shown[index].substr(0, 27);
         std::size_t slot = recent.games.size() - 1;
         const auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
             return g.file == name && g.dir == dir;
@@ -389,7 +396,6 @@ void LoadScreen::loadFile(Gui& gui, std::size_t index) {
                     recent.games.begin() + static_cast<long>(slot) + 1);
     }
     gui.closeWindow(WindowId::Load);
-    gui.host().loadGame(list_.dir / platform::pathFromUtf8(name));
 }
 
 void LoadScreen::chooseEntry(Gui& gui) {

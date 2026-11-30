@@ -6,6 +6,7 @@
 #include "libretro/CoreOptions.h"
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -34,13 +35,35 @@ struct FakeHost final : gui::GuiHost {
 
     CoreOptions* options = nullptr;
     std::string core;
+    std::map<std::pair<unsigned, unsigned>, std::string> inputLabels;
     std::vector<std::pair<std::string, std::string>> coreOptionChanges;
     CoreOptions* coreOptions() override { return options; }
     std::string coreName() override { return core; }
+    std::string_view inputLabel(unsigned port, unsigned button) override {
+        const auto label = inputLabels.find({port, button});
+        return label != inputLabels.end() ? std::string_view(label->second) : std::string_view{};
+    }
     void setCoreOption(const std::string& key, const std::string& value) override {
         coreOptionChanges.emplace_back(key, value);
         if (options) options->set(key, value);
     }
+
+    std::vector<emu::Cheat> cheatList;
+    emu::CheatSearch search;
+    std::vector<std::uint8_t> ram;
+    int cheatChanges = 0, cheatSaves = 0, cheatLoads = 0;
+    std::vector<emu::Cheat>* cheats() override { return &cheatList; }
+    void cheatsChanged() override { ++cheatChanges; }
+    bool saveCheatFile() override { return ++cheatSaves, true; }
+    bool loadCheatFile() override { return ++cheatLoads, true; }
+    emu::CheatSearch* cheatSearch() override { return &search; }
+    std::span<const std::uint8_t> systemRam() override { return ram; }
+
+    int slot = 0, stateSaves = 0, stateLoads = 0;
+    int stateSlot() override { return slot; }
+    void setStateSlot(int s) override { slot = s; }
+    void saveState() override { ++stateSaves; }
+    void loadState() override { ++stateLoads; }
 };
 
 // Settings are constructed before the GUI that refers to them.

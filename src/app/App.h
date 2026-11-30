@@ -7,6 +7,10 @@
 
 namespace retroz {
 
+namespace emu {
+struct ContentSelection;
+}
+
 // Owns the application lifetime: logging, SDL, the window and the main loop.
 class App {
 public:
@@ -23,7 +27,8 @@ private:
     // Returns an error message, empty on success.
     // `extraCoreDir` (SETUP PATHS > CORES) is searched first.
     std::string resolveCore(const std::filesystem::path& rom, std::filesystem::path& core,
-                            const std::filesystem::path& extraCoreDir = {}) const;
+                            emu::ContentSelection& selection,
+                            const std::filesystem::path& extraCoreDir) const;
 
     Options options_;
     std::filesystem::path dataDir_;

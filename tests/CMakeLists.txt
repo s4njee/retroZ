@@ -19,6 +19,7 @@ endforeach()
 # --- Unit and integration tests -----------------------------------------------------------
 add_executable(retroz_tests
     unit/main.cpp
+    unit/test_cheats.cpp
     unit/test_command_line.cpp
     unit/test_content.cpp
     unit/test_core_options.cpp
@@ -31,12 +32,15 @@ add_executable(retroz_tests
     unit/test_config.cpp
     unit/test_file_list.cpp
     unit/test_gui_palette.cpp
+    unit/test_ingame.cpp
     unit/test_input.cpp
     unit/test_lifecycle.cpp
     unit/test_log.cpp
     unit/test_platform.cpp
     unit/test_png.cpp
     unit/test_rate_control.cpp
+    unit/test_savestate.cpp
+    unit/test_speed.cpp
     unit/test_session.cpp
     unit/test_sram.cpp
     unit/test_systems.cpp

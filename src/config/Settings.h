@@ -273,9 +273,16 @@ struct Settings {
     } input;
 
     std::array<input::Binding, kHotkeyCount> hotkeys = defaultHotkeys();
+    // A retroZ addition: while bound, gamepad hotkeys work only with this held, so pad buttons
+    // can be both game controls and hotkeys. Keyboard hotkeys always work.
+    input::Binding hotkeyEnable;
 
     // Core options the user changed, per core (by the name the core reports).
     std::map<std::string, std::map<std::string, std::string>> coreOptions;
+
+    struct Cheats {
+        bool autoLoad = false; // AutoLoadCht: AUTO-LOAD .CHT FILE AT GAME LOAD
+    } cheats;
 
     struct Speed {
         int frameskip = 0;     // frameskip: 0 = auto, n = draw every nth frame
@@ -305,6 +312,9 @@ public:
     static void overlay(const std::filesystem::path& path, Settings& settings);
     // Writes `settings`. Returns an error message, or empty on success.
     std::string save(const Settings& settings) const;
+    // Writes just the input fields, optionally omitting values inherited from another profile.
+    std::string saveInputProfile(const Settings::Input& input,
+                                 const Settings::Input* inherited = nullptr) const;
 
     const std::filesystem::path& path() const { return path_; }
 

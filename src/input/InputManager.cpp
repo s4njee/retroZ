@@ -6,6 +6,7 @@
 #include <libretro.h>
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace retroz::input {
 namespace {
@@ -15,6 +16,32 @@ constexpr std::int16_t kTriggerThreshold = 16384; // half pressed counts as a bu
 constexpr std::uint16_t bit(unsigned id) { return static_cast<std::uint16_t>(1u << id); }
 
 } // namespace
+
+int retroButtonForControl(config::Control control) {
+    static constexpr std::array<int, config::kControlCount> kButtons{RETRO_DEVICE_ID_JOYPAD_UP,
+                                                                     RETRO_DEVICE_ID_JOYPAD_DOWN,
+                                                                     RETRO_DEVICE_ID_JOYPAD_LEFT,
+                                                                     RETRO_DEVICE_ID_JOYPAD_RIGHT,
+                                                                     RETRO_DEVICE_ID_JOYPAD_START,
+                                                                     RETRO_DEVICE_ID_JOYPAD_SELECT,
+                                                                     RETRO_DEVICE_ID_JOYPAD_A,
+                                                                     RETRO_DEVICE_ID_JOYPAD_B,
+                                                                     RETRO_DEVICE_ID_JOYPAD_X,
+                                                                     RETRO_DEVICE_ID_JOYPAD_Y,
+                                                                     RETRO_DEVICE_ID_JOYPAD_L,
+                                                                     RETRO_DEVICE_ID_JOYPAD_R,
+                                                                     RETRO_DEVICE_ID_JOYPAD_X,
+                                                                     RETRO_DEVICE_ID_JOYPAD_Y,
+                                                                     RETRO_DEVICE_ID_JOYPAD_L,
+                                                                     RETRO_DEVICE_ID_JOYPAD_A,
+                                                                     RETRO_DEVICE_ID_JOYPAD_B,
+                                                                     RETRO_DEVICE_ID_JOYPAD_R,
+                                                                     -1,
+                                                                     -1,
+                                                                     -1,
+                                                                     -1};
+    return kButtons[static_cast<std::size_t>(control)];
+}
 
 std::uint16_t playerButtons(const config::PlayerInput& player,
                             const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
@@ -34,18 +61,13 @@ std::uint16_t playerButtons(const config::PlayerInput& player,
     const auto add = [&](Control c, unsigned bits) {
         if (held(c)) mask |= bits;
     };
-    add(Control::B, bit(RETRO_DEVICE_ID_JOYPAD_B));
-    add(Control::Y, bit(RETRO_DEVICE_ID_JOYPAD_Y));
-    add(Control::Select, bit(RETRO_DEVICE_ID_JOYPAD_SELECT));
-    add(Control::Start, bit(RETRO_DEVICE_ID_JOYPAD_START));
-    add(Control::Up, up);
-    add(Control::Down, down);
-    add(Control::Left, left);
-    add(Control::Right, right);
-    add(Control::A, bit(RETRO_DEVICE_ID_JOYPAD_A));
-    add(Control::X, bit(RETRO_DEVICE_ID_JOYPAD_X));
-    add(Control::L, bit(RETRO_DEVICE_ID_JOYPAD_L));
-    add(Control::R, bit(RETRO_DEVICE_ID_JOYPAD_R));
+    const auto addButtons = [&](Control first, Control last) {
+        for (auto i = static_cast<unsigned>(first); i <= static_cast<unsigned>(last); ++i) {
+            const auto control = static_cast<Control>(i);
+            add(control, bit(static_cast<unsigned>(retroButtonForControl(control))));
+        }
+    };
+    addButtons(Control::Up, Control::R);
     add(Control::UpLeft, up | left);
     add(Control::UpRight, up | right);
     add(Control::DownLeft, down | left);
@@ -58,12 +80,7 @@ std::uint16_t playerButtons(const config::PlayerInput& player,
 
     const unsigned cb = turbo30hz ? 2u : 1u;
     if ((turboFrame & cb) == 0) {
-        add(Control::TurboX, bit(RETRO_DEVICE_ID_JOYPAD_X));
-        add(Control::TurboY, bit(RETRO_DEVICE_ID_JOYPAD_Y));
-        add(Control::TurboA, bit(RETRO_DEVICE_ID_JOYPAD_A));
-        add(Control::TurboB, bit(RETRO_DEVICE_ID_JOYPAD_B));
-        add(Control::TurboL, bit(RETRO_DEVICE_ID_JOYPAD_L));
-        add(Control::TurboR, bit(RETRO_DEVICE_ID_JOYPAD_R));
+        addButtons(Control::TurboX, Control::TurboR);
     }
     return static_cast<std::uint16_t>(mask);
 }
@@ -100,6 +117,26 @@ InputManager::~InputManager() {
 void InputManager::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) addGamepad(event.gdevice.which);
     if (event.type == SDL_EVENT_GAMEPAD_REMOVED) removeGamepad(event.gdevice.which);
+    if (taps_.size() >= 64) return; // nobody is clearing them (no game running)
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+        taps_.push_back(Binding::key(event.key.scancode));
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (const int slot = padSlot(event.gbutton.which); slot >= 0) {
+            taps_.push_back(Binding::button(slot, event.gbutton.button));
+        }
+    } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+               std::abs(static_cast<int>(event.gaxis.value)) > kTriggerThreshold) {
+        if (const int slot = padSlot(event.gaxis.which); slot >= 0) {
+            taps_.push_back(Binding::axis(slot, event.gaxis.axis, event.gaxis.value < 0));
+        }
+    }
+}
+
+bool InputManager::heldOrTapped(const Binding& b) const {
+    if (held(b)) return true;
+    return std::ranges::any_of(taps_, [&](const Binding& t) {
+        return t.kind == b.kind && t.code == b.code && t.pad == b.pad && t.negative == b.negative;
+    });
 }
 
 void InputManager::addGamepad(SDL_JoystickID id) {

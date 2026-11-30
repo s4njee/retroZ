@@ -109,12 +109,76 @@ TEST_CASE("zips: need_fullpath extracts to the temp dir and release deletes it")
 
     emu::Content c;
     REQUIRE(emu::openContent(zipPath, acceptsSfc, true, dir / "tmp", c).empty());
-    CHECK(c.tempFile);
-    CHECK(c.corePath == dir / "tmp" / "Game.sfc");
+    REQUIRE_FALSE(c.tempDirectory.empty());
+    CHECK(c.tempDirectory.parent_path() == dir / "tmp");
+    CHECK(c.corePath == c.tempDirectory / "Game.sfc");
     CHECK(*retroz::file::readAll(c.corePath) == bytes("SNES"));
 
+    const auto extracted = c.tempDirectory;
     emu::releaseContent(c);
-    CHECK_FALSE(std::filesystem::exists(dir / "tmp" / "Game.sfc"));
+    CHECK_FALSE(std::filesystem::exists(extracted));
+}
+
+TEST_CASE("detection and loading use the same archive member even when a later one matches") {
+    TempDir dir;
+    const auto zip = dir / "mixed.zip";
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"manual.txt", "no"},
+                                                    {"SNES.bin", "not a ROM"},
+                                                    {"nested/NES.bin", "NES\x1A"},
+                                                    {"later.nes", "unselected"},
+                                                    {"another.gba", "GBA"}}))
+                .empty());
+    emu::ContentSelection detected;
+    REQUIRE(emu::detectContent(zip, detected).empty());
+    REQUIRE(detected.system);
+    CHECK(detected.system->id == retroz::systems::SystemId::NES);
+    emu::Content c;
+    const auto accepts = [](std::string_view ext) { return ext == "nes" || ext == "zip"; };
+    REQUIRE(emu::openContent(zip, accepts, false, dir.path(), c, &detected).empty());
+    CHECK(c.entryName == "nested/NES.bin");
+    CHECK(c.data == bytes("NES\x1A"));
+    CHECK(retroz::platform::pathToUtf8(c.corePath).ends_with(".zip#nested/NES.nes"));
+
+    REQUIRE(emu::openContent(zip, accepts, true, dir.path(), c, &detected).empty());
+    CHECK(c.corePath.filename() == "NES.nes");
+    emu::Content second;
+    REQUIRE(emu::openContent(zip, accepts, true, dir.path(), second, &detected).empty());
+    CHECK(second.corePath != c.corePath);
+    emu::releaseContent(c);
+    CHECK(std::filesystem::exists(second.corePath));
+    emu::releaseContent(second);
+}
+
+TEST_CASE("ambiguous and alternate extensions get a core-compatible filename") {
+    TempDir dir;
+    const auto rom = dir / "game.bin";
+    REQUIRE(retroz::file::writeAtomic(rom, bytes("NES\x1A")).empty());
+    emu::ContentSelection detected;
+    REQUIRE(emu::detectContent(rom, detected).empty());
+    emu::Content c;
+    REQUIRE(
+        emu::openContent(
+            rom, [](std::string_view ext) { return ext == "nes"; }, true, dir.path(), c, &detected)
+            .empty());
+    CHECK(c.corePath.filename() == "game.nes");
+    CHECK(c.sourcePath == rom);
+    CHECK(*retroz::file::readAll(c.corePath) == bytes("NES\x1A"));
+    emu::releaseContent(c);
+    CHECK(std::filesystem::exists(rom));
+
+    const auto cgb = dir / "game.cgb";
+    REQUIRE(retroz::file::writeAtomic(cgb, bytes("GBC")).empty());
+    REQUIRE(emu::detectContent(cgb, detected).empty());
+    REQUIRE(
+        emu::openContent(
+            cgb, [](std::string_view ext) { return ext == "gbc"; }, false, dir.path(), c, &detected)
+            .empty());
+    CHECK(c.corePath.filename() == "game.gbc");
+    CHECK(c.data == bytes("GBC"));
+
+    REQUIRE(retroz::file::writeAtomic(rom, bytes("unknown")).empty());
+    CHECK(emu::detectContent(rom, detected) == emu::kUnsupportedFile);
+    CHECK_FALSE(detected.system);
 }
 
 TEST_CASE("zips without a playable file are rejected") {

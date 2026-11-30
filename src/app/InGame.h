@@ -1,0 +1,136 @@
+// What happens around a running game, as ZSNES 1.51 did it: hotkeys (cpu/execute.asm,
+// vcache.asm), savestate slots, fast forward and slow motion, rewind, the F3 slot picker
+// (saveselect), snapshots and the on-screen messages. Free of SDL so it can be tested with the
+// in-tree test core.
+#pragma once
+
+#include "app/Speed.h"
+#include "config/Settings.h"
+#include "emu/Cheats.h"
+#include "emu/Rewind.h"
+#include "emu/StateSlots.h"
+#include "gui/Osd.h"
+#include "input/Hotkeys.h"
+#include "video/Frame.h"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <span>
+#include <string>
+
+namespace retroz {
+
+namespace emu {
+class Session;
+}
+namespace systems {
+struct System;
+}
+
+class InGame {
+public:
+    // What only the application can do.
+    struct Actions {
+        std::function<void()> openLoadWindow; // QUICK LOAD
+        std::function<void()> quit;           // QUICK EXIT
+        std::function<void()> inputChanged;   // USE PLAYER 1/2 WITH 3/4 toggled
+    };
+
+    InGame(emu::Session& session, config::Settings& settings, Actions actions);
+
+    // A game was loaded (after the core is running) or is about to be unloaded.
+    void gameLoaded(const std::filesystem::path& rom, const systems::System* system);
+    void beforeUnload(std::int64_t now);
+    // Settings changed in the GUI (rewind depth or interval).
+    void settingsChanged();
+    // The game resumes from the GUI: hotkeys still held from before don't fire.
+    void resumed();
+
+    // One shown frame while the game runs: reads hotkeys through `held`, then emulates as many
+    // frames as the speed asks (none while paused). `nowNs` is a monotonic clock for the FPS
+    // counter, `now` the wall clock for savestate timestamps.
+    void frame(const std::function<bool(const input::Binding&)>& held, std::uint64_t nowNs,
+               std::int64_t now);
+    // Whether the game's sound is dropped (paused, fast or slow).
+    bool muted() const { return muted_; }
+    bool paused() const { return paused_; }
+
+    // GAME > SAVE STATE / OPEN STATE / PICK STATE.
+    int slot() const { return slots_.current(); }
+    void setSlot(int slot) { slots_.select(slot); }
+    void saveState(std::int64_t now);
+    void loadState();
+
+    // The F3 slot picker (saveselect), over the paused game.
+    enum class PickerKey { Left, Right, Up, Down, Enter, Escape };
+    bool pickerOpen() const { return pickerOpen_; }
+    void openPicker();
+    void pickerKey(PickerKey key);
+    void pickerDigit(int digit);
+    // The 36 Hz GUI clock, for the picker's blinking cursor.
+    void advanceTicks(unsigned ticks);
+
+    // Messages, FPS, clock or the picker for this frame. Returns false when there's nothing.
+    bool renderOverlay(video::Frame& out, int hour, int minute, int second) const;
+
+    // CHEAT: the game's cheats, its .cht file (next to its battery save, as ZSNES kept it in
+    // the SRAM folder) and the RAM search.
+    std::vector<emu::Cheat>& cheats() { return cheats_; }
+    void cheatsChanged();
+    bool saveCheatFile();
+    bool loadCheatFile();
+    emu::CheatSearch& cheatSearch() { return search_; }
+    std::span<const std::uint8_t> systemRam() const;
+    bool snesAddresses() const;
+    std::filesystem::path cheatFile() const;
+
+    gui::Osd& osd() { return osd_; }
+    const emu::StateSlots& slots() const { return slots_; }
+    const emu::Rewind& rewind() const { return rewind_; }
+    unsigned lastFps() const { return lastFps_; }
+
+private:
+    void handleHotkeys(std::int64_t now);
+    void selectSlot(int slot);
+    void takeSnapshot();
+    void configureRewind();
+    int rewindInterval() const;
+    std::array<std::string, 4> romInfo() const;
+    void loadPickerThumbnail();
+
+    emu::Session& session_;
+    config::Settings& settings_;
+    Actions actions_;
+
+    gui::Osd osd_;
+    emu::StateSlots slots_;
+    emu::Rewind rewind_;
+    std::vector<emu::Cheat> cheats_;
+    emu::CheatSearch search_;
+    bool ramCheats_ = false; // any enabled RAM cheat to write each frame
+    input::HotkeyState hotkeys_;
+    FrameStepper stepper_;
+    std::filesystem::path rom_;
+    const systems::System* system_ = nullptr;
+
+    bool paused_ = false;       // EMUPause
+    bool advanceFrame_ = false; // INCRFrame
+    bool ffLock_ = false;       // FastForwardLock (TOGGLED FFWD/SLWDWN)
+    bool sdLock_ = false;       // SlowDownLock
+    bool fpsOn_ = false;        // FPSOn
+    bool muted_ = false;
+    SpeedPlan plan_;
+    int rewindStates_ = -1, rewindFrames_ = -1;
+
+    unsigned fpsCount_ = 0, lastFps_ = 0;
+    std::uint64_t fpsWindowNs_ = 0;
+
+    bool pickerOpen_ = false;
+    bool pickerWhite_ = true;
+    unsigned pickerTicks_ = 0;
+    video::Frame pickerThumb_;
+};
+
+} // namespace retroz

@@ -120,3 +120,21 @@ TEST_CASE("suppressed buttons stay hidden until released, then work again") {
     CHECK(input::applySuppression(0b0000, suppressed) == 0);
     CHECK(suppressed == 0);
 }
+
+TEST_CASE("a key tapped between two frames still counts for hotkeys until the taps clear") {
+    retroz::input::InputManager input;
+    const auto f2 = retroz::input::Binding::key(SDL_SCANCODE_F2);
+    CHECK_FALSE(input.heldOrTapped(f2));
+    SDL_Event down{};
+    down.type = SDL_EVENT_KEY_DOWN;
+    down.key.scancode = SDL_SCANCODE_F2;
+    input.handleEvent(down);
+    CHECK(input.heldOrTapped(f2)); // released before the frame read it
+    CHECK_FALSE(input.heldOrTapped(retroz::input::Binding::key(SDL_SCANCODE_F3)));
+    input.clearTaps();
+    CHECK_FALSE(input.heldOrTapped(f2));
+
+    down.key.repeat = true; // key repeat isn't a new press
+    input.handleEvent(down);
+    CHECK_FALSE(input.heldOrTapped(f2));
+}

@@ -2,10 +2,12 @@
 // assets/zsnes/PROVENANCE.md).
 #include "gui/screens/Screens.h"
 
+#include "gui/screens/CheatScreens.h"
 #include "gui/screens/ConfigScreens.h"
 #include "gui/screens/InputScreen.h"
 #include "gui/screens/LoadScreen.h"
 #include "gui/screens/SimpleScreens.h"
+#include "gui/screens/StateScreens.h"
 
 namespace retroz::gui {
 
@@ -24,6 +26,10 @@ std::unique_ptr<Screen> createScreen(WindowId id) {
     case WindowId::Saves: return std::make_unique<SavesScreen>();
     case WindowId::Speed: return std::make_unique<SpeedScreen>();
     case WindowId::CoreOptions: return std::make_unique<CoreOptionsScreen>();
+    case WindowId::StateConfirm: return std::make_unique<StateConfirmScreen>();
+    case WindowId::ChooseSave: return std::make_unique<StateSelectScreen>();
+    case WindowId::Cheat: return std::make_unique<CheatScreen>();
+    case WindowId::CheatSearch: return std::make_unique<CheatSearchScreen>();
     default: return nullptr;
     }
 }

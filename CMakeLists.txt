@@ -39,29 +39,39 @@ configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/V
 add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
+    src/app/InGame.cpp
     src/app/Lifecycle.cpp
     src/audio/AudioOutput.cpp
     src/config/Ini.cpp
     src/config/Settings.cpp
+    src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/Rewind.cpp
+    src/emu/SaveState.cpp
+    src/emu/Snapshot.cpp
     src/emu/Session.cpp
     src/emu/Sram.cpp
+    src/emu/StateSlots.cpp
     src/gui/Background.cpp
     src/gui/Canvas.cpp
     src/gui/Effects.cpp
     src/gui/Gui.cpp
     src/gui/Menu.cpp
+    src/gui/Osd.cpp
     src/gui/Palette.cpp
     src/gui/Snow.cpp
     src/gui/Window.cpp
+    src/gui/screens/CheatScreens.cpp
     src/gui/screens/ConfigScreens.cpp
     src/gui/screens/FileList.cpp
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
+    src/gui/screens/StateScreens.cpp
     src/gui/screens/VideoScreen.cpp
     src/input/Binding.cpp
+    src/input/Hotkeys.cpp
     src/input/InputManager.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp

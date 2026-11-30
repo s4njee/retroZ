@@ -1,0 +1,395 @@
+#include "app/InGame.h"
+
+#include "emu/Session.h"
+#include "emu/Snapshot.h"
+#include "gui/screens/FileList.h"
+#include "platform/Platform.h"
+#include "systems/Systems.h"
+#include "util/File.h"
+#include "util/Log.h"
+
+#include <libretro.h>
+#include <miniz.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <format>
+#include <system_error>
+
+namespace fs = std::filesystem;
+
+namespace retroz {
+namespace {
+
+using config::Hotkey;
+
+std::string upper(std::string s) {
+    std::ranges::transform(s, s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return s;
+}
+
+} // namespace
+
+InGame::InGame(emu::Session& session, config::Settings& settings, Actions actions)
+    : session_(session), settings_(settings), actions_(std::move(actions)) {}
+
+void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
+    rom_ = rom;
+    system_ = system;
+    const fs::path dir = platform::pathFromUtf8(settings_.paths.states) /
+                         (system ? system->dataSubdirectory() : fs::path{});
+    slots_.attach(dir, rom, settings_.saves.startAtLatest); // zst_init
+    paused_ = advanceFrame_ = ffLock_ = sdLock_ = false;
+    pickerOpen_ = false;
+    stepper_.reset();
+    fpsOn_ = settings_.options.fpsAtStart; // FPSAtStart
+    fpsCount_ = lastFps_ = 0;
+    fpsWindowNs_ = 0;
+    rewindStates_ = rewindFrames_ = -1;
+    configureRewind();
+    osd_.clear();
+    hotkeys_.swallowHeld();
+    cheats_.clear();
+    search_.reset();
+    if (settings_.cheats.autoLoad) loadCheatFile(); // AutoLoadCht
+    cheatsChanged();
+
+    // initc.c: SHOW ROM INFO ON LOAD, then AUTO STATE SAVE/LOAD's LoadSecondState.
+    if (settings_.options.showRomInfo) osd_.showInfo(romInfo());
+    if (settings_.saves.autoState && slots_.exists(emu::kAutoState)) {
+        bool loaded = false;
+        const auto message =
+            slots_.load(session_, emu::kAutoState, !settings_.saves.loadSramWithState, loaded);
+        osd_.show(message);
+    }
+}
+
+void InGame::beforeUnload(std::int64_t now) {
+    if (settings_.saves.autoState && session_.loaded() && slots_.attached()) {
+        slots_.save(session_, emu::kAutoState, session_.frame(), now); // SaveSecondState
+    }
+    slots_.detach();
+    rewind_.clear();
+    cheats_.clear();
+    search_.reset();
+    ramCheats_ = false;
+    osd_.clear();
+    pickerOpen_ = false;
+    rom_.clear();
+    system_ = nullptr;
+}
+
+void InGame::settingsChanged() { configureRewind(); }
+
+void InGame::resumed() {
+    hotkeys_.swallowHeld();
+    if (search_.snapshotPending()) search_.snapshot(systemRam()); // CopyRamToggle
+}
+
+// --- Cheats ----------------------------------------------------------------------------------
+
+fs::path InGame::cheatFile() const {
+    const fs::path srm = session_.sramFile();
+    return srm.empty() ? fs::path{} : fs::path(srm).replace_extension(".cht");
+}
+
+void InGame::cheatsChanged() {
+    session_.applyCheats(emu::coreCodes(cheats_));
+    ramCheats_ =
+        std::ranges::any_of(cheats_, [](const emu::Cheat& c) { return c.ram && c.enabled; });
+}
+
+bool InGame::saveCheatFile() {
+    // CheatCodeSave: nothing to write without cheats.
+    if (cheats_.empty() || cheatFile().empty()) return false;
+    if (auto err = emu::saveCheats(cheatFile(), cheats_); !err.empty()) {
+        log::error("Could not save cheats: {}", err);
+        return false;
+    }
+    log::info("Saved {} cheats to {}", cheats_.size(), platform::pathToUtf8(cheatFile()));
+    return true;
+}
+
+bool InGame::loadCheatFile() {
+    auto loaded = cheatFile().empty() ? std::nullopt : emu::loadCheats(cheatFile());
+    if (!loaded) return false;
+    cheats_ = std::move(*loaded);
+    cheatsChanged();
+    log::info("Loaded {} cheats from {}", cheats_.size(), platform::pathToUtf8(cheatFile()));
+    return true;
+}
+
+std::span<const std::uint8_t> InGame::systemRam() const {
+    return session_.memory(RETRO_MEMORY_SYSTEM_RAM);
+}
+
+bool InGame::snesAddresses() const { return !system_ || system_->id == systems::SystemId::SNES; }
+
+int InGame::rewindInterval() const {
+    // ActualRewindFrames: RewindFrames fifths of a second.
+    const bool pal = session_.loaded() && session_.avInfo().timing.fps < 55.0;
+    return settings_.saves.rewindFrames * (pal ? 10 : 12);
+}
+
+void InGame::configureRewind() {
+    const auto& s = settings_.saves;
+    if (s.rewindStates == rewindStates_ && s.rewindFrames == rewindFrames_) return;
+    rewindStates_ = s.rewindStates;
+    rewindFrames_ = s.rewindFrames;
+    rewind_.configure(s.rewindStates, rewindInterval());
+}
+
+void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::uint64_t nowNs,
+                   std::int64_t now) {
+    if (pickerOpen_) return;
+    hotkeys_.update(settings_.hotkeys, settings_.hotkeyEnable, held);
+    handleHotkeys(now);
+    if (pickerOpen_) {
+        muted_ = true;
+        return;
+    }
+
+    const bool toggled = settings_.speed.ffToggle;
+    const bool ff = toggled ? ffLock_ : hotkeys_.held(Hotkey::FastForward);
+    const bool sd = toggled ? sdLock_ : hotkeys_.held(Hotkey::SlowDown);
+    plan_ = speedPlan(settings_.speed, ff, sd);
+    session_.setFastForwarding(plan_.framesPerDraw > 1);
+
+    int run = 0;
+    if (paused_) {
+        run = advanceFrame_ ? 1 : 0;
+        advanceFrame_ = false;
+    } else {
+        run = stepper_.next(plan_);
+    }
+    // ZSNES only kept rewind states while a rewind key was bound (UpdateRewind).
+    const bool rewinding = !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
+    for (int i = 0; i < run; ++i) {
+        if (ramCheats_) emu::applyRamCheats(session_.memory(RETRO_MEMORY_SYSTEM_RAM), cheats_);
+        session_.runFrame();
+        if (rewinding) rewind_.frame(session_);
+    }
+    muted_ = paused_ || !plan_.normal();
+
+    // showfps: frames emulated in the last second.
+    fpsCount_ += static_cast<unsigned>(run);
+    if (fpsWindowNs_ == 0) fpsWindowNs_ = nowNs;
+    if (nowNs - fpsWindowNs_ >= 1'000'000'000) {
+        const double seconds = static_cast<double>(nowNs - fpsWindowNs_) / 1e9;
+        lastFps_ = static_cast<unsigned>(std::lround(fpsCount_ / seconds));
+        fpsCount_ = 0;
+        fpsWindowNs_ = nowNs;
+    }
+    osd_.frameDrawn();
+}
+
+void InGame::handleHotkeys(std::int64_t now) {
+    const auto pressed = [&](Hotkey h) { return hotkeys_.pressed(h); };
+    auto& speed = settings_.speed;
+
+    // vcache.asm cachevideo.
+    if (speed.ffToggle) {
+        if (pressed(Hotkey::FastForward)) ffLock_ = !ffLock_;
+        if (pressed(Hotkey::SlowDown)) sdLock_ = !sdLock_;
+    }
+    if (pressed(Hotkey::SpeedDown) && speed.emuSpeed > 0) --speed.emuSpeed;
+    if (pressed(Hotkey::SpeedUp) && speed.emuSpeed < 58) ++speed.emuSpeed;
+    if (pressed(Hotkey::ResetSpeed)) speed.emuSpeed = 29;
+    if (pressed(Hotkey::Panic)) {
+        speed.emuSpeed = 29;
+        ffLock_ = sdLock_ = false;
+        osd_.show("ALL SWITCHES NORMAL");
+    }
+    if (pressed(Hotkey::VolumeUp) || pressed(Hotkey::VolumeDown)) {
+        auto& volume = settings_.sound.volume;
+        volume = std::clamp(volume + (pressed(Hotkey::VolumeUp) ? 1 : -1), 0, 100);
+        osd_.show(std::format("VOLUME LEVEL : {}", volume));
+    }
+    if (pressed(Hotkey::FrameRateUp) && speed.frameskip != 10) {
+        fpsOn_ = false;
+        ++speed.frameskip;
+        osd_.show(std::format("FRAME SKIP SET TO {}", speed.frameskip - 1));
+    }
+    if (pressed(Hotkey::FrameRateDown) && speed.frameskip != 0) {
+        --speed.frameskip;
+        osd_.show(speed.frameskip == 0 ? std::string("AUTO FRAMERATE ENABLED")
+                                       : std::format("FRAME SKIP SET TO {}", speed.frameskip - 1));
+    }
+    if (pressed(Hotkey::ShowFps) && speed.frameskip == 0) fpsOn_ = !fpsOn_;
+    for (int n = 0; n < 10; ++n) {
+        if (pressed(static_cast<Hotkey>(static_cast<int>(Hotkey::Slot0) + n))) {
+            selectSlot(slots_.current() / 10 * 10 + n); // stateselcomp keeps the level
+        }
+    }
+    if (pressed(Hotkey::SlotUp)) selectSlot((slots_.current() + 1) % emu::kStateSlots);
+    if (pressed(Hotkey::SlotDown)) {
+        selectSlot((slots_.current() + emu::kStateSlots - 1) % emu::kStateSlots);
+    }
+    if (pressed(Hotkey::SwapPlayers)) {
+        auto& swap = settings_.input.swap12and34;
+        swap = !swap;
+        osd_.show(swap ? "USE PLAYER 1/2 with 3/4 ON" : "USE PLAYER 1/2 with 3/4 OFF");
+        if (actions_.inputChanged) actions_.inputChanged();
+    }
+
+    // cpu/execute.asm.
+    if (pressed(Hotkey::Snapshot)) takeSnapshot();
+    if (pressed(Hotkey::Clock)) settings_.options.showClock = !settings_.options.showClock;
+    if (pressed(Hotkey::Pause)) paused_ = !paused_;
+    if (pressed(Hotkey::FrameAdvance)) {
+        if (paused_) {
+            advanceFrame_ = true;
+        } else {
+            paused_ = true;
+        }
+    }
+    if (pressed(Hotkey::Rewind) && rewind_.rewind(session_)) {
+        if (settings_.saves.pauseAfterRewind || paused_) paused_ = true; // PauseRewind
+    }
+    if (pressed(Hotkey::SaveState)) saveState(now);
+    if (pressed(Hotkey::LoadState)) loadState();
+    if (pressed(Hotkey::PickState)) openPicker();
+    if (pressed(Hotkey::QuickReset)) session_.reset();
+    if (pressed(Hotkey::QuickLoad) && actions_.openLoadWindow) actions_.openLoadWindow();
+    if (pressed(Hotkey::QuickExit) && actions_.quit) actions_.quit();
+}
+
+void InGame::selectSlot(int slot) {
+    slots_.select(slot);
+    osd_.show(std::format("STATE SLOT {:02} SELECTED", slots_.current())); // sselm
+}
+
+void InGame::saveState(std::int64_t now) {
+    osd_.show(
+        slots_.saveCurrent(session_, session_.frame(), now, settings_.saves.autoIncrementSlot));
+}
+
+void InGame::loadState() {
+    bool loaded = false;
+    osd_.show(slots_.loadCurrent(session_, !settings_.saves.loadSramWithState, loaded));
+    if (loaded && (settings_.saves.pauseAfterLoad || paused_)) paused_ = true; // PauseLoad
+}
+
+void InGame::takeSnapshot() {
+    const fs::path dir = platform::pathFromUtf8(settings_.paths.screenshots);
+    fs::path written;
+    const bool png = settings_.options.screenshotFormat == 1;
+    if (auto err = emu::saveSnapshot(dir, rom_, session_.frame(), png, &written); !err.empty()) {
+        log::error("Could not save snapshot: {}", err);
+        osd_.show("UNABLE TO SAVE SNAPSHOT.");
+        return;
+    }
+    log::info("Saved snapshot {}", platform::pathToUtf8(written));
+    osd_.show("SNAPSHOT SAVED."); // a retroZ addition; ZSNES saved silently
+}
+
+// --- The F3 slot picker -----------------------------------------------------------------------
+
+void InGame::openPicker() {
+    pickerOpen_ = true;
+    pickerWhite_ = true;
+    pickerTicks_ = 0;
+    osd_.clear(); // saveselect cut the current message short
+    loadPickerThumbnail();
+}
+
+void InGame::loadPickerThumbnail() { pickerThumb_ = slots_.thumbnail(slots_.current()); }
+
+void InGame::pickerKey(PickerKey key) {
+    if (!pickerOpen_) return;
+    const int slot = slots_.current();
+    int level = slot / 10;
+    int digit = slot % 10;
+    switch (key) {
+    case PickerKey::Left: digit = digit == 0 ? 9 : digit - 1; break;
+    case PickerKey::Right: digit = digit == 9 ? 0 : digit + 1; break;
+    case PickerKey::Up: level = level == 0 ? 9 : level - 1; break;
+    case PickerKey::Down: level = level == 9 ? 0 : level + 1; break;
+    case PickerKey::Enter:
+    case PickerKey::Escape:
+        pickerOpen_ = false;
+        hotkeys_.swallowHeld();
+        return;
+    }
+    slots_.select(level * 10 + digit);
+    loadPickerThumbnail();
+}
+
+void InGame::pickerDigit(int digit) {
+    if (!pickerOpen_ || digit < 0 || digit > 9) return;
+    slots_.select(slots_.current() / 10 * 10 + digit);
+    loadPickerThumbnail();
+}
+
+void InGame::advanceTicks(unsigned ticks) {
+    if (!pickerOpen_) return;
+    // The cursor alternates white and red about four times a second.
+    pickerTicks_ += ticks;
+    pickerWhite_ = (pickerTicks_ / 9) % 2 == 0;
+}
+
+bool InGame::renderOverlay(video::Frame& out, int hour, int minute, int second) const {
+    if (pickerOpen_) {
+        gui::SlotPickerView view;
+        view.slot = slots_.current();
+        const int first = view.slot / 10 * 10;
+        for (int i = 0; i < 10; ++i)
+            view.exists[static_cast<std::size_t>(i)] = slots_.exists(first + i);
+        const int newest = slots_.newestOnLevel(view.slot);
+        view.newest = newest >= 0 ? newest - first : -1;
+        view.cursorWhite = pickerWhite_;
+        view.thumbnail = &pickerThumb_;
+        gui::renderSlotPicker(out, view);
+        return true;
+    }
+    gui::Osd::Options o;
+    o.smallText = settings_.options.smallMessages;
+    o.transparent = settings_.options.transparentMessages;
+    o.showFps = fpsOn_;
+    o.fps = lastFps_;
+    const double coreFps = session_.loaded() ? session_.avInfo().timing.fps : 60.0;
+    o.fpsTarget = static_cast<unsigned>(std::lround(coreFps / plan_.drawsPerFrame));
+    o.showClock = settings_.options.showClock;
+    o.twelveHour = settings_.options.twelveHourClock;
+    o.clockBox = settings_.options.clockBox;
+    o.hour = hour;
+    o.minute = minute;
+    o.second = second;
+    return osd_.render(out, o);
+}
+
+// showinfogui: ZSNES's four lines of SNES header details, with what retroZ knows instead.
+std::array<std::string, 4> InGame::romInfo() const {
+    const auto& content = session_.content();
+    std::string name;
+    if (system_ && system_->id == systems::SystemId::SNES) {
+        name = content.data.empty() ? gui::snesHeaderName(content.sourcePath)
+                                    : gui::snesHeaderName(content.data);
+    }
+    if (name.empty()) name = platform::pathToUtf8(rom_.stem());
+    name = upper(name).substr(0, 21);
+
+    std::uint32_t crc = MZ_CRC32_INIT;
+    if (!content.data.empty()) {
+        crc = static_cast<std::uint32_t>(mz_crc32(crc, content.data.data(), content.data.size()));
+    } else {
+        std::error_code ec;
+        const auto size = fs::file_size(content.corePath, ec);
+        if (!ec && size <= std::uintmax_t{64} * 1024 * 1024) {
+            if (const auto bytes = file::readAll(content.corePath)) {
+                crc = static_cast<std::uint32_t>(mz_crc32(crc, bytes->data(), bytes->size()));
+            }
+        }
+    }
+    const auto* core = session_.coreInfo();
+    const bool pal = session_.avInfo().timing.fps < 55.0;
+    const std::string type = system_ ? upper(std::string(system_->key)) : std::string{};
+    return {std::format("{:<26}TYPE: {}", name, type),
+            upper(std::format("CORE: {} {}", core ? core->name : "", core ? core->version : ""))
+                .substr(0, 40),
+            std::format("VIDEO: {:<19}CRC32: {:08X}", pal ? "PAL" : "NTSC", crc), std::string{}};
+}
+
+} // namespace retroz

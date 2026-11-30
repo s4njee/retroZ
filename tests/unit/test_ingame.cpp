@@ -1,0 +1,262 @@
+// The running game's hotkeys, states, speed and picker (app/InGame), through the test core.
+#include "TestUtil.h"
+#include "app/InGame.h"
+#include "emu/Session.h"
+#include "util/File.h"
+
+#include <doctest.h>
+
+#include <set>
+
+using retroz::InGame;
+using retroz::config::Hotkey;
+using retroz::input::Binding;
+using retroz::test::bytes;
+using retroz::test::TempDir;
+namespace emu = retroz::emu;
+
+namespace {
+
+struct Harness {
+    TempDir dir;
+    std::filesystem::path rom = dir / "Demo Game.rztest";
+    retroz::config::Settings settings;
+    emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
+    int loadWindows = 0, quits = 0, inputChanges = 0;
+    InGame game{session,
+                settings,
+                {.openLoadWindow = [this] { ++loadWindows; },
+                 .quit = [this] { ++quits; },
+                 .inputChanged = [this] { ++inputChanges; }}};
+    std::set<int> keys; // held keyboard scancodes
+    std::uint64_t clockNs = 1;
+
+    explicit Harness(bool load = true) {
+        settings.paths.states = (dir / "states").string();
+        settings.paths.screenshots = (dir / "shots").string();
+        settings.options.showRomInfo = false;
+        REQUIRE(retroz::file::writeAtomic(rom, bytes("seed")).empty());
+        if (load) start();
+    }
+    void start() {
+        REQUIRE(session.load(RETROZ_TESTCORE_PATH, rom).empty());
+        game.gameLoaded(rom, nullptr);
+    }
+    void step(int frames = 1) {
+        for (int i = 0; i < frames; ++i) {
+            clockNs += 16'666'667;
+            game.frame(
+                [this](const Binding& b) {
+                    return b.kind == Binding::Kind::Key && keys.contains(b.code);
+                },
+                clockNs, 1000);
+        }
+    }
+    // Presses and releases a hotkey's key.
+    void press(Hotkey h) {
+        const int code = settings.hotkeys[static_cast<std::size_t>(h)].code;
+        keys.insert(code);
+        step();
+        keys.erase(code);
+        step();
+    }
+    void bind(Hotkey h, int scancode) {
+        settings.hotkeys[static_cast<std::size_t>(h)] = Binding::key(scancode);
+    }
+};
+
+} // namespace
+
+TEST_CASE("F2 saves and F4 loads the current state, with ZSNES's messages") {
+    Harness h;
+    h.step(5);
+    h.press(Hotkey::SaveState);
+    CHECK(h.game.osd().message() == "STATE 0 SAVED.");
+    const auto savedAt = h.session.frameCount();
+    h.step(10);
+    h.press(Hotkey::LoadState);
+    CHECK(h.game.osd().message() == "STATE 0 LOADED.");
+    CHECK(h.session.frameCount() > savedAt); // frame counts keep going; the game state doesn't
+}
+
+TEST_CASE("slot hotkeys keep the slot level and say which slot is selected") {
+    Harness h;
+    h.bind(Hotkey::Slot3, 32);
+    h.bind(Hotkey::SlotUp, 33);
+    h.bind(Hotkey::SlotDown, 34);
+    h.game.setSlot(42);
+    h.press(Hotkey::Slot3);
+    CHECK(h.game.slot() == 43);
+    CHECK(h.game.osd().message() == "STATE SLOT 43 SELECTED");
+    h.game.setSlot(99);
+    h.press(Hotkey::SlotUp);
+    CHECK(h.game.slot() == 0);
+    CHECK(h.game.osd().message() == "STATE SLOT 00 SELECTED");
+    h.press(Hotkey::SlotDown);
+    CHECK(h.game.slot() == 99);
+}
+
+TEST_CASE("pause stops emulation; frame advance steps one frame") {
+    Harness h;
+    h.bind(Hotkey::FrameAdvance, 33);
+    h.press(Hotkey::Pause);
+    const auto at = h.session.frameCount();
+    h.step(10);
+    CHECK(h.session.frameCount() == at);
+    CHECK(h.game.muted());
+    h.press(Hotkey::FrameAdvance);
+    CHECK(h.session.frameCount() == at + 1);
+    h.press(Hotkey::Pause);
+    h.step(3);
+    CHECK(h.session.frameCount() == at + 1 + 5); // press and release frames, plus three
+}
+
+TEST_CASE("fast forward runs FFRatio+2 frames per frame shown and tells the core") {
+    Harness h;
+    const int ff = h.settings.hotkeys[static_cast<std::size_t>(Hotkey::FastForward)].code;
+    const auto at = h.session.frameCount();
+    h.keys.insert(ff);
+    h.step(3);
+    CHECK(h.session.frameCount() == at + 30);
+    CHECK(h.game.muted());
+    h.keys.erase(ff);
+    h.step(1);
+    CHECK(h.session.frameCount() == at + 31);
+    CHECK_FALSE(h.game.muted());
+
+    h.settings.speed.ffToggle = true; // TOGGLED FFWD/SLWDWN
+    h.press(Hotkey::FastForward);
+    const auto toggledAt = h.session.frameCount();
+    h.step(2);
+    CHECK(h.session.frameCount() == toggledAt + 20);
+}
+
+TEST_CASE("the F3 picker pauses the game, moves through slots and closes on Enter") {
+    Harness h;
+    h.game.setSlot(5);
+    h.press(Hotkey::SaveState);
+    h.press(Hotkey::PickState);
+    REQUIRE(h.game.pickerOpen());
+    const auto at = h.session.frameCount();
+    h.step(5);
+    CHECK(h.session.frameCount() == at);
+    h.game.pickerKey(InGame::PickerKey::Right);
+    CHECK(h.game.slot() == 6);
+    h.game.pickerKey(InGame::PickerKey::Up); // level 0 -> 9
+    CHECK(h.game.slot() == 96);
+    h.game.pickerDigit(5);
+    h.game.pickerKey(InGame::PickerKey::Down);
+    CHECK(h.game.slot() == 5);
+    retroz::video::Frame overlay;
+    CHECK(h.game.renderOverlay(overlay, 0, 0, 0));
+    h.game.pickerKey(InGame::PickerKey::Enter);
+    CHECK_FALSE(h.game.pickerOpen());
+}
+
+TEST_CASE("AUTO STATE SAVE/LOAD saves on unload and restores on the next load") {
+    Harness h;
+    h.settings.saves.autoState = true;
+    h.step(20);
+    h.game.beforeUnload(1000);
+    h.session.unload();
+    CHECK(std::filesystem::exists(h.dir / "states" / "Demo Game.zss"));
+    h.start();
+    CHECK(h.game.osd().message() == "STATE AUTO LOADED.");
+}
+
+TEST_CASE("snapshot, volume, swap and quick keys") {
+    Harness h;
+    h.bind(Hotkey::Snapshot, 40);
+    h.bind(Hotkey::VolumeUp, 41);
+    h.bind(Hotkey::SwapPlayers, 42);
+    h.bind(Hotkey::QuickLoad, 43);
+    h.bind(Hotkey::QuickExit, 44);
+    h.step(3);
+    h.press(Hotkey::Snapshot);
+    CHECK(h.game.osd().message() == "SNAPSHOT SAVED.");
+    CHECK(std::filesystem::exists(h.dir / "shots" / "Demo Game_00000.png"));
+    h.settings.sound.volume = 99;
+    h.press(Hotkey::VolumeUp);
+    h.press(Hotkey::VolumeUp);
+    CHECK(h.settings.sound.volume == 100);
+    CHECK(h.game.osd().message() == "VOLUME LEVEL : 100");
+    h.press(Hotkey::SwapPlayers);
+    CHECK(h.settings.input.swap12and34);
+    CHECK(h.inputChanges == 1);
+    h.press(Hotkey::QuickLoad);
+    h.press(Hotkey::QuickExit);
+    CHECK(h.loadWindows == 1);
+    CHECK(h.quits == 1);
+}
+
+TEST_CASE("rewind needs a rewind key, as in ZSNES") {
+    Harness h;
+    h.settings.saves.rewindStates = 4;
+    h.settings.saves.rewindFrames = 1; // 12 frames
+    h.game.settingsChanged();
+    h.step(30);
+    CHECK(h.game.rewind().stored() == 0); // no key bound: nothing kept
+    h.bind(Hotkey::Rewind, 45);
+    h.step(30);
+    CHECK(h.game.rewind().stored() >= 2);
+    h.settings.saves.pauseAfterRewind = true;
+    h.press(Hotkey::Rewind);
+    CHECK(h.game.paused());
+}
+
+TEST_CASE("SHOW ROM INFO ON LOAD shows four lines with the core and CRC32") {
+    Harness h(false);
+    h.settings.options.showRomInfo = true;
+    h.start();
+    CHECK(h.game.osd().hasMessage());
+    retroz::video::Frame overlay;
+    CHECK(h.game.renderOverlay(overlay, 0, 0, 0));
+}
+
+TEST_CASE("cheats: codes reach the core, RAM cheats are written each frame, .cht round-trips") {
+    Harness h;
+    auto& cheats = h.game.cheats();
+    cheats.push_back({"Lives", "C2A6-D4DD", true});
+    emu::Cheat ram;
+    ram.ram = true;
+    ram.address = 8;
+    ram.value = 0x42;
+    cheats.push_back(ram);
+    h.game.cheatsChanged();
+    const auto memory = h.session.memory(RETRO_MEMORY_SYSTEM_RAM);
+    REQUIRE(memory.size() == 256);
+    CHECK(memory[1] == 1); // one code set
+    CHECK(std::string(reinterpret_cast<const char*>(&memory[16])) == "C2A6-D4DD");
+    memory[8] = 0;
+    h.step();
+    CHECK(memory[8] == 0x42);
+
+    REQUIRE(h.game.saveCheatFile());
+    CHECK(std::filesystem::exists(h.game.cheatFile()));
+    CHECK(h.game.cheatFile().filename() == "Demo Game.cht");
+    cheats.clear();
+    h.game.cheatsChanged();
+    CHECK(memory[1] == 0);
+    REQUIRE(h.game.loadCheatFile());
+    CHECK(h.game.cheats().size() == 2);
+    CHECK(memory[1] == 1);
+
+    // AUTO-LOAD .CHT FILE AT GAME LOAD.
+    h.settings.cheats.autoLoad = true;
+    h.game.beforeUnload(0);
+    h.session.unload();
+    h.start();
+    CHECK(h.game.cheats().size() == 2);
+}
+
+TEST_CASE("cheat search snapshots RAM when the game resumes after a search") {
+    Harness h;
+    auto& search = h.game.cheatSearch();
+    search.start(h.game.systemRam(), 1);
+    search.searchCompare(h.game.systemRam(), emu::CheatSearch::Compare::Equal);
+    REQUIRE(search.snapshotPending());
+    h.step(3); // byte 0 counts frames
+    h.game.resumed();
+    CHECK_FALSE(search.snapshotPending());
+    CHECK(search.previous(0) == h.game.systemRam()[0]);
+}

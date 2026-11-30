@@ -8,12 +8,14 @@
 #include "GuiTestHost.h"
 #include "TestUtil.h"
 #include "gui/Gui.h"
+#include "gui/Osd.h"
 #include "gui/Window.h"
 #include "util/Png.h"
 #include "zsnes/ZsnesData.h"
 
 #include <SDL3/SDL_stdinc.h>
 #include <doctest.h>
+#include <libretro.h>
 
 #include <array>
 #include <cstdlib>
@@ -33,14 +35,14 @@ using retroz::test::GuiHarness;
 
 // A stand-in for a paused game: soft diagonal bands of color, so the greyscale conversion
 // shows up across the whole ramp.
-Frame fakeGame() {
+Frame fakeGame(unsigned width = 256, unsigned height = 224) {
     Frame f;
-    f.width = 256;
-    f.height = 224;
-    for (unsigned y = 0; y < 224; ++y) {
-        for (unsigned x = 0; x < 256; ++x) {
-            const unsigned r = (x * 255u) / 255u;
-            const unsigned g = (y * 255u) / 223u;
+    f.width = width;
+    f.height = height;
+    for (unsigned y = 0; y < height; ++y) {
+        for (unsigned x = 0; x < width; ++x) {
+            const unsigned r = (x * 255u) / (width - 1);
+            const unsigned g = (y * 255u) / (height - 1);
             const unsigned b = ((x + y) * 2u) % 256u;
             f.pixels.push_back(0xFF000000u | r << 16 | g << 8 | b);
         }
@@ -104,6 +106,30 @@ TEST_CASE("golden: GUI without a game") {
     g.open(nullptr, false);
     g.mouseMoved(150, 120);
     render(g, "gui_no_game");
+}
+
+TEST_CASE("golden: GUI over centered handheld frames") {
+    const auto check = [](unsigned width, unsigned height, const std::string& name) {
+        GuiHarness h;
+        const auto game = fakeGame(width, height);
+        h.g.open(&game, true, retroz::video::ScaleMode::Integer);
+        h.g.mouseMoved(150, 120);
+        render(h.g, name);
+    };
+    check(160, 144, "gui_paused_gb");
+    check(240, 160, "gui_paused_gba");
+}
+
+TEST_CASE("golden: GBA input bindings and core label") {
+    GuiHarness h;
+    const auto game = fakeGame(240, 160);
+    h.g.setGameInfo({"mGBA", "", "", "Game Boy Advance", retroz::systems::SystemId::GBA});
+    h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_A}] = "A / Fire";
+    h.g.open(&game, true, retroz::video::ScaleMode::Integer);
+    h.g.openWindow(WindowId::Input);
+    const auto [x, y] = h.g.windowPosition(WindowId::Input);
+    h.g.mouseMoved(x + 89, y + 104);
+    render(h.g, "window_input_gba");
 }
 
 TEST_CASE("golden: GUI over a paused game, each menu") {
@@ -452,5 +478,108 @@ TEST_CASE("golden: background effects") {
         const int frames = effect == retroz::config::GuiEffect::Burn ? 900 : 120;
         for (int i = 0; i < frames; ++i) h.g.render();
         render(h.g, name);
+    }
+}
+
+TEST_CASE("golden: in-game messages, FPS and clock") {
+    const Frame game = fakeGame();
+    gui::Osd osd;
+    gui::Osd::Options options;
+    Frame overlay;
+
+    osd.show("STATE 0 SAVED.");
+    REQUIRE(osd.render(overlay, options));
+    checkGolden("osd_message", gui::osd::composite(game, overlay));
+
+    options.transparent = true;
+    options.showFps = true;
+    options.fps = 59;
+    options.fpsTarget = 60;
+    options.showClock = true;
+    options.hour = 21;
+    options.minute = 7;
+    options.second = 45;
+    options.twelveHour = true;
+    osd.render(overlay, options);
+    checkGolden("osd_transparent_fps_clock", gui::osd::composite(game, overlay));
+
+    options = {};
+    options.smallText = true;
+    osd.render(overlay, options);
+    checkGolden("osd_small", gui::osd::composite(game, overlay));
+
+    osd.showInfo({"SUPER GAME                TYPE: SNES", "CORE: SNES9X 1.62.3",
+                  "VIDEO: NTSC          CRC32: 1234ABCD", ""});
+    osd.render(overlay, {});
+    checkGolden("osd_rom_info", gui::osd::composite(game, overlay));
+}
+
+TEST_CASE("golden: savestate slot picker") {
+    const Frame game = fakeGame();
+    Frame thumb;
+    thumb.width = 64;
+    thumb.height = 56;
+    for (unsigned y = 0; y < 56; ++y) {
+        for (unsigned x = 0; x < 64; ++x) thumb.pixels.push_back(game.at(x * 4, y * 4));
+    }
+    gui::SlotPickerView view;
+    view.slot = 13;
+    view.exists = {false, true, false, true, true, false, false, false, false, false};
+    view.newest = 4;
+    view.thumbnail = &thumb;
+    Frame overlay;
+    gui::renderSlotPicker(overlay, view);
+    checkGolden("osd_slot_picker", gui::osd::composite(game, overlay));
+    view.cursorWhite = false;
+    view.thumbnail = nullptr;
+    gui::renderSlotPicker(overlay, view);
+    checkGolden("osd_slot_picker_red", gui::osd::composite(game, overlay));
+}
+
+TEST_CASE("golden: STATE SELECT and STATE CONFIRM") {
+    {
+        GuiHarness h;
+        h.host.slot = 27;
+        windowScene(h, WindowId::ChooseSave, "window_state_select");
+    }
+    {
+        GuiHarness h;
+        const Frame game = fakeGame();
+        h.g.open(&game, true);
+        h.g.key(GuiKey::Character, 'o');
+        h.g.key(GuiKey::Enter);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_state_confirm");
+    }
+}
+
+TEST_CASE("golden: CHEAT and CHEAT SEARCH") {
+    {
+        GuiHarness h;
+        h.host.cheatList.resize(3);
+        h.host.cheatList[0] = {"99 LIVES", "C2A6-D4DD", true};
+        h.host.cheatList[1] = {"WALK THROUGH WALLS", "7E0DBF63", false};
+        h.host.cheatList[2].description = "MONEY";
+        h.host.cheatList[2].ram = true;
+        h.host.cheatList[2].address = 0x0DC0;
+        h.host.cheatList[2].value = 0x270F;
+        h.host.cheatList[2].bytes = 2;
+        windowScene(h, WindowId::Cheat, "window_cheat");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::CheatSearch, "window_cheat_search");
+        h.host.ram.assign(64, 3);
+        h.g.key(GuiKey::Character, 'c'); // comparative
+        h.g.key(GuiKey::Enter);
+        h.g.open(nullptr, true);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_cheat_search_compare");
+        h.host.ram[10] = 9;
+        h.g.key(GuiKey::Enter); // NEW VALUE IS > OLD VALUE
+        h.g.open(nullptr, true);
+        h.g.key(GuiKey::Character, 'v');
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_cheat_search_view");
     }
 }

@@ -1,5 +1,6 @@
 #include "TestUtil.h"
 #include "gui/screens/FileList.h"
+#include "util/File.h"
 
 #include <doctest.h>
 
@@ -17,7 +18,10 @@ namespace {
 
 ListOptions snesOnly() {
     ListOptions o;
-    o.isGame = [](std::string_view ext) { return ext == "sfc" || ext == "smc" || ext == "zip"; };
+    o.isGame = [](const std::filesystem::path& path) {
+        const auto ext = retroz::file::extensionLower(path);
+        return ext == "sfc" || ext == "smc" || ext == "zip";
+    };
     return o;
 }
 

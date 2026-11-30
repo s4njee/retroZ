@@ -153,4 +153,14 @@ std::vector<VolumeRoot> volumeRoots() {
     return out;
 }
 
+std::tm localTime(std::time_t t) {
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    return local;
+}
+
 } // namespace retroz::platform

@@ -68,7 +68,8 @@ public:
 
     WindowId id() const { return id_; }
     virtual std::string_view title() const = 0;
-    // The body height (GUIwinsizey), which a few windows change while open.
+    // The window size (GUIwinsizex, GUIwinsizey), which a few windows change while open.
+    virtual int width() const;
     virtual int height() const;
 
     // The window was opened (or reopened from the menu).
@@ -87,6 +88,8 @@ public:
     virtual bool wantsEscape() const { return false; }
     // The 36 Hz GUI clock ticked (GUI36hzcall).
     virtual void tick(Gui&) {}
+    // The GUI was opened again over the game (StartGUI) with this window still open.
+    virtual void guiReopened(Gui&) {}
 
 private:
     WindowId id_;

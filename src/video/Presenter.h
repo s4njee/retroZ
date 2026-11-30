@@ -24,12 +24,18 @@ public:
 
     // Clears the drawable to black and draws the last uploaded frame into `viewport`.
     void draw(int drawableWidth, int drawableHeight, const Rect& viewport) const;
+    // Draws the last uploaded frame into `viewport` over what is already drawn, blended by
+    // its alpha (the on-screen messages).
+    void overlay(int drawableHeight, const Rect& viewport) const;
 
 private:
+    void drawQuad(int drawableHeight, const Rect& viewport, bool blend) const;
+
     unsigned program_ = 0;
     unsigned vao_ = 0;
     unsigned texture_ = 0;
     int uvScaleLocation_ = -1;
+    int blendLocation_ = -1;
     unsigned textureWidth_ = 0;
     unsigned textureHeight_ = 0;
     unsigned frameWidth_ = 0;

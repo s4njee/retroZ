@@ -4,16 +4,16 @@ retroZ copies ZSNES 1.51's GUI from its source code. ZSNES was a SNES emulator w
 
 A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (its label in the darker shadow color) and not clickable. ZSNES itself had no greyed-out window controls; it hid options instead. Showing them greyed keeps every window's layout as in ZSNES.
 
-Some settings are kept and editable now but take effect in a later milestone; the table marks them **M5** or **M6**.
+Some settings are kept and editable now but take effect in a later milestone; the table marks them **M6**.
 
 ## Menus
 
 | Item | retroZ |
 |---|---|
-| GAME → SAVE STATE, OPEN STATE, PICK STATE | Say "isn't available yet" (M5) |
-| CONFIG → DEVICES, CHIP CFG | Say "isn't available yet". ZSNES's SNES mouse, Super Scope and NSS DIP switches need core support retroZ doesn't have yet |
+| GAME → SAVE STATE, OPEN STATE, PICK STATE | As in ZSNES: STATE CONFIRM asks first, STATE SELECT picks the slot |
+| CONFIG → DEVICES, CHIP CFG | Say "isn't available yet". ZSNES's SNES mouse, Super Scope and NSS DIP switches need core support retroZ doesn't have yet. CHIP CFG is disabled while a known non-SNES system is loaded. |
 | CONFIG → CORE OPTS | retroZ addition, after SPEED and a separator: the loaded core's own options |
-| CHEAT → ADD CODE, BROWSE, SEARCH | Say "isn't available yet" (M5) |
+| CHEAT → ADD CODE, BROWSE, SEARCH | As in ZSNES; see CHEAT and CHEAT SEARCH below |
 | NETPLAY → INTERNET | Greyed out, as in ZSNES 1.51 |
 | MISC → MOVIE OPT, KEY COMB. | Say "isn't available yet" |
 | MISC → SAVE CFG | Writes `retroz.cfg` (ZSNES wrote `zsnesl.cfg` and friends) |
@@ -22,7 +22,7 @@ Some settings are kept and editable now but take effect in a later milestone; th
 
 | Control | retroZ |
 |---|---|
-| File list | Lists the extensions of every system retroZ supports, plus `.zip` |
+| File list | Lists the extensions of every system retroZ supports, plus `.zip`, and `.bin` or `.rom` files whose header retroZ recognizes |
 | SNES HEADER NAME | Reads the internal name of SNES ROMs, as ZSNES did. Other systems' files show their file name. ZSNES also checked the opcodes at the reset vector, but read them from the ROM that happened to be loaded; retroZ scores the header without them |
 | Drives | ZSNES's Windows build listed drives as `[C:]`; retroZ does the same on Windows and lists mounted volumes the same way on macOS |
 | FORCE NTSC / PAL | Sets the SNES core's region option (`snes9x_region`) when the next game loads, over any value CORE OPTIONS set |
@@ -48,7 +48,9 @@ Some settings are kept and editable now but take effect in a later milestone; th
 | GFX ENGINES | Greyed out: the core does the rendering |
 | ENABLE IPS AUTO-PATCHING | Greyed out until retroZ applies patches itself |
 | LOG ROM INFO | Writes the game and core to `retroz.log` |
-| SHOW ROM INFO ON LOAD, overlays, messages, SSHOTS | Kept; used from M5 |
+| SHOW ROM INFO ON LOAD | Shows four lines as ZSNES did, with what retroZ knows instead of the SNES header details: the name (the SNES header name for SNES games) and system, the core and its version, NTSC or PAL, and the CRC32 |
+| FPS AT START, CLOCK, 12-HOUR CLOCK, CLOCK BOX, SMALL MESSAGES, TRANSPARENT MESSAGES | Work, drawn over the game as ZSNES drew them (see In-game messages) |
+| SSHOTS: BMP / PNG | Work. Snapshots are the core's picture at its own size, without GUI or messages |
 
 ## VIDEO CONFIG
 
@@ -77,7 +79,7 @@ ZSNES's SPC-dump folder and its SNES base-cart BIOS and SPC7110 graphics-pack fo
 | Box | retroZ |
 |---|---|
 | SAVES, SNAPSHOTS | As in ZSNES: battery saves and screenshots |
-| STATES | Where ZSNES had SPCS: savestates (M5). It starts out as the saves folder, where ZSNES kept them |
+| STATES | Where ZSNES had SPCS: savestates. It starts out as the saves folder, where ZSNES kept them |
 | BIOS | The libretro system directory, where cores look for BIOS files |
 | CORES | An extra folder searched for cores before the built-in ones |
 
@@ -85,15 +87,52 @@ Changes apply from the next game loaded.
 
 ## SAVE OPTIONS
 
-DO NOT SAVE SRAM and SRAM CHECK+SAVE (save every 5 seconds instead of 30) work now. The rewind, slot and state settings and the state shortcut boxes are kept for M5.
+Every setting works as in ZSNES: DO NOT SAVE SRAM, SRAM CHECK+SAVE (every 5 seconds instead of 30), the rewind depth and interval, AUTO INCREMENT SAVE SLOT, START AT LATEST SAVE, AUTO STATE SAVE/LOAD (the `.zss` state, saved when the game closes and loaded when it opens), PAUSE AFTER LOADING and REWINDING, and LOAD SRAM WITH STATE. With LOAD SRAM WITH STATE off, retroZ puts the battery save back after the core loads a state, since libretro states always include it.
 
 ## SPEED OPTIONS
 
-All settings and shortcut boxes are kept for M5's speed control.
+FAST FORWARD, SLOW DOWN, TOGGLED FFWD/SLWDWN, the ratios, EMU SPEED and its shortcuts, PAUSE GAME and INCR FRAME work as in ZSNES. Sound is silent while the game runs faster or slower than normal, or is paused. INCR FRAME pauses the game, then advances one frame per press.
+
+retroZ draws every frame the core makes, so AUTO FRAME RATE, FRAME RATE and MAX FRAME SKIP are kept but don't skip frames. The frame rate shortcuts still change the setting and show ZSNES's message.
 
 ## MISC KEYS
 
-All shortcut boxes are kept for M5's hotkeys. CHAT (netplay), SAVE SPC, NEW GFX ENG, BG WINDOW and OFFSET MODE are greyed out: they belonged to ZSNES's own netplay, sound engine and renderer.
+The shortcuts work as in ZSNES (see [hotkeys.md](hotkeys.md)). CHAT (netplay), SAVE SPC, NEW GFX ENG, BG WINDOW and OFFSET MODE are greyed out: they belonged to ZSNES's own netplay, sound engine and renderer. The BG1–4 and OBJ layer and sound channel shortcuts, DISPLAY BATTERY and GAMMA are kept but do nothing: the core does the rendering and sound (gamma comes with M6's filters).
+
+A retroZ addition, set in `retroz.cfg` only: `[hotkeys] enable_button`. While it is bound, shortcuts bound to a gamepad work only with that button held, so pad buttons can be both game controls and shortcuts. Keyboard shortcuts always work.
+
+## Savestates
+
+| | retroZ |
+|---|---|
+| Slots | ZSNES 1.51's 100 slots: ten slots on each of ten slot levels. Files are named as ZSNES named them: `<game>.zst` for slot 0, `.zs1` to `.zs9`, then `.z10` to `.z99`, and `.zss` for the auto state |
+| Location | The SETUP PATHS → STATES folder (by default the saves folder, where ZSNES kept them), in the `nes/`, `gb/`, `gbc/` or `gba/` subfolder for those systems |
+| Contents | The core's own state (`retro_serialize`) in a retroZ container: the core's name and version, the time, and ZSNES's 64×56 picture. A state from another core version still loads if the core accepts it; the log says so. ZSNES's own `.zst` files can't be loaded: they hold ZSNES's emulator state, not the core's |
+| Messages | ZSNES's: "STATE 3 SAVED.", "STATE 3 LOADED.", "UNABLE TO LOAD STATE 3.", "UNABLE TO SAVE." A file retroZ can't read says "STATE 3 TOO OLD.", and a core that can't save states says "STATES NOT SUPPORTED BY CORE." |
+| F3 (PICK STATE shortcut) | ZSNES's in-game slot picker with the slot's picture. The cursor blinks about four times a second |
+| Rewind | As in ZSNES: one state every REWIND INTERVAL fifths of a second, kept only while a rewind shortcut is bound |
+
+## In-game messages
+
+Messages, the FPS counter, the clock, the ROM info and the F3 picker are drawn as ZSNES drew them into the game picture: the same font, place, colors and 120-frame duration. For SNES games they line up with the picture exactly. Games of other sizes get them in a 256×224 area fitted to the window, like the GUI.
+
+Core messages (`SET_MESSAGE`) are shown the same way for the time the core asks. ZSNES's 8×8 font has only letters, digits and a little punctuation; other characters are left blank, as ZSNES had no glyphs for them.
+
+The FPS counter shows the frames the game ran in the last second and the rate it should run at. Snapshots show "SNAPSHOT SAVED." (ZSNES saved them silently); they are named `<game>_00000.png` (or `.bmp`) in the SNAPSHOTS folder, as ZSNES named them.
+
+## CHEAT
+
+| Control | retroZ |
+|---|---|
+| Codes | Go to the core (`retro_cheat_set`), which accepts its system's formats: Game Genie, Pro Action Replay and Gold Finger for SNES as in ZSNES, and the usual ones for other systems |
+| List | Shows CODE, TGL and DESCRIPTION. ZSNES showed each code as an address and value; retroZ shows the code as typed, and RAM cheats from CHEAT SEARCH as address=value |
+| FIX | Not possible: the core owns the game's memory. It says so |
+| SAVE / LOAD | The game's `.cht` file, next to its battery save as ZSNES kept it. retroZ writes RetroArch's text format, so RetroArch's cheat files work too, and reads ZSNES's binary `.cht` files (as PAR codes) |
+| Scroll bar | The arrows and clicks scroll; the thumb can't be dragged yet |
+
+## CHEAT SEARCH
+
+ZSNES's four steps (size and search type, search, results, add) work as in ZSNES over the core's system RAM (`RETRO_MEMORY_SYSTEM_RAM`), including the exact search's match of one less than the value. Addresses show as SNES addresses (`7E0000` up) for SNES games and as RAM offsets for other systems. The cheats it adds are written into that RAM before every frame, as ZSNES did. PAR CODE EQUIVALENT is shown for SNES games only. As in the CHEAT window, the result list's scroll bar can't be dragged yet.
 
 ## GUI OPTIONS
 

@@ -8,14 +8,17 @@
 #include "util/Hash.h"
 #include "video/Frame.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace retroz::emu {
 
@@ -41,7 +44,8 @@ public:
     // Loads `corePath` and starts `contentPath` with it. Returns an error message, empty on
     // success. Any previously loaded game is unloaded first (saving its SRAM).
     std::string load(const std::filesystem::path& corePath,
-                     const std::filesystem::path& contentPath);
+                     const std::filesystem::path& contentPath,
+                     const ContentSelection* selection = nullptr, bool coreOverride = false);
     void unload();
     bool loaded() const { return core_ && core_->gameLoaded(); }
 
@@ -66,6 +70,7 @@ public:
     std::function<void()> onAvInfoChanged;
 
     void setInput(InputSource* input) { input_ = input; }
+    std::string_view inputLabel(unsigned port, unsigned button) const;
 
     // --- Saves ----------------------------------------------------------------------------
     // Writes SRAM if it changed and at least `interval` passed since the last check.
@@ -78,8 +83,28 @@ public:
     // A value applied whenever the core declares its options -- including during load, before
     // retro_load_game -- so it survives reloads. (M3 persists these per core.)
     void setOptionOverride(std::string key, std::string value);
+    // Resolved against the newly opened core, before it registers options or reads them.
+    std::function<std::map<std::string, std::string>(const CoreInfo&)> loadOptions;
     const CoreInfo* coreInfo() const { return core_ ? &core_->info() : nullptr; }
+
+    // --- Savestates, cheats and speed (M5) --------------------------------------------------
+    // Whether the loaded core can save states (retro_serialize_size() > 0).
+    bool supportsStates() const;
+    // The core's state (retro_serialize). Returns an error message, empty on success.
+    std::string serializeState(std::vector<std::uint8_t>& out) const;
+    // Restores a state (retro_unserialize). With `keepSram`, the battery save in memory is put
+    // back afterwards (SAVE OPTIONS > LOAD SRAM WITH STATE off). Returns an error message.
+    std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram);
+    // retro_cheat_reset, then retro_cheat_set for each enabled code in order.
+    void applyCheats(std::span<const std::string> enabledCodes);
+    // A core memory region (RETRO_MEMORY_*), empty if the core has none.
+    std::span<std::uint8_t> memory(unsigned id) const;
+    // What GET_FASTFORWARDING reports.
+    void setFastForwarding(bool on) { fastForwarding_ = on; }
+    // A message the core wants shown (SET_MESSAGE), with how many frames to show it.
+    std::function<void(std::string_view text, unsigned frames)> onMessage;
     const Content& content() const { return content_; }
+    const systems::System* system() const { return system_; }
 
     // --- CoreListener ---------------------------------------------------------------------
     bool onEnvironment(unsigned cmd, void* data) override;
@@ -92,14 +117,16 @@ public:
 private:
     SessionDirs dirs_;
     bool sramWritable_ = true;
+    bool fastForwarding_ = false;
     std::string systemDirUtf8_;
     std::string saveDirUtf8_;
 
     std::unique_ptr<CoreHost> core_;
     Content content_;
+    const systems::System* system_ = nullptr;
     std::string contentPathUtf8_;
     CoreOptions options_;
-    std::map<std::string, std::string, std::less<>> optionOverrides_;
+    std::map<std::string, std::string> optionOverrides_;
     Sram sram_;
 
     void applyOptionOverrides();
@@ -112,6 +139,7 @@ private:
     Fnv1a64 audioHash_;
 
     InputSource* input_ = nullptr;
+    std::map<unsigned, std::array<std::string, 16>> inputLabels_;
     std::chrono::steady_clock::time_point lastAutosave_{};
     std::set<unsigned> reportedUnhandled_;
 };

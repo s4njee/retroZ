@@ -56,7 +56,7 @@ TEST_CASE("CoreHost binds the test core and reports its info") {
     auto host = retroz::CoreHost::open(kTestCore, error);
     REQUIRE_MESSAGE(host, error);
     CHECK(host->info().name == "retroZ Test Core");
-    CHECK(host->info().validExtensions == "rztest");
+    CHECK(host->info().validExtensions == "rztest|nes|gb|gbc|gba");
     CHECK_FALSE(host->info().needFullpath);
 }
 
@@ -132,6 +132,43 @@ TEST_CASE("option overrides survive reloads") {
         s.runFrame();
         CHECK(s.frame().width == 512);
         s.unload();
+    }
+}
+
+TEST_CASE(
+    "the incoming core's settings take effect before load and descriptors are session-local") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    s.loadOptions = [](const retroz::CoreInfo& core) {
+        CHECK(core.name == "retroZ Test Core");
+        return std::map<std::string, std::string>{{"testcore_resolution", "512x448"}};
+    };
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    CHECK(s.avInfo().geometry.base_width == 512);
+    CHECK(s.inputLabel(0, RETRO_DEVICE_ID_JOYPAD_A) == "Fire");
+    CHECK(s.inputLabel(1, RETRO_DEVICE_ID_JOYPAD_A) == "Jump");
+    CHECK(s.inputLabel(0, RETRO_DEVICE_ID_JOYPAD_B).empty());
+    s.unload();
+    CHECK(s.inputLabel(0, RETRO_DEVICE_ID_JOYPAD_A).empty());
+    s.loadOptions = [](const retroz::CoreInfo&) { return std::map<std::string, std::string>{}; };
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    CHECK(s.avInfo().geometry.base_width == 256);
+}
+
+TEST_CASE("different systems with the same ROM name do not share battery saves") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    for (const auto name : {"Example.nes", "Example.gb", "Example.gbc", "Example.gba"}) {
+        const auto rom = fx.dir / name;
+        REQUIRE(retroz::file::writeAtomic(rom, bytes("game seed")).empty());
+        emu::ContentSelection detection;
+        REQUIRE(emu::detectContent(rom, detection).empty());
+        REQUIRE(s.load(kTestCore, rom, &detection).empty());
+        s.runFrame();
+        const auto expected = fx.dirs().saves / rom.extension().string().substr(1) / "Example.srm";
+        CHECK(s.sramFile() == expected);
+        s.unload();
+        CHECK(sramFrameCounter(expected) == 1);
     }
 }
 

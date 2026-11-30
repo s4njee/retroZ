@@ -31,13 +31,7 @@ constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188
 std::size_t index(WindowId id) { return static_cast<std::size_t>(id); }
 
 bool isChristmas() {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-#if defined(_WIN32)
-    localtime_s(&local, &now);
-#else
-    localtime_r(&now, &local);
-#endif
+    const std::tm local = platform::localTime(std::time(nullptr));
     return local.tm_mon == 11 && local.tm_mday == 25;
 }
 
@@ -48,6 +42,7 @@ WindowGeometry defaultWindowGeometry(WindowId id) {
     return {kPosX[i], kPosY[i], kSizeX[i], kSizeY[i]};
 }
 
+int Screen::width() const { return kSizeX[index(id())]; }
 int Screen::height() const { return kSizeY[index(id())]; }
 
 static_assert(std::tuple_size_v<decltype(config::Settings::Gui::windowX)> == kWindowCount);
@@ -84,11 +79,16 @@ std::pair<int, int> Gui::windowPosition(WindowId id) const {
     return {p.x, p.y};
 }
 
-void Gui::open(const video::Frame* game, bool gameLoaded) {
+void Gui::open(const video::Frame* game, bool gameLoaded,
+               std::optional<video::ScaleMode> backdropMode) {
     gameLoaded_ = gameLoaded;
     menuBar_.setGameLoaded(gameLoaded);
+    const bool nonSnes =
+        gameLoaded && gameInfo_.systemId && gameInfo_.systemId != systems::SystemId::SNES;
+    menuBar_.menu(MenuId::Config).items[3].state =
+        nonSnes ? ItemState::Disabled : ItemState::Normal; // CHIP CFG
     refreshRecentMenu();
-    buildBackground(background_, game);
+    buildBackground(background_, game, backdropMode);
     if (isChristmas()) snow_.setChristmas(true); // OkaySC stays set, as in ZSNES
 
     messageTicks_ = 0;
@@ -108,6 +108,9 @@ void Gui::open(const video::Frame* game, bool gameLoaded) {
     }
     // An open Load window rereads its directory (GetLoadData).
     if (isOpen(WindowId::Load)) screen(WindowId::Load).opened(*this);
+    // CheatSearchStatus = 0: a search can be made again after playing.
+    if (auto* search = host_.cheatSearch()) search->guiOpened();
+    for (const WindowId id : windowOrder_) screen(id).guiReopened(*this);
 }
 
 void Gui::showMessage(std::string_view text, unsigned ticks) {
@@ -230,8 +233,7 @@ void Gui::processMouse(bool moved) {
         } else if (!windowOrder_.empty()) {
             const auto hit = [this](WindowId id) {
                 const WindowState& p = windowPos_[index(id)];
-                const WindowGeometry g = defaultWindowGeometry(id);
-                return p.x < mouseX_ && p.y < mouseY_ && p.x + g.width > mouseX_ &&
+                return p.x < mouseX_ && p.y < mouseY_ && p.x + screen(id).width() > mouseX_ &&
                        p.y + screen(id).height() + 10 > mouseY_;
             };
             const WindowId top = windowOrder_.back();
@@ -289,8 +291,7 @@ void Gui::runHolds() {
 
 void Gui::clickTopWindow(int relX, int relY) {
     const WindowId top = windowOrder_.back();
-    const WindowGeometry g = defaultWindowGeometry(top);
-    if (hitsCloseIcon(relX, relY, g.width)) {
+    if (hitsCloseIcon(relX, relY, screen(top).width())) {
         closeWindow(top);
         return;
     }
@@ -404,8 +405,11 @@ void Gui::tryMenuItem() {
                 host_.resumeGame();
             } else if (row_ == 2) {
                 openWindow(WindowId::Reset);
-            } else if (row_ == 4 || row_ == 5 || row_ == 6) {
-                notAvailable("SAVE STATES");
+            } else if (row_ == 4 || row_ == 5) {
+                stateConfirmLoads_ = row_ == 5; // GUIStatesText5
+                openWindow(WindowId::StateConfirm);
+            } else if (row_ == 6) {
+                openWindow(WindowId::ChooseSave);
             }
         }
         break;
@@ -417,6 +421,9 @@ void Gui::tryMenuItem() {
             WindowId::Paths,      WindowId::Saves,   WindowId::Speed,  WindowId::None,
             WindowId::CoreOptions};
         if (row_ < 0 || row_ >= static_cast<int>(kWindows.size())) break;
+        if (menuBar_.menu(MenuId::Config).items[static_cast<std::size_t>(row_)].state ==
+            ItemState::Disabled)
+            break;
         const WindowId id = kWindows[static_cast<std::size_t>(row_)];
         if (id == WindowId::None) break;
         if (screens_[index(id)]) {
@@ -427,7 +434,14 @@ void Gui::tryMenuItem() {
         break;
     }
     case MenuId::Cheat:
-        if (gameLoaded_) notAvailable("CHEATS");
+        if (!gameLoaded_) break;
+        if (row_ == 0 || row_ == 1) {
+            cheatFocus_ = row_ == 0 ? 1 : 0; // ADD CODE: the code box; BROWSE: the list
+            if (isOpen(WindowId::Cheat)) screen(WindowId::Cheat).opened(*this);
+            openWindow(WindowId::Cheat);
+        } else if (row_ == 2) {
+            openWindow(WindowId::CheatSearch);
+        }
         break;
     case MenuId::NetPlay: break; // greyed out, as in ZSNES 1.51
     case MenuId::Misc: {
@@ -641,9 +655,8 @@ void Gui::render() {
         const WindowId id = windowOrder_[static_cast<std::size_t>(i)];
         Screen& s = screen(id);
         const WindowState& pos = windowPos_[index(id)];
-        const WindowGeometry g = defaultWindowGeometry(id);
         const WindowStyle style =
-            drawWindowFrame(canvas_, pos.x, pos.y, g.width, s.height(), count - 1 - i, s.title());
+            drawWindowFrame(canvas_, pos.x, pos.y, s.width(), s.height(), count - 1 - i, s.title());
         WindowPainter painter(canvas_, style);
         s.draw(*this, painter);
     }

@@ -411,7 +411,7 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
   - CHEAT: Add Code, Browse, Search
   - NETPLAY: Internet (greyed out, as in 1.51)
   - MISC: Misc Keys, GUI Opts, Movie Opt, Key Comb., Save Cfg, About
-- [x] Items that need a game are greyed out without one, as in ZSNES (`LoadDetermine`); the layout never changes. Per-system greying (e.g. "Chip Cfg" for a GBA game) arrives with the other systems in M4.
+- [x] Items that need a game are greyed out without one, as in ZSNES (`LoadDetermine`); the layout never changes. CHIP CFG is greyed out for known non-SNES systems.
 - [x] retroZ's **CORE OPTS** follows SPEED under CONFIG, after a separator. BIOS lives in CONFIG → PATHS rather than a menu item of its own.
 - [x] Not yet implemented: DEVICES, CHIP CFG, MOVIE OPT and KEY COMB. say "isn't available yet"; the savestate and cheat items arrive in M5.
 
@@ -443,8 +443,8 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 **S3.4.1** As a player, I want the Input screen to rebind controls for each player so that I can use my preferred keys and pads.
 - [x] The ZSNES Input window layout is reproduced, with the five player tabs and the device list. Golden image `window_input`.
 - [x] Clicking a binding then pressing a key or gamepad button (or stick direction) assigns it; Esc clears it, as in ZSNES. SET KEYS asks for all twelve in turn.
-- [ ] The button labels shown follow the loaded system, e.g. GBA shows L/R/A/B/Start/Select, N64 shows C-buttons and Z. *(SNES labels only until M4/M7 add the other systems.)*
-- [x] Turbo buttons, diagonals, ALLOW U+D/L+R, TURBO AT 30HZ and USE PL3/4 AS PL1/2 work as in ZSNES's `ReadInputDevice`. Bindings are global, or per game with GAME SPECIFIC. *(Per-system bindings come with M4.)*
+- [ ] The button labels shown follow the loaded system, e.g. GBA shows L/R/A/B/Start/Select, N64 shows C-buttons and Z. *(The five 2D systems are covered. N64 controls come with M7.)*
+- [x] Turbo buttons, diagonals, ALLOW U+D/L+R, TURBO AT 30HZ and USE PL3/4 AS PL1/2 work as in ZSNES's `ReadInputDevice`. Bindings are global, per system, or per game with GAME SPECIFIC.
 
 **S3.4.2** As a player, I want the Video, Sound, Options, Paths, Saves and Speed screens so that I can configure retroZ the ZSNES way.
 - [x] Each screen matches its ZSNES counterpart's layout (golden images `window_*`). Options with no meaning in retroZ are mapped to the nearest equivalent or shown greyed out; each decision is in `docs/zsnes-reference/divergences.md`.
@@ -476,50 +476,52 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 **S3.6.1** As a player, I want settings saved automatically so that they persist across runs.
 - [x] `retroz.cfg` (INI) lives in the user data directory and is written on exit and on MISC → Save Cfg.
 - [x] An unknown or corrupt config falls back to defaults for the bad keys only, and logs a warning.
-- [x] Config layering, from lowest to highest priority: global, then per game (INPUT → GAME SPECIFIC writes `games/<game>.cfg`). *(Per-system layers come with M4, when there is more than one system.)*
+- [x] Input settings use the global config, then the system profile in `systems/<system>.cfg`, then the per-game profile when GAME SPECIFIC is enabled.
 
 ---
 
 ## M4 — Multi-System (2D)
 
-**Exit criteria:** NES, GB, GBC and GBA ROMs launch through the same `retroz <rom>` flow and the Load dialog with no user configuration. Each system has correct aspect ratio, input labels and saves.
+**Exit criteria:** With the appropriate libretro cores installed, NES, GB, GBC and GBA ROMs launch through the same `retroz <rom>` flow and the Load dialog with automatic core selection. Each system has correct aspect ratio, input labels and saves.
 
 ### E4.1 System registry & detection (M)
 
 **S4.1.1** As a player, I want retroZ to know which system a ROM belongs to so that I never have to choose a core.
-- [ ] Extension map: `.nes/.fds/.unf` → NES; `.sfc/.smc/.fig/.swc/.bs` → SNES; `.gb` → GB; `.gbc/.cgb` → GBC; `.gba` → GBA; `.cue/.chd/.pbp/.m3u/.iso` → PSX; `.z64/.n64/.v64` → N64.
-- [ ] Ambiguous extensions (`.bin`, `.zip` contents) are resolved by sniffing the header: iNES magic, GBA/GB Nintendo logo regions, the N64 header, and PSX disc signatures.
-- [ ] A ROM with an unknown extension and an unknown header gets the ZSNES-style message "Unsupported file", with no crash.
-- [ ] Unit tests cover detection against synthetic headers for every system.
+- [x] Extension map: `.nes/.fds/.unf/.unif` → NES; `.sfc/.smc/.fig/.swc/.bs/.st` → SNES; `.gb` → GB; `.gbc/.cgb` → GBC; `.gba` → GBA; `.cue/.chd/.pbp/.m3u/.iso` → PSX; `.z64/.n64/.v64` → N64.
+- [x] Ambiguous extensions (`.bin`, `.zip` contents) are resolved by sniffing the header: NES cartridge/disk magic, GB/GBA logo regions, SNES LoROM/HiROM headers, N64 byte orders and PSX disc signatures. PSX and N64 playback are tracked in M7.
+- [x] A ROM with an unknown extension and an unknown header gets the ZSNES-style message "Unsupported file", with no crash.
+- [x] Unit tests cover detection against synthetic headers for every system.
 
 **S4.1.2** As a player, I want retroZ to find the right core automatically so that games just run.
-- [ ] Each system has an ordered core preference list. The first available core is used.
-- [ ] Core search order: user-configured path, then the bundled `cores/` directory, then system paths (`/usr/lib/libretro` on Linux).
-- [ ] If no core is found, the GUI says which core is needed and where to put it.
-- [ ] `--core <name|path>` overrides the choice for that run.
+- [x] Each system has an ordered core preference list. The first available core in the first matching directory is used.
+- [x] Core search order: user-configured path, user data `cores/`, bundled `cores/`, then system paths (`/usr/lib/libretro` on Linux).
+- [x] If no core is found, the GUI says which core is needed and where to put it.
+- [x] `--core <name|path>` overrides the choice for that run.
 
 ### E4.2 System integration (M)
 
 **S4.2.1** As a player, I want NES games to work like SNES games do.
-- [ ] Mesen (or FCEUmm) loads `.nes` files. Video, audio, input and SRAM work. Aspect is configurable between pixel-perfect and 4:3.
+- [x] Mesen (or FCEUmm) loads `.nes` files. Video, audio, input and SRAM work. Aspect is configurable between pixel-perfect and 4:3.
 
 **S4.2.2** As a player, I want GB and GBC games to work, with a sensible display.
-- [ ] Gambatte loads `.gb` and `.gbc`. The 160×144 image scales by integer factor and is centered.
-- [ ] GB colorization or palette choice is exposed through Core Options.
+- [x] Gambatte loads `.gb` and `.gbc`. The 160×144 image scales by integer factor and is centered.
+- [x] GB colorization or palette choice is exposed through Core Options.
 
 **S4.2.3** As a player, I want GBA games to work.
-- [ ] mGBA loads `.gba`, using the HLE BIOS by default and a real BIOS if one is present in the BIOS directory.
-- [ ] 240×160 integer scaling. L/R are mapped by default.
+- [x] mGBA loads `.gba` with built-in BIOS emulation and can use `gba_bios.bin` from the configured BIOS directory.
+- [x] 240×160 integer scaling. L/R are mapped by default.
 
 **S4.2.4** As a player, I want the GUI to adapt to non-SNES resolutions so that it doesn't look broken.
-- [ ] The GUI stays 256×224 logically and scales to fit the window, independent of the game's resolution.
-- [ ] Golden test: the GUI over a 160×144 GB frame and over a 240×160 GBA frame matches the reference layout.
+- [x] The GUI stays 256×224 logically and scales to fit the window, independent of the game's resolution.
+- [x] Golden tests cover the paused GUI over 160×144 GB and 240×160 GBA frames.
 
 ### E4.3 Per-system input profiles (S)
 
 **S4.3.1** As a player, I want sensible default controls for every system.
-- [ ] Each system has default keyboard and gamepad mappings, documented in `docs/input.md`.
-- [ ] Input descriptors from `SET_INPUT_DESCRIPTORS` are used for button labels in the Input screen.
+- [x] Each system has default keyboard and gamepad mappings, documented in `docs/input.md`.
+- [x] Input descriptors from `SET_INPUT_DESCRIPTORS` are used for button labels in the Input screen.
+
+Linux verification used Mesen, FCEUmm, Gambatte and mGBA with synthetic test ROMs. The four M4 systems booted headless and through the Load dialog, with battery saves restored on reopen. Windows and macOS verification and a run with a real GBA BIOS are pending.
 
 ---
 
@@ -530,55 +532,57 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 ### E5.1 Savestates (M)
 
 **S5.1.1** As a player, I want ZSNES-style savestate slots so that I can save anywhere.
-- [ ] 10 slots (0–9), as in ZSNES, stored as `<saves>/<rom>.zs<n>`-style names. The exact naming is documented.
-- [ ] Uses `retro_serialize_size` / `retro_serialize` / `retro_unserialize`. Cores that don't support it show a "State not supported" message.
-- [ ] Each state file has a retroZ header with magic, version, core name and version, and a timestamp. Loading a state from a different core version warns but still tries.
-- [ ] Save and load take under 100 ms for 2D systems.
+- [x] ZSNES 1.51's slots, named as ZSNES named them: `<game>.zst`, `.zs1`–`.zs9`, `.z10`–`.z99`, and `.zss` for the auto state. *(ZSNES 1.51 had 100 slots, ten on each of ten slot levels, not 10.)* Documented in `docs/zsnes-reference/divergences.md`.
+- [x] Uses `retro_serialize_size` / `retro_serialize` / `retro_unserialize`. Cores that don't support it show "STATES NOT SUPPORTED BY CORE."
+- [x] Each state file has a retroZ header with magic, version, core name and version, a timestamp and ZSNES's 64×56 picture. Loading a state from a different core version warns in the log but still tries.
+- [x] Save and load take under 100 ms for 2D systems: an 815 KB Snes9x state (Yoshi's Island) saved in about 1 ms and loaded in under 1 ms in a debug build.
 
 **S5.1.2** As a player, I want GAME → Save State / Open State / Pick State to work like ZSNES.
-- [ ] Pick State shows the slot picker. Where ZSNES showed a thumbnail, a thumbnail of the saved frame is shown.
-- [ ] Save State and Open State act on the current slot and return to the game.
+- [x] Pick State shows ZSNES's STATE SELECT window; the F3 shortcut shows ZSNES's in-game picker with the slot's picture. Golden images `window_state_select`, `osd_slot_picker`.
+- [x] Save State and Open State ask in STATE CONFIRM, as ZSNES did, then act on the current slot. Golden image `window_state_confirm`.
 
 ### E5.2 Hotkeys (S)
 
 **S5.2.1** As a player, I want ZSNES's default hotkeys so that muscle memory works.
-- [ ] Defaults match ZSNES 1.51: save state, load state, slot up/down, fast-forward, pause, reset, screenshot, and so on. The full table is confirmed against the source and documented in `docs/zsnes-reference/hotkeys.md`.
-- [ ] Hotkeys work from keyboard and gamepad (with an optional hotkey-enable button for pads).
-- [ ] All hotkeys can be rebound (M3 S3.5.2).
+- [x] Defaults match ZSNES 1.51's `cfg.psr`: F2/F3/F4 for save, pick and load state, ` for fast forward, P for pause, and so on. The full table is in `docs/zsnes-reference/hotkeys.md`.
+- [x] Hotkeys work from keyboard and gamepad, with an optional hotkey-enable button for pads (`[hotkeys] enable_button`).
+- [x] All hotkeys can be rebound (M3 S3.5.2).
 
 ### E5.3 On-screen messages (S)
 
 **S5.3.1** As a player, I want ZSNES-style in-game messages so that I get feedback for actions.
-- [ ] Messages such as "STATE 0 SAVED." are drawn in the ZSNES font at ZSNES's position and color, for ZSNES's duration.
-- [ ] Core messages from `SET_MESSAGE` are shown the same way.
-- [ ] A frames-per-second counter can be toggled, styled like ZSNES's.
+- [x] Messages such as "STATE 0 SAVED." are drawn in ZSNES's 8×8 font at its position and colors (with SMALL and TRANSPARENT MESSAGES), for its 120 frames. Golden images `osd_*`.
+- [x] Core messages from `SET_MESSAGE` and `SET_MESSAGE_EXT` are shown the same way.
+- [x] The FPS counter and clock can be toggled, styled like ZSNES's; SHOW ROM INFO ON LOAD shows ZSNES's four lines.
 
 ### E5.4 Speed control (S)
 
 **S5.4.1** As a player, I want fast-forward and slow motion so that I can skip slow parts.
-- [ ] Hold fast-forward to run at a configurable ratio (default: unlimited, capped by CPU). Audio is muted or pitch-shifted per setting.
-- [ ] Slow motion runs at a configurable fraction.
-- [ ] `GET_FASTFORWARDING` reports the state to cores.
+- [x] Hold (or toggle) fast-forward to run at ZSNES's FASTFWD RATIO (default 10×). Sound is muted while fast, slow or paused.
+- [x] Slow motion runs at SLOWDWN RATIO; EMU SPEED and its shortcuts, pause and frame advance work as in ZSNES.
+- [x] `GET_FASTFORWARDING` reports the state to cores.
 
 **S5.4.2** As a player, I want rewind so that I can undo mistakes, if ZSNES 1.51 had it.
-- [ ] Confirm against ZSNES 1.51. If present, implement a ring buffer of states with configurable depth and granularity. If not, defer it as a retroZ extra (post-1.0).
+- [x] ZSNES 1.51 had it (`zstate.c` BackupCVFrame / RestoreCVFrame). Ported: REWIND STATES deep, one state every REWIND INTERVAL fifths of a second, a second rewind within the interval going one further back, PAUSE AFTER REWIND.
 
 ### E5.5 Cheats (M)
 
 **S5.5.1** As a player, I want to enter cheat codes the ZSNES way.
-- [ ] CHEAT → Add Code accepts Game Genie / Pro Action Replay codes, passed to `retro_cheat_set`.
-- [ ] CHEAT → Browse lists codes with toggles and descriptions, like ZSNES.
-- [ ] Cheats persist per game in `<rom>.cht`.
+- [x] CHEAT → Add Code accepts Game Genie / Pro Action Replay codes (whatever the core accepts), passed to `retro_cheat_set`. Golden image `window_cheat`.
+- [x] CHEAT → Browse lists codes with toggles and descriptions, like ZSNES.
+- [x] Cheats persist per game in `<game>.cht` next to the battery save, in RetroArch's text format; ZSNES's binary `.cht` files load as PAR codes. AUTO-LOAD .CHT FILE AT GAME LOAD works.
 
 **S5.5.2** As a player, I want ZSNES's cheat search so that I can find my own codes.
-- [ ] CHEAT → Search reproduces the ZSNES search workflow over `RETRO_MEMORY_SYSTEM_RAM`, or the memory maps from `SET_MEMORY_MAPS`.
-- [ ] Found addresses can be turned into cheats.
+- [x] CHEAT → Search reproduces ZSNES's four-step search (exact or comparative, 1–4 bytes, decimal or hex) over `RETRO_MEMORY_SYSTEM_RAM`. Golden images `window_cheat_search*`.
+- [x] Found addresses become RAM cheats, written before every frame as ZSNES did, with the PAR code equivalent shown for SNES.
 
 ### E5.6 Screenshots (S)
 
 **S5.6.1** As a player, I want to take screenshots with a hotkey.
-- [ ] Saves a PNG of the core's native-resolution frame (without the GUI or filters) to the screenshots path.
-- [ ] Shows a ZSNES-style confirmation message.
+- [x] Saves a PNG (or BMP, per OPTIONS → SSHOTS) of the core's native-resolution frame to the screenshots path, named `<game>_00000.png` as ZSNES named them.
+- [x] Shows "SNAPSHOT SAVED." (ZSNES saved silently).
+
+Verified on Linux with Snes9x (Yoshi's Island, a Super FX game): F2/F4 save and load (including taps shorter than a frame), the F3 picker's slot choice, GAME → OPEN STATE, settings and SRAM saved on exit. Open items: the cheat lists' scroll bars don't drag yet, ZSNES's F1 quick menu isn't ported, and the BG layer, sound channel and gamma shortcuts are kept but do nothing until the core or M6 can honor them. Windows and macOS verification is pending.
 
 ---
 
