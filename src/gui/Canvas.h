@@ -3,11 +3,13 @@
 // assets/zsnes/PROVENANCE.md).
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace retroz::gui {
 
@@ -37,7 +39,7 @@ public:
     }
     std::uint8_t at(int x, int y) const { return get(offset(x, y)); }
 
-    void fill(std::uint8_t value) { pixels_.fill(value); }
+    void fill(std::uint8_t value) { std::ranges::fill(pixels_, value); }
     std::span<const std::uint8_t> pixels() const { return pixels_; }
     std::span<std::uint8_t> pixels() { return pixels_; }
 
@@ -79,7 +81,9 @@ private:
     void glyph(long start, std::uint8_t glyphIndex, std::uint8_t color);
     void glyphWindow(long start, std::uint8_t glyphIndex, std::uint8_t color);
 
-    std::array<std::uint8_t, static_cast<std::size_t>(kPitch) * kRows> pixels_{};
+    // On the heap: a Gui holds two canvases, and Windows threads get only 1 MB of stack.
+    std::vector<std::uint8_t> pixels_ =
+        std::vector<std::uint8_t>(static_cast<std::size_t>(kPitch) * kRows);
 };
 
 // Converts UTF-8 text to the bytes ZSNES's font understands. ASCII passes through, halfwidth
