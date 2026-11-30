@@ -277,7 +277,7 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 ### E1.4 Input (M)
 
 **S1.4.1** As a player, I want keyboard controls with ZSNES's default layout so that it feels familiar.
-- [ ] Player 1 keyboard defaults match ZSNES 1.51 (to be confirmed against the source and documented in `docs/zsnes-reference/input.md`).
+- [x] Player 1 keyboard defaults match ZSNES 1.51 (checked against `input.psr`; documented in `docs/zsnes-reference/input.md`).
 - [x] `input_poll` and `input_state` report the RetroPad joypad state, including the `RETRO_DEVICE_ID_JOYPAD_MASK` bitmask query.
 
 **S1.4.2** As a player, I want gamepads to work automatically so that I don't have to configure anything.
@@ -317,79 +317,81 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 
 **Exit criteria:** The GUI renders at 256×224 with ZSNES's exact font, palette, window style and mouse cursor. Pressing Esc in-game pauses the game, shows the GUI over the frozen frame, and Esc again resumes. All widgets needed by M3 exist and have golden-image tests.
 
+**Approach (decided during M2):** the GUI is a port of the ZSNES 1.51 GUI code rather than a redrawing. Data tables are extracted from the source, and each drawing routine is translated with ZSNES's own buffer layout, palette indices and arithmetic, so the output is pixel-identical by construction. Where this plan had guessed at ZSNES behaviour and the source said otherwise, the criteria below follow the source (noted inline). See `docs/zsnes-reference/gui.md`.
+
 ### E2.1 Reference capture (S)
 
 **S2.1.1** As a developer, I want a library of reference screenshots from real ZSNES 1.51 so that fidelity can be measured objectively.
 - [ ] Native-resolution screenshots of every menu, every dialog and the Esc overlay are captured from ZSNES 1.51 running natively or under DOSBox/Wine. They are stored in `docs/zsnes-reference/`.
 - [ ] Each screenshot is listed in an index with the ZSNES version and capture method.
-- [ ] Palette RGB values and widget metrics (border widths, padding, title-bar height) are documented from the source and the screenshots.
+- [x] Palette RGB values and widget metrics (border widths, padding, title-bar height) are documented from the source (`docs/zsnes-reference/gui.md`). Screenshot confirmation is part of the two items above.
 
 ### E2.2 GUI framebuffer & palette (S)
 
 **S2.2.1** As a developer, I want a 256×224 GUI framebuffer composited over the game so that the GUI matches ZSNES's resolution.
-- [ ] The GUI framebuffer is a CPU buffer, uploaded once per frame only when dirty.
-- [ ] It composites over the game image with alpha (transparent pixels show the game).
-- [ ] It scales by the same integer factor and letterboxing as the game when the game is 256×224, and fits the window otherwise.
+- [x] The GUI framebuffer is a CPU buffer (ZSNES's 288-wide indexed `vidbuffer`), converted and uploaded once per GUI frame.
+- [x] ~~It composites over the game image with alpha.~~ The source shows ZSNES doesn't blend: it converts the frozen frame into its 31-step tinted backdrop ramp and draws the GUI over that. retroZ does the same (`gui/Background.cpp`).
+- [x] It scales by the same integer factor and letterboxing as the game when the game is 256×224, and fits the window otherwise.
 
 **S2.2.2** As a player, I want ZSNES's GUI colors, including customizable themes, so that it looks right and I can tweak it like in ZSNES.
-- [ ] The default palette matches ZSNES 1.51 exactly (per-pixel compare against references, see §7).
-- [ ] Window colors are derived from user-adjustable RGB values, as in ZSNES's GUI color options.
+- [ ] The default palette matches ZSNES 1.51 exactly. *Done from the source (`GUISetPal16`, including its overflow quirks, with unit tests); the per-pixel check against reference screenshots waits on E2.1.*
+- [x] Window colors are derived from user-adjustable RGB values, as in ZSNES's GUI color options (`GuiColors`: background, title and window colors). The settings UI comes with M3's GUI OPTS window.
 
 ### E2.3 Font & text (S)
 
 **S2.3.1** As a developer, I want the ZSNES GUI font as a bitmap asset so that text is pixel-identical.
-- [ ] `tools/extract-zsnes-font.py` extracts glyph data from the ZSNES 1.51 source. The output and its provenance (file, line, license) are committed in `assets/font/`.
-- [ ] All glyphs ZSNES used are present, including any it used for arrows and symbols.
-- [ ] Characters outside the set (e.g. Unicode filenames) are drawn as a placeholder glyph and never crash.
+- [x] `tools/extract-zsnes-assets.py` extracts the font (and the icons, pointer and snow tables) from the ZSNES 1.51 source into `assets/zsnes/ZsnesData.h`, with provenance (file, lines, license, source hashes) in `assets/zsnes/PROVENANCE.md`.
+- [x] All glyphs ZSNES used are present, including its arrows, window-button symbols and halfwidth katakana.
+- [x] Characters outside the set (e.g. Unicode filenames) are drawn as '?' and never crash; halfwidth katakana map to ZSNES's glyphs.
 
 **S2.3.2** As a developer, I want text drawing with ZSNES's shadow and highlight styles so that labels look authentic.
-- [ ] `drawText(x, y, str, style)` supports the styles ZSNES used: normal, shadowed, disabled/greyed, and highlighted shortcut letter.
-- [ ] Golden-image test: "GAME CONFIG CHEAT NETPLAY MISC" rendered on the menu-bar background matches the reference pixel for pixel.
+- [x] Text styles ZSNES used: menu text with its diagonal gradient, shadowed window text, yellow headings, green values, greyed (disabled) items and the red underlined shortcut letter.
+- [ ] Golden-image test: the menu bar ("GAME CONFIG CHEAT NETPLAY MISC") matches the reference pixel for pixel. *retroZ's render is pinned by `tests/golden/gui_*.png`; the comparison with a real ZSNES screenshot waits on E2.1.*
 
 ### E2.4 Widgets (L)
 
 **S2.4.1** As a developer, I want a ZSNES window widget so that every dialog shares the same frame.
-- [ ] Draws the title bar, beveled border and gradient body exactly as ZSNES does.
-- [ ] Windows can be dragged by the title bar and have a close button, as in ZSNES.
-- [ ] Multiple windows are z-ordered; clicking one brings it to the front.
+- [x] Draws the title bar, borders, body and drop shadow exactly as `GUIDrawWindowBox` does, with ZSNES's three depth shades.
+- [x] Windows can be dragged by the title bar (not above the menu bar) and have a close button, as in ZSNES.
+- [x] Multiple windows are z-ordered; clicking one brings it to the front, and the same click then acts on it.
 
 **S2.4.2** As a developer, I want the standard controls so that all ZSNES screens can be built.
-- [ ] Button, checkbox, radio group, horizontal slider, single-line text input, scrollable list (with scrollbar), and key-binding field ("press a key").
-- [ ] Each widget has normal, hover, pressed, focused and disabled visuals matching ZSNES.
-- [ ] Each widget has a golden-image test.
+- [x] Button, checkbox, radio button, horizontal slider, text field (green text with blinking cursor), list box with scroll bar, key-binding field (bordered and plain), and tab strip (`gui/Window.h`).
+- [x] ~~Each widget has normal, hover, pressed, focused and disabled visuals.~~ ZSNES has no hover or focus visuals. Widgets have the states ZSNES has: normal, pressed (buttons, scroll arrows), selected (checkbox, radio, tab) and the darker shades of windows that aren't in front. Keyboard focus is shown the ZSNES way (e.g. the reset dialog's red box).
+- [x] Each widget has a golden-image test (`widgets_front`, `widgets_back`).
 
 **S2.4.3** As a player, I want the menu bar and drop-down menus to work like ZSNES so that navigation is familiar.
-- [ ] The menu bar draws the top-level items. Clicking one opens a drop-down; hovering across items switches menus while one is open.
-- [ ] Separators and disabled items render as in ZSNES.
-- [ ] Menus can be operated entirely from the keyboard (arrows, Enter, Esc), matching ZSNES's keyboard navigation.
+- [x] The menu bar draws the top-level items. Clicking one opens its drop-down. ~~Hovering across items switches menus while one is open.~~ ZSNES switches menus on click only; hovering over a drop-down selects the row under the pointer.
+- [x] Separators and disabled items render as in ZSNES; items that need a game are greyed out without one (`LoadDetermine`).
+- [x] Menus can be operated entirely from the keyboard: arrows (skipping separators and wrapping like ZSNES's `MenuDat` tables), Enter, Esc, and ZSNES's letter hotkeys.
 
 ### E2.5 Mouse cursor & input routing (S)
 
 **S2.5.1** As a player, I want the ZSNES mouse cursor in the GUI so that it feels authentic.
-- [ ] The OS cursor is hidden over the GUI, and the ZSNES cursor sprite is drawn in GUI space at 256×224 resolution.
-- [ ] Mouse coordinates are mapped correctly at every scale and letterbox configuration, including high-DPI.
-- [ ] Gamepad navigation of the GUI is supported (D-pad moves focus, south button selects, east button backs out).
+- [x] The OS cursor is hidden over the GUI, and the ZSNES pointer (with its depth-faking shadow) is drawn in GUI space.
+- [x] Mouse coordinates are mapped correctly at every scale and letterbox configuration, including high-DPI (window points are converted to drawable pixels first). *Checked at 3× with letterboxing; not yet on a high-DPI display.*
+- [x] Gamepad navigation of the GUI is supported with ZSNES's `JoyPad1Move` mapping: d-pad moves, A (east) selects, B (south) backs out, L/R page. ~~South selects, east backs out.~~
 
 **S2.5.2** As a developer, I want input routed to the GUI or the game depending on state so that GUI keystrokes never reach the core.
-- [ ] While the GUI is open, the core receives a neutral input state.
-- [ ] Closing the GUI releases all held keys, so there are no stuck inputs.
+- [x] While the GUI is open the core doesn't run, so it receives no input.
+- [x] Closing the GUI releases all held keys: anything held at that moment is ignored by the game until it is released.
 
 ### E2.6 Esc overlay & background (M)
 
 **S2.6.1** As a player, I want Esc to pause the game and show the GUI over it, like ZSNES.
-- [ ] Esc while running stops `retro_run()`, pauses audio (no buzzing loop) and shows the GUI over the last frame.
-- [ ] The frozen game frame is shown behind the GUI with the same treatment ZSNES applies (matched against the reference).
-- [ ] Esc again, or GAME → Run, resumes. The game continues from exactly the paused frame.
+- [x] Esc while running stops `retro_run()`, pauses audio (no buzzing loop), saves SRAM (as ZSNES did) and shows the GUI with the GAME menu open (`esctomenu`).
+- [x] The frozen game frame is shown behind the GUI with ZSNES's treatment (the tinted greyscale backdrop). *From the source; screenshot comparison waits on E2.1.*
+- [x] Esc again, or GAME → RUN, resumes. The game continues from exactly the paused frame. GAME → RESET asks for confirmation, then resets and resumes; GAME → QUIT quits.
 
 **S2.6.2** As a player, I want the ZSNES snow effect so that the GUI feels alive.
-- [ ] Snowflake animation matches ZSNES's behavior: count, speed and drift, per the source.
-- [ ] It can be toggled in GUI options, as in ZSNES.
+- [x] Snowflake animation matches ZSNES's behavior: count, speed and drift, from its tables (first flake after 30 s, one more every ½ s, up to 200; state kept between visits; the 25 December sleigh).
+- [ ] It can be toggled in GUI options, as in ZSNES. *`GuiOptions::snow` exists; the GUI OPTS window is M3.*
 
 ### E2.7 GUI state machine (S)
 
 **S2.7.1** As a developer, I want a lifecycle state machine so that GUI and game states never conflict.
-- [ ] States: `NoGameGUI`, `Running`, `PausedGUI`, `Loading`, `Shutdown`. Transitions are explicit and logged.
-- [ ] Unit tests cover every valid transition and reject invalid ones.
+- [x] States: `NoGameGUI`, `Running`, `PausedGUI`, `Loading`, `Shutdown`. Transitions are explicit and logged (`app/Lifecycle.h`).
+- [x] Unit tests cover every valid transition and reject invalid ones.
 
 ---
 
@@ -775,6 +777,7 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 ## 8. Licensing
 
 - **retroZ code:** GPLv2-or-later. This keeps it compatible with ZSNES-derived assets (GPLv2) and most cores.
+- **ZSNES-derived code** (`src/gui/`, ported from the ZSNES 1.51 GUI) and data (`assets/zsnes/`) are GPL-2.0-only, as ZSNES is. A build of retroZ is therefore distributed under GPL version 2.
 - **ZSNES-derived assets** (font glyphs, palette values, cursor, layout metrics) come from the GPLv2 ZSNES source. Provenance is recorded in `assets/*/PROVENANCE.md`.
 - **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
 - **Open question:** shipping GPLv3 cores alongside GPLv2-only ZSNES-derived assets. Get a review before the first public release; if needed, prefer GPLv2-compatible default cores.

@@ -64,6 +64,14 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+      - name: Upload golden-image mismatches
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-actual-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/tests/golden-actual/
+          if-no-files-found: ignore
+
       - name: Window smoke test (Xvfb + Mesa llvmpipe)
         if: matrix.smoke
         run: |

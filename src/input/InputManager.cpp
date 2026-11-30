@@ -107,6 +107,12 @@ void InputManager::removeGamepad(SDL_JoystickID id) {
     }
 }
 
+std::uint16_t applySuppression(std::uint16_t raw, std::uint16_t& suppressed) {
+    const unsigned held = raw;
+    suppressed = static_cast<std::uint16_t>(held & suppressed);
+    return static_cast<std::uint16_t>(held & ~static_cast<unsigned>(suppressed));
+}
+
 void InputManager::poll() {
     ports_.fill(PortState{});
     if (!enabled_) return;
@@ -138,6 +144,12 @@ void InputManager::poll() {
         if (p.triggers[0] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_L2);
         if (p.triggers[1] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_R2);
     }
+
+    for (std::size_t i = 0; i < ports_.size(); ++i) {
+        if (suppressPending_) suppressed_[i] = ports_[i].buttons;
+        ports_[i].buttons = applySuppression(ports_[i].buttons, suppressed_[i]);
+    }
+    suppressPending_ = false;
 }
 
 std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,

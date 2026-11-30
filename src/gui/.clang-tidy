@@ -1,0 +1,5 @@
+# The GUI port reproduces ZSNES's 8-bit register arithmetic. C++ promotes those uint8_t
+# operands to int, which bugprone-signed-bitwise flags even though they are never negative;
+# casting every one would bury the correspondence with the original assembly.
+InheritParentConfig: true
+Checks: '-bugprone-signed-bitwise'

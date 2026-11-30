@@ -1,9 +1,11 @@
 #include "app/App.h"
 
+#include "app/Lifecycle.h"
 #include "app/Pacing.h"
 #include "app/Version.h"
 #include "audio/AudioOutput.h"
 #include "emu/Session.h"
+#include "gui/Gui.h"
 #include "input/InputManager.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
@@ -16,7 +18,9 @@
 #include <glad/gl.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -94,13 +98,30 @@ double displayRefreshRate(SDL_Window* window) {
     return mode ? mode->refresh_rate : 0.0;
 }
 
-// Measures the real emulation speed over a window of time.
+// Measures the real emulation speed over a window of time. Time spent paused (in the GUI)
+// doesn't count.
 struct SpeedMeter {
     using Clock = std::chrono::steady_clock;
     Clock::time_point start = Clock::now();
     Clock::time_point windowStart = start;
+    Clock::time_point pausedAt{};
+    Clock::duration pausedTotal{};
+    bool paused = false;
     std::uint64_t frames = 0;
     std::uint64_t windowFrames = 0;
+
+    void pause() {
+        if (paused) return;
+        paused = true;
+        pausedAt = Clock::now();
+    }
+    void resume() {
+        if (!paused) return;
+        paused = false;
+        pausedTotal += Clock::now() - pausedAt;
+        windowStart = Clock::now();
+        windowFrames = 0;
+    }
 
     void frame() {
         ++frames;
@@ -117,10 +138,62 @@ struct SpeedMeter {
         return fps;
     }
     double average() const {
-        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        const auto end = paused ? pausedAt : Clock::now();
+        const double seconds = std::chrono::duration<double>(end - start - pausedTotal).count();
         return seconds > 0.0 ? static_cast<double>(frames) / seconds : 0.0;
     }
 };
+
+// Forwards the GUI's requests to the main loop.
+struct GuiActions final : gui::GuiHost {
+    std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize;
+    void resumeGame() override { onResume(); }
+    void quit() override { onQuit(); }
+    void resetGame() override { onReset(); }
+    void toggleFullscreen() override { onFullscreen(); }
+    void minimize() override { onMinimize(); }
+};
+
+std::optional<gui::GuiKey> guiKeyFor(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_UP:
+    case SDLK_KP_8: return gui::GuiKey::Up;
+    case SDLK_DOWN:
+    case SDLK_KP_2: return gui::GuiKey::Down;
+    case SDLK_LEFT:
+    case SDLK_KP_4: return gui::GuiKey::Left;
+    case SDLK_RIGHT:
+    case SDLK_KP_6: return gui::GuiKey::Right;
+    case SDLK_HOME:
+    case SDLK_KP_7: return gui::GuiKey::Home;
+    case SDLK_END:
+    case SDLK_KP_1: return gui::GuiKey::End;
+    case SDLK_PAGEUP:
+    case SDLK_KP_9: return gui::GuiKey::PageUp;
+    case SDLK_PAGEDOWN:
+    case SDLK_KP_3: return gui::GuiKey::PageDown;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: return gui::GuiKey::Enter;
+    case SDLK_ESCAPE: return gui::GuiKey::Escape;
+    default: return std::nullopt;
+    }
+}
+
+// ZSNES's JoyPad1Move mapping: the d-pad moves, A (east) is Enter, B (south) is Esc, and the
+// shoulders page.
+std::optional<gui::GuiKey> guiKeyForGamepad(SDL_GamepadButton button) {
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return gui::GuiKey::Up;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return gui::GuiKey::Down;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return gui::GuiKey::Left;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return gui::GuiKey::Right;
+    case SDL_GAMEPAD_BUTTON_EAST: return gui::GuiKey::Enter;
+    case SDL_GAMEPAD_BUTTON_SOUTH: return gui::GuiKey::Escape;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return gui::GuiKey::PageUp;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return gui::GuiKey::PageDown;
+    default: return std::nullopt;
+    }
+}
 
 } // namespace
 
@@ -264,8 +337,9 @@ int App::runWindowed() {
               glString(GL_VENDOR));
 
     // --- Subsystems ------------------------------------------------------------------------
-    video::Presenter presenter;
-    if (!presenter.ok()) {
+    video::Presenter presenter;    // the game
+    video::Presenter guiPresenter; // the ZSNES GUI
+    if (!presenter.ok() || !guiPresenter.ok()) {
         showError(options_, "Could not set up the video renderer");
         return 1;
     }
@@ -276,6 +350,17 @@ int App::runWindowed() {
     session.audioSink = [&audio](const std::int16_t* data, std::size_t frames) {
         audio.push(data, frames);
     };
+
+    Lifecycle life;
+    bool running = true;
+    SpeedMeter speed;
+
+    GuiActions actions;
+    gui::GuiOptions guiOptions;
+    guiOptions.buttons = platform::currentOs() == platform::Os::Windows
+                             ? gui::WindowButtons::Windows
+                             : gui::WindowButtons::Sdl;
+    gui::Gui gui(actions, guiOptions);
 
     bool vsync = false;
     double frameSeconds = 1.0 / 60.0;
@@ -306,8 +391,27 @@ int App::runWindowed() {
         configurePacing();
     };
 
+    // Shows the GUI over the current game (or the plain backdrop), as ZSNES's StartGUI did.
+    auto showGui = [&] {
+        speed.pause();
+        if (session.loaded()) {
+            audio.pause(); // stop the device so the last buffer doesn't loop
+            if (auto err = session.saveSram(); !err.empty()) log::warn("{}", err);
+        }
+        gui.open(session.loaded() ? &session.frame() : nullptr, session.loaded());
+    };
+
+    auto resumeGame = [&] {
+        if (!life.transition(AppState::Running, "resume")) return;
+        input.releaseAll(); // the key that closed the GUI must not reach the game
+        audio.resume();
+        speed.resume();
+        nextFrameNs = SDL_GetTicksNS();
+    };
+
     // Loads a game, replacing the current one. Returns false (after reporting) on failure.
     auto loadGame = [&](const fs::path& rom) {
+        life.transition(AppState::Loading, "load " + platform::pathToUtf8(rom.filename()));
         audio.close();
         session.unload();
         fs::path core;
@@ -315,6 +419,9 @@ int App::runWindowed() {
         if (err.empty()) err = session.load(core, rom);
         if (!err.empty()) {
             showError(options_, err);
+            SDL_SetWindowTitle(sdl.window, kAppName);
+            life.transition(AppState::NoGameGUI, "load failed");
+            showGui();
             configurePacing();
             return false;
         }
@@ -323,20 +430,98 @@ int App::runWindowed() {
             std::format("{} - {}", kAppName, platform::pathToUtf8(rom.filename())).c_str());
         configureAudio();
         configurePacing();
+        life.transition(AppState::Running, "loaded");
+        input.releaseAll();
+        speed = SpeedMeter{};
         return true;
     };
 
+    actions.onResume = resumeGame;
+    actions.onQuit = [&] {
+        life.transition(AppState::Shutdown, "quit from GUI");
+        running = false;
+    };
+    actions.onReset = [&] {
+        log::info("Reset (GAME > RESET)");
+        session.reset();
+        resumeGame();
+    };
+    actions.onFullscreen = [&] {
+        const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;
+        SDL_SetWindowFullscreen(sdl.window, !fullscreen);
+    };
+    actions.onMinimize = [&] { SDL_MinimizeWindow(sdl.window); };
+
     if (options_.romPath) {
-        if (!loadGame(*options_.romPath)) return 1;
+        if (!loadGame(*options_.romPath) && options_.frames > 0) return 1;
     } else {
+        showGui();
         configurePacing();
     }
 
     // --- Main loop -------------------------------------------------------------------------
-    SpeedMeter speed;
-    bool running = true;
     bool minimized = false;
     int frames = 0;
+    video::Rect gameViewport;
+    video::Rect guiViewport;
+    bool cursorHidden = false;
+    std::uint64_t guiClockNs = SDL_GetTicksNS();
+
+    // Maps a window position (in points) to GUI coordinates. GUI row 0 is never shown, so the
+    // top screen row is y = 1 (see gui/Canvas.h).
+    auto toGuiCoords = [&](float wx, float wy, bool& inside) {
+        const float density = SDL_GetWindowPixelDensity(sdl.window);
+        const double px = wx * density;
+        const double py = wy * density;
+        const video::Rect& vp = guiViewport;
+        inside = vp.width > 0 && vp.height > 0 && px >= vp.x && py >= vp.y &&
+                 px < vp.x + vp.width && py < vp.y + vp.height;
+        if (vp.width <= 0 || vp.height <= 0) return std::pair{0, 1};
+        const int gx = static_cast<int>(std::floor((px - vp.x) * gui::kGuiWidth / vp.width));
+        const int gy = static_cast<int>(std::floor((py - vp.y) * gui::kGuiHeight / vp.height));
+        return std::pair{gx, gy + gui::kFirstVisibleRow};
+    };
+
+    auto handleGuiEvent = [&](const SDL_Event& event) {
+        switch (event.type) {
+        case SDL_EVENT_MOUSE_MOTION: {
+            bool inside = false;
+            const auto [gx, gy] = toGuiCoords(event.motion.x, event.motion.y, inside);
+            gui.mouseMoved(gx, gy);
+            if (inside != cursorHidden) {
+                cursorHidden = inside;
+                if (inside) {
+                    SDL_HideCursor();
+                } else {
+                    SDL_ShowCursor();
+                }
+            }
+            break;
+        }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                bool inside = false;
+                const auto [gx, gy] = toGuiCoords(event.button.x, event.button.y, inside);
+                gui.mouseMoved(gx, gy);
+                gui.mouseButton(event.button.down);
+            }
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            if (auto key = guiKeyFor(event.key.key)) {
+                gui.key(*key);
+            } else if (event.key.key >= 0x20 && event.key.key < 0x7F) {
+                gui.key(gui::GuiKey::Character, static_cast<char>(event.key.key));
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (auto key = guiKeyForGamepad(static_cast<SDL_GamepadButton>(event.gbutton.button))) {
+                gui.key(*key);
+            }
+            break;
+        default: break;
+        }
+    };
 
     while (running) {
         SDL_Event event;
@@ -345,11 +530,22 @@ int App::runWindowed() {
 
         while (SDL_PollEvent(&event)) {
             input.handleEvent(event);
+            const bool guiWasVisible = life.guiVisible();
+            if (guiWasVisible) {
+                handleGuiEvent(event);
+                if (!running) break;
+            }
             switch (event.type) {
-            case SDL_EVENT_QUIT: running = false; break;
+            case SDL_EVENT_QUIT:
+                life.transition(AppState::Shutdown, "window closed");
+                running = false;
+                break;
             case SDL_EVENT_KEY_DOWN:
-                // Until the ZSNES GUI exists (M2), Esc quits.
-                if (event.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
+                if (event.key.scancode == SDL_SCANCODE_ESCAPE && !event.key.repeat &&
+                    !guiWasVisible && life.state() == AppState::Running) {
+                    life.transition(AppState::PausedGUI, "Esc");
+                    showGui();
+                }
                 break;
             case SDL_EVENT_DROP_FILE:
                 if (event.drop.data) loadGame(platform::pathFromUtf8(event.drop.data));
@@ -362,7 +558,7 @@ int App::runWindowed() {
             case SDL_EVENT_WINDOW_SHOWN:
                 if (minimized) {
                     minimized = false;
-                    audio.resume();
+                    if (life.state() == AppState::Running) audio.resume();
                     nextFrameNs = SDL_GetTicksNS();
                 }
                 break;
@@ -370,26 +566,47 @@ int App::runWindowed() {
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: configurePacing(); break;
             default: break;
             }
+            // Leaving the GUI shows the OS cursor again.
+            if (!life.guiVisible() && cursorHidden) {
+                cursorHidden = false;
+                SDL_ShowCursor();
+            }
         }
         if (!running || minimized) continue;
 
-        // Emulate.
-        if (session.loaded()) {
-            session.runFrame();
-            if (session.takeFrameUpdated()) presenter.upload(session.frame());
-            audio.update();
-            session.autosave(std::chrono::steady_clock::now());
-        }
-
-        // Present.
         int drawableWidth = 0;
         int drawableHeight = 0;
         SDL_GetWindowSizeInPixels(sdl.window, &drawableWidth, &drawableHeight);
         const auto& frame = session.frame();
-        const auto viewport = video::computeViewport(
+        gameViewport = video::computeViewport(
             drawableWidth, drawableHeight, static_cast<int>(frame.width),
             static_cast<int>(frame.height), session.aspectRatio(), video::ScaleMode::AspectFit);
-        presenter.draw(drawableWidth, drawableHeight, viewport);
+        // The GUI covers the game exactly when the game is 256x224; otherwise it fits the
+        // window with square pixels.
+        guiViewport =
+            session.loaded() && frame.width == 256 && frame.height == 224
+                ? gameViewport
+                : video::computeViewport(drawableWidth, drawableHeight, gui::kGuiWidth,
+                                         gui::kGuiHeight, 0.0, video::ScaleMode::AspectFit);
+
+        if (life.guiVisible()) {
+            const std::uint64_t now = SDL_GetTicksNS();
+            const std::uint64_t ticks = (now - guiClockNs) * 36 / 1'000'000'000;
+            guiClockNs += ticks * 1'000'000'000 / 36;
+            gui.advanceTicks(static_cast<unsigned>(ticks));
+            gui.render();
+            guiPresenter.upload(gui.frame());
+            guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
+        } else {
+            guiClockNs = SDL_GetTicksNS();
+            if (life.state() == AppState::Running && session.loaded()) {
+                session.runFrame();
+                if (session.takeFrameUpdated()) presenter.upload(session.frame());
+                audio.update();
+                session.autosave(std::chrono::steady_clock::now());
+            }
+            presenter.draw(drawableWidth, drawableHeight, gameViewport);
+        }
 
         if (!vsync) {
             // Timer pacing: sleep until this frame's deadline, then present.
@@ -403,8 +620,9 @@ int App::runWindowed() {
         }
         SDL_GL_SwapWindow(sdl.window);
 
-        speed.frame();
-        if (auto fps = speed.sample(std::chrono::seconds(10)); fps && session.loaded()) {
+        if (life.state() == AppState::Running) speed.frame();
+        if (auto fps = speed.sample(std::chrono::seconds(10));
+            fps && life.state() == AppState::Running) {
             log::debug("Speed {:.3f} fps (target {:.3f}), audio queue {:.1f} ms, ratio {:.5f}",
                        *fps, session.avInfo().timing.fps, audio.queuedSeconds() * 1000.0,
                        audio.currentRatio());
@@ -413,10 +631,12 @@ int App::runWindowed() {
         ++frames;
         if (options_.frames > 0 && frames >= options_.frames) {
             log::info("Ran {} frames, exiting (--frames)", frames);
+            life.transition(AppState::Shutdown, "--frames");
             running = false;
         }
     }
 
+    if (cursorHidden) SDL_ShowCursor();
     if (session.loaded()) {
         log::info("Average speed {:.3f} fps (target {:.3f})", speed.average(),
                   session.avInfo().timing.fps);

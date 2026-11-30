@@ -17,8 +17,8 @@ constexpr unsigned kJoypadButtons = 16; // RETRO_DEVICE_ID_JOYPAD_B .. R3
 // Keyboard binding per RetroPad button, indexed by RETRO_DEVICE_ID_JOYPAD_*.
 using KeyboardBindings = std::array<SDL_Scancode, kJoypadButtons>;
 
-// Player 1's default keyboard layout, following ZSNES's defaults.
-// TODO(M2 reference capture): verify every key against the ZSNES 1.51 source.
+// Player 1's default keyboard layout: ZSNES 1.51's (input.psr: Select = RShift, Start = Enter,
+// X = S, A = X, L = D, Y = A, B = Z, R = C, arrows for the d-pad).
 KeyboardBindings defaultKeyboardBindings();
 
 // Converts pressed keys to a RetroPad bitmask (bit n = RETRO_DEVICE_ID_JOYPAD n).
@@ -27,6 +27,11 @@ std::uint16_t keyboardButtons(const bool* keyState, int numKeys, const KeyboardB
 // The RetroPad button an SDL gamepad button maps to, by position (south = B, east = A, ...),
 // or -1 if it has none. Triggers are axes and are handled separately.
 int retroButtonForGamepadButton(SDL_GamepadButton button);
+
+// Masks buttons in `suppressed` out of `raw` and forgets each one once it is released, so a
+// button held across a GUI close doesn't reach the game until it is pressed again.
+// Updates `suppressed` and returns the buttons the game should see.
+std::uint16_t applySuppression(std::uint16_t raw, std::uint16_t& suppressed);
 
 // The controller state of one port, captured at poll time.
 struct PortState {
@@ -49,6 +54,10 @@ public:
     // When disabled (e.g. the GUI is open) every port reads as idle.
     void setEnabled(bool enabled) { enabled_ = enabled; }
 
+    // Ignores every button that is held at the next poll until it is released (used when the
+    // GUI closes, so the Enter or Esc that closed it never reaches the game).
+    void releaseAll() { suppressPending_ = true; }
+
     void poll() override;
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const override;
 
@@ -61,6 +70,8 @@ private:
     std::array<SDL_Gamepad*, kMaxPorts> gamepads_{};
     std::array<PortState, kMaxPorts> ports_{};
     KeyboardBindings keyboard_;
+    std::array<std::uint16_t, kMaxPorts> suppressed_{};
+    bool suppressPending_ = false;
     bool enabled_ = true;
 };
 

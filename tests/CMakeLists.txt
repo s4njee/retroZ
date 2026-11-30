@@ -24,9 +24,15 @@ add_executable(retroz_tests
     unit/test_core_options.cpp
     unit/test_file.cpp
     unit/test_frame.cpp
+    unit/test_gui.cpp
+    unit/test_gui_canvas.cpp
+    unit/test_gui_golden.cpp
+    unit/test_gui_palette.cpp
     unit/test_input.cpp
+    unit/test_lifecycle.cpp
     unit/test_log.cpp
     unit/test_platform.cpp
+    unit/test_png.cpp
     unit/test_rate_control.cpp
     unit/test_session.cpp
     unit/test_sram.cpp
@@ -36,7 +42,9 @@ add_executable(retroz_tests
 target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)
 target_compile_definitions(retroz_tests PRIVATE
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>"
-    RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>")
+    RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>"
+    RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
 add_dependencies(retroz_tests retroz_testcore retroz_badcore)
 retroz_set_warnings(retroz_tests)
 

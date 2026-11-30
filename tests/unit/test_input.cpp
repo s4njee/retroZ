@@ -52,3 +52,14 @@ TEST_CASE("an idle InputManager reports nothing pressed") {
     CHECK(mgr.state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT,
                     RETRO_DEVICE_ID_ANALOG_X) == 0);
 }
+
+TEST_CASE("suppressed buttons stay hidden until released, then work again") {
+    std::uint16_t suppressed = 0b0101; // A and C were held when the GUI closed
+    CHECK(input::applySuppression(0b0111, suppressed) == 0b0010); // B is a new press
+    CHECK(suppressed == 0b0101);
+    CHECK(input::applySuppression(0b0110, suppressed) == 0b0010); // A released, C still held
+    CHECK(suppressed == 0b0100);
+    CHECK(input::applySuppression(0b0011, suppressed) == 0b0011); // A pressed again: seen
+    CHECK(input::applySuppression(0b0000, suppressed) == 0);
+    CHECK(suppressed == 0);
+}
