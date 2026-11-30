@@ -12,6 +12,7 @@
 #include "util/Png.h"
 #include "zsnes/ZsnesData.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <doctest.h>
 
 #include <array>
@@ -62,7 +63,7 @@ Frame toFrame(const gui::Canvas& canvas, const gui::GuiColors& colors = {}) {
 
 void checkGolden(const std::string& name, const Frame& actual) {
     const fs::path golden = fs::path(RETROZ_GOLDEN_DIR) / (name + ".png");
-    const char* update = std::getenv("RETROZ_UPDATE_GOLDEN");
+    const char* update = SDL_getenv("RETROZ_UPDATE_GOLDEN"); // MSVC deprecates std::getenv
     if (update && std::string(update) == "1") {
         REQUIRE(retroz::png::write(golden, actual).empty());
         MESSAGE("updated " << golden.string());
@@ -388,7 +389,21 @@ TEST_CASE("golden: CONFIG and MISC windows") {
     {
         GuiHarness h;
         h.g.setGameInfo({"Snes9x", "1.63 fae2fea0", "NON-COMMERCIAL", "SNES"});
-        windowScene(h, WindowId::About, "window_about");
+        const Frame game = fakeGame();
+        h.g.open(&game, true);
+        h.g.openWindow(WindowId::About);
+        h.g.mouseMoved(250, 215);
+        h.g.render();
+        // The second line names the OS ("LINUX VERSION", "WIN VERSION", ...); blank it.
+        Frame frame = h.g.frame();
+        const auto [wx, wy] = h.g.windowPosition(WindowId::About);
+        for (int y = wy + 24; y <= wy + 31; ++y) {
+            for (int x = wx + 1; x < wx + 88; ++x) {
+                const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
+                frame.pixels[row * 256 + static_cast<std::size_t>(x)] = 0xFF000000u;
+            }
+        }
+        checkGolden("window_about", frame);
     }
 }
 

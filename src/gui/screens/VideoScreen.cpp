@@ -189,8 +189,8 @@ void CoreOptionsScreen::step(Gui& gui, int direction) const {
     const auto& o = options->all()[static_cast<std::size_t>(cursor_)];
     if (o.values.empty()) return;
     const auto it = std::ranges::find(o.values, o.value);
-    const auto n = static_cast<long>(o.values.size());
-    long i = it == o.values.end() ? 0 : it - o.values.begin();
+    const auto n = static_cast<std::ptrdiff_t>(o.values.size());
+    const std::ptrdiff_t i = it == o.values.end() ? 0 : it - o.values.begin();
     const std::string value =
         direction == 0 ? o.defaultValue
                        : o.values[static_cast<std::size_t>(((i + direction) % n + n) % n)];
