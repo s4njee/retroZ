@@ -25,6 +25,8 @@
 | `kSnowVelDist` | `SnowVelDist` | `src/gui/gui.asm` | 3729-3768 |
 | `kGrayTable` | `GUISetPal16.multab` | `src/gui/gui.asm` | 3218-3219 |
 | `kAsciiToFont` | `ASCII2Font` | `src/video/procvid.asm` | 514-529 |
+| `kFSin` | `FSinTab` | `src/effects/fixsin.h` | 26-221 |
+| `kFCos` | `FCosTab` | `src/effects/fixsin.h` | 222-417 |
 
 The header also records the SHA-256 of each source file it was read from.
 
@@ -38,4 +40,4 @@ python3 tools/extract-zsnes-assets.py zsnes-1.51/src
 
 ## Ported code
 
-Besides these tables, `src/gui/` contains C++ ports of ZSNES 1.51 GUI routines: the palette (`GUISetPal16`), drawing primitives (`guitools.inc`), the menu bar (`DisplayMenu`), window frames and widgets (`guiwindp.inc`), the mouse pointer (`DrawMouse`) and the snow (`DrawSnow`). Each ported function names the ZSNES routine it follows. Those files are therefore derived from GPL-2.0-only code. retroZ as a whole is distributed under the GPL version 2 (see the top-level README).
+Besides these tables, `src/gui/` contains C++ ports of ZSNES 1.51 GUI routines: the palette (`GUISetPal16`), drawing primitives (`guitools.inc`), the menu bar (`DisplayMenu`), window frames and widgets (`guiwindp.inc`), the windows behind the menus with their mouse and key handlers (`guiwindp.inc`, `guimouse.inc`, `guikeys.inc`, `guifuncs.c`), the mouse pointer (`DrawMouse`), the snow (`DrawSnow`) and the other background effects (`src/effects/burn.c`, `smoke.c`, `water.c`). Each ported function names the ZSNES routine it follows. Those files are therefore derived from GPL-2.0-only code. retroZ as a whole is distributed under the GPL version 2 (see the top-level README).

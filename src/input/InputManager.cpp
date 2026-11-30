@@ -12,35 +12,60 @@ namespace {
 
 constexpr std::int16_t kTriggerThreshold = 16384; // half pressed counts as a button press
 
-std::uint16_t bit(unsigned id) { return static_cast<std::uint16_t>(1u << id); }
+constexpr std::uint16_t bit(unsigned id) { return static_cast<std::uint16_t>(1u << id); }
 
 } // namespace
 
-KeyboardBindings defaultKeyboardBindings() {
-    KeyboardBindings b{};
-    b.fill(SDL_SCANCODE_UNKNOWN);
-    b[RETRO_DEVICE_ID_JOYPAD_UP] = SDL_SCANCODE_UP;
-    b[RETRO_DEVICE_ID_JOYPAD_DOWN] = SDL_SCANCODE_DOWN;
-    b[RETRO_DEVICE_ID_JOYPAD_LEFT] = SDL_SCANCODE_LEFT;
-    b[RETRO_DEVICE_ID_JOYPAD_RIGHT] = SDL_SCANCODE_RIGHT;
-    b[RETRO_DEVICE_ID_JOYPAD_START] = SDL_SCANCODE_RETURN;
-    b[RETRO_DEVICE_ID_JOYPAD_SELECT] = SDL_SCANCODE_RSHIFT;
-    b[RETRO_DEVICE_ID_JOYPAD_A] = SDL_SCANCODE_X;
-    b[RETRO_DEVICE_ID_JOYPAD_B] = SDL_SCANCODE_Z;
-    b[RETRO_DEVICE_ID_JOYPAD_X] = SDL_SCANCODE_S;
-    b[RETRO_DEVICE_ID_JOYPAD_Y] = SDL_SCANCODE_A;
-    b[RETRO_DEVICE_ID_JOYPAD_L] = SDL_SCANCODE_D;
-    b[RETRO_DEVICE_ID_JOYPAD_R] = SDL_SCANCODE_C;
-    return b;
-}
+std::uint16_t playerButtons(const config::PlayerInput& player,
+                            const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
+                            bool turbo30hz, bool allowOpposite) {
+    using config::Control;
+    if (player.device == 0) return 0;
+    const auto held = [&](Control c) {
+        const Binding& b = player[c];
+        return !b.empty() && pressed(b);
+    };
+    constexpr unsigned up = bit(RETRO_DEVICE_ID_JOYPAD_UP);
+    constexpr unsigned down = bit(RETRO_DEVICE_ID_JOYPAD_DOWN);
+    constexpr unsigned left = bit(RETRO_DEVICE_ID_JOYPAD_LEFT);
+    constexpr unsigned right = bit(RETRO_DEVICE_ID_JOYPAD_RIGHT);
 
-std::uint16_t keyboardButtons(const bool* keyState, int numKeys, const KeyboardBindings& bindings) {
-    std::uint16_t mask = 0;
-    for (unsigned id = 0; id < kJoypadButtons; ++id) {
-        const SDL_Scancode key = bindings[id];
-        if (key != SDL_SCANCODE_UNKNOWN && key < numKeys && keyState[key]) mask |= bit(id);
+    unsigned mask = 0;
+    const auto add = [&](Control c, unsigned bits) {
+        if (held(c)) mask |= bits;
+    };
+    add(Control::B, bit(RETRO_DEVICE_ID_JOYPAD_B));
+    add(Control::Y, bit(RETRO_DEVICE_ID_JOYPAD_Y));
+    add(Control::Select, bit(RETRO_DEVICE_ID_JOYPAD_SELECT));
+    add(Control::Start, bit(RETRO_DEVICE_ID_JOYPAD_START));
+    add(Control::Up, up);
+    add(Control::Down, down);
+    add(Control::Left, left);
+    add(Control::Right, right);
+    add(Control::A, bit(RETRO_DEVICE_ID_JOYPAD_A));
+    add(Control::X, bit(RETRO_DEVICE_ID_JOYPAD_X));
+    add(Control::L, bit(RETRO_DEVICE_ID_JOYPAD_L));
+    add(Control::R, bit(RETRO_DEVICE_ID_JOYPAD_R));
+    add(Control::UpLeft, up | left);
+    add(Control::UpRight, up | right);
+    add(Control::DownLeft, down | left);
+    add(Control::DownRight, down | right);
+
+    if (!allowOpposite) {
+        if ((mask & (up | down)) == (up | down)) mask &= ~(up | down);
+        if ((mask & (left | right)) == (left | right)) mask &= ~(left | right);
     }
-    return mask;
+
+    const unsigned cb = turbo30hz ? 2u : 1u;
+    if ((turboFrame & cb) == 0) {
+        add(Control::TurboX, bit(RETRO_DEVICE_ID_JOYPAD_X));
+        add(Control::TurboY, bit(RETRO_DEVICE_ID_JOYPAD_Y));
+        add(Control::TurboA, bit(RETRO_DEVICE_ID_JOYPAD_A));
+        add(Control::TurboB, bit(RETRO_DEVICE_ID_JOYPAD_B));
+        add(Control::TurboL, bit(RETRO_DEVICE_ID_JOYPAD_L));
+        add(Control::TurboR, bit(RETRO_DEVICE_ID_JOYPAD_R));
+    }
+    return static_cast<std::uint16_t>(mask);
 }
 
 int retroButtonForGamepadButton(SDL_GamepadButton button) {
@@ -63,7 +88,7 @@ int retroButtonForGamepadButton(SDL_GamepadButton button) {
     }
 }
 
-InputManager::InputManager() : keyboard_(defaultKeyboardBindings()) {}
+InputManager::InputManager() = default;
 
 InputManager::~InputManager() {
     for (SDL_Gamepad*& pad : gamepads_) {
@@ -113,17 +138,53 @@ std::uint16_t applySuppression(std::uint16_t raw, std::uint16_t& suppressed) {
     return static_cast<std::uint16_t>(held & ~static_cast<unsigned>(suppressed));
 }
 
+int InputManager::padSlot(SDL_JoystickID id) const {
+    for (std::size_t i = 0; i < gamepads_.size(); ++i) {
+        if (gamepads_[i] && SDL_GetGamepadID(gamepads_[i]) == id) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool InputManager::held(const Binding& b) const {
+    switch (b.kind) {
+    case Binding::Kind::None: return false;
+    case Binding::Kind::Key: {
+        int numKeys = 0;
+        const bool* keys = SDL_GetKeyboardState(&numKeys); // SDL's own array; cheap
+        return b.code < numKeys && keys[b.code];
+    }
+    case Binding::Kind::PadButton:
+    case Binding::Kind::PadAxis: {
+        if (b.pad < 0 || b.pad >= static_cast<int>(gamepads_.size())) return false;
+        SDL_Gamepad* pad = gamepads_[static_cast<std::size_t>(b.pad)];
+        if (!pad) return false;
+        if (b.kind == Binding::Kind::PadButton) {
+            return SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(b.code));
+        }
+        const int v = SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(b.code));
+        return b.negative ? v < -kTriggerThreshold : v > kTriggerThreshold;
+    }
+    }
+    return false;
+}
+
 void InputManager::poll() {
     ports_.fill(PortState{});
     if (!enabled_) return;
 
-    int numKeys = 0;
-    const bool* keys = SDL_GetKeyboardState(&numKeys);
-    ports_[0].buttons = keyboardButtons(keys, numKeys, keyboard_);
+    ++turboFrame_;
+    const auto pressed = [this](const Binding& b) { return held(b); };
+    for (std::size_t port = 0; port < kMaxPorts; ++port) {
+        // USE PL3/4 AS PL1/2 (pl12s34).
+        std::size_t player = port;
+        if (input_.swap12and34 && port < 4) player = (port + 2) % 4;
+        ports_[port].buttons = playerButtons(input_.players[player], pressed, turboFrame_,
+                                             input_.turbo30hz, input_.allowOpposite);
+    }
 
     for (std::size_t i = 0; i < gamepads_.size(); ++i) {
         SDL_Gamepad* pad = gamepads_[i];
-        if (!pad) continue;
+        if (!pad || input_.players[i].device == 0) continue;
         PortState& p = ports_[i];
 
         for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b) {

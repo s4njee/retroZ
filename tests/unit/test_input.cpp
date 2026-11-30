@@ -4,34 +4,91 @@
 #include <libretro.h>
 
 #include <array>
+#include <initializer_list>
+#include <string>
+#include <vector>
 
 namespace input = retroz::input;
 
-TEST_CASE("default keyboard layout binds the d-pad, face buttons and start/select") {
-    const auto b = input::defaultKeyboardBindings();
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_UP] == SDL_SCANCODE_UP);
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_START] == SDL_SCANCODE_RETURN);
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_SELECT] == SDL_SCANCODE_RSHIFT);
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_A] == SDL_SCANCODE_X);
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_B] == SDL_SCANCODE_Z);
-    CHECK(b[RETRO_DEVICE_ID_JOYPAD_L3] == SDL_SCANCODE_UNKNOWN);
+using retroz::config::Control;
+using retroz::input::Binding;
+
+namespace {
+
+// Presses whatever keys are in `held`.
+auto keysHeld(std::initializer_list<SDL_Scancode> list) {
+    // Copied: an initializer_list's array doesn't outlive the full expression.
+    return [held = std::vector<SDL_Scancode>(list)](const Binding& b) {
+        if (b.kind != Binding::Kind::Key) return false;
+        for (SDL_Scancode k : held) {
+            if (b.code == k) return true;
+        }
+        return false;
+    };
 }
 
-TEST_CASE("keyboardButtons builds a RetroPad bitmask") {
-    std::array<bool, SDL_SCANCODE_COUNT> keys{};
-    const auto bindings = input::defaultKeyboardBindings();
-    CHECK(input::keyboardButtons(keys.data(), SDL_SCANCODE_COUNT, bindings) == 0);
+constexpr std::uint16_t bit(unsigned id) { return static_cast<std::uint16_t>(1u << id); }
 
-    keys[SDL_SCANCODE_X] = true;      // A
-    keys[SDL_SCANCODE_RETURN] = true; // Start
-    const auto mask = input::keyboardButtons(keys.data(), SDL_SCANCODE_COUNT, bindings);
-    CHECK(mask == ((1 << RETRO_DEVICE_ID_JOYPAD_A) | (1 << RETRO_DEVICE_ID_JOYPAD_START)));
+} // namespace
+
+TEST_CASE("player 1's default keys are ZSNES 1.51's") {
+    const auto players = retroz::config::defaultPlayers();
+    const auto& p1 = players[0];
+    CHECK(p1[Control::Up] == Binding::key(SDL_SCANCODE_UP));
+    CHECK(p1[Control::Start] == Binding::key(SDL_SCANCODE_RETURN));
+    CHECK(p1[Control::Select] == Binding::key(SDL_SCANCODE_RSHIFT));
+    CHECK(p1[Control::A] == Binding::key(SDL_SCANCODE_X));
+    CHECK(p1[Control::B] == Binding::key(SDL_SCANCODE_Z));
+    CHECK(p1[Control::X] == Binding::key(SDL_SCANCODE_S));
+    CHECK(p1[Control::Y] == Binding::key(SDL_SCANCODE_A));
+    CHECK(p1[Control::L] == Binding::key(SDL_SCANCODE_D));
+    CHECK(p1[Control::R] == Binding::key(SDL_SCANCODE_C));
+    CHECK(p1[Control::TurboA].empty());
+    for (std::size_t i = 1; i < players.size(); ++i) {
+        for (const auto& b : players[i].keys) CHECK(b.empty());
+    }
 }
 
-TEST_CASE("keyboardButtons ignores keys beyond the reported key count") {
-    std::array<bool, SDL_SCANCODE_COUNT> keys{};
-    keys[SDL_SCANCODE_UP] = true;
-    CHECK(input::keyboardButtons(keys.data(), 4, input::defaultKeyboardBindings()) == 0);
+TEST_CASE("playerButtons builds a RetroPad bitmask from the bindings") {
+    const auto p1 = retroz::config::defaultPlayers()[0];
+    CHECK(input::playerButtons(p1, keysHeld({}), 0, true, false) == 0);
+    const auto mask =
+        input::playerButtons(p1, keysHeld({SDL_SCANCODE_X, SDL_SCANCODE_RETURN}), 0, true, false);
+    CHECK(mask == (bit(RETRO_DEVICE_ID_JOYPAD_A) | bit(RETRO_DEVICE_ID_JOYPAD_START)));
+
+    auto none = p1;
+    none.device = 0; // NONE: the player reads as idle
+    CHECK(input::playerButtons(none, keysHeld({SDL_SCANCODE_X}), 0, true, false) == 0);
+}
+
+TEST_CASE("opposite directions cancel unless ALLOW U+D/L+R is on (PlayerDeviceFix)") {
+    const auto p1 = retroz::config::defaultPlayers()[0];
+    const auto both = keysHeld({SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT});
+    CHECK(input::playerButtons(p1, both, 0, true, false) == bit(RETRO_DEVICE_ID_JOYPAD_LEFT));
+    CHECK(input::playerButtons(p1, both, 0, true, true) ==
+          (bit(RETRO_DEVICE_ID_JOYPAD_UP) | bit(RETRO_DEVICE_ID_JOYPAD_DOWN) |
+           bit(RETRO_DEVICE_ID_JOYPAD_LEFT)));
+}
+
+TEST_CASE("diagonal keys press two directions") {
+    auto p1 = retroz::config::defaultPlayers()[0];
+    p1[Control::UpRight] = Binding::key(SDL_SCANCODE_KP_9);
+    CHECK(input::playerButtons(p1, keysHeld({SDL_SCANCODE_KP_9}), 0, true, false) ==
+          (bit(RETRO_DEVICE_ID_JOYPAD_UP) | bit(RETRO_DEVICE_ID_JOYPAD_RIGHT)));
+}
+
+TEST_CASE("turbo buttons pulse: 2 frames on, 2 off at 30 Hz; every other frame otherwise") {
+    auto p1 = retroz::config::defaultPlayers()[0];
+    p1[Control::TurboA] = Binding::key(SDL_SCANCODE_Q);
+    const auto held = keysHeld({SDL_SCANCODE_Q});
+    const auto a = bit(RETRO_DEVICE_ID_JOYPAD_A);
+    std::string at30, at60;
+    for (unsigned frame = 0; frame < 8; ++frame) {
+        at30 += input::playerButtons(p1, held, frame, true, false) == a ? '1' : '0';
+        at60 += input::playerButtons(p1, held, frame, false, false) == a ? '1' : '0';
+    }
+    CHECK(at30 == "11001100");
+    CHECK(at60 == "10101010");
 }
 
 TEST_CASE("gamepad buttons map by position") {

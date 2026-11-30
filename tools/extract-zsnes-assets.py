@@ -34,6 +34,9 @@ TABLES = [
     ("kSnowVelDist", "gui/gui.asm", "SnowVelDist", "db", 800),
     ("kGrayTable", "gui/gui.asm", ".multab", "db", 48),
     ("kAsciiToFont", "video/procvid.asm", "ASCII2Font", "db", 256),
+    # The water effect's fixed-point sine and cosine (C arrays, not assembly).
+    ("kFSin", "effects/fixsin.h", "FSinTab", "c-int", 2048),
+    ("kFCos", "effects/fixsin.h", "FCosTab", "c-int", 2048),
 ]
 
 LABEL_RE = re.compile(r"^\s*(?:NEWSYM\s+)?([.A-Za-z_][A-Za-z0-9_]*)\s*(?::|,|$|\s+d[bwd]\s)", re.IGNORECASE)
@@ -110,6 +113,30 @@ def extract(path, label, kind, count):
     return values, first_line, last_line
 
 
+def extract_c_array(path, label, count):
+    """Reads `int label[N] = { ... };` from a C file."""
+    lines = path.read_text(encoding="latin-1").splitlines()
+    start = next((i for i, l in enumerate(lines) if re.match(rf"^\s*(?:static\s+)?(?:const\s+)?int\s+{label}\s*\[", l)), None)
+    if start is None:
+        sys.exit(f"{path}: array {label} not found")
+    values = []
+    i = start
+    text = ""
+    while True:
+        text += lines[i] + "\n"
+        if "};" in lines[i]:
+            break
+        i += 1
+    body = text[text.index("{") + 1:text.index("}")]
+    for token in body.split(","):
+        token = token.strip()
+        if token:
+            values.append(int(token, 0))
+    if len(values) != count:
+        sys.exit(f"{path}: {label} has {len(values)} values, expected {count}")
+    return values, start + 1, i + 1
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
@@ -120,8 +147,12 @@ def main():
     provenance = []
     for name, rel, label, kind, count in TABLES:
         path = src / rel
-        values, first, last = extract(path, label, kind, count)
-        ctype = "std::uint16_t" if kind == "dw" else "std::uint8_t"
+        if kind == "c-int":
+            values, first, last = extract_c_array(path, label, count)
+            ctype = "std::int32_t"
+        else:
+            values, first, last = extract(path, label, kind, count)
+            ctype = "std::uint16_t" if kind == "dw" else "std::uint8_t"
         rows = []
         per_row = 16
         for k in range(0, len(values), per_row):

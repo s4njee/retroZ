@@ -11,7 +11,7 @@
 namespace retroz::gui {
 namespace {
 
-std::uint8_t sub(std::uint8_t a, int b) { return static_cast<std::uint8_t>(a - b); }
+std::uint8_t sub(int a, int b) { return static_cast<std::uint8_t>(a - b); }
 std::uint8_t plus(std::uint8_t a, int b) { return static_cast<std::uint8_t>(a + b); }
 
 } // namespace
@@ -107,6 +107,25 @@ void WindowPainter::textGreen(int x, int y, std::string_view s) {
     canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, style_.colorAdd == 0 ? 221 : 222);
 }
 
+void WindowPainter::textDisabled(int x, int y, std::string_view s, int underlinePos) {
+    const std::uint8_t color = style_.colorAdd == 0 ? 202 : 196;
+    if (underlinePos >= 0) canvas_.underline(style_.x + x + underlinePos * 6, style_.y + y);
+    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, color);
+}
+
+void WindowPainter::textColor(int x, int y, std::string_view s, std::uint8_t color, int maxChars) {
+    if (maxChars >= 0 && static_cast<int>(s.size()) > maxChars) {
+        s = s.substr(0, static_cast<std::size_t>(maxChars));
+    }
+    canvas_.windowText(style_.x + x, style_.y + y, s, color);
+}
+
+void WindowPainter::listHighlight(int x1, int x2, int y, int rows, std::uint8_t color) {
+    const std::uint8_t c = style_.colorAdd == 0 ? color : plus(color, 1);
+    for (int r = 0; r < rows; ++r)
+        canvas_.hline(style_.x + x1, style_.x + x2 + 1, style_.y + y + r, c);
+}
+
 void WindowPainter::button(int x1, int y1, int x2, int y2, std::string_view label, bool pressed,
                            std::uint8_t textBase, int dx, int dy) {
     // DrawGUIButton, its five DrawGUIWinBox calls expanded (see Window.h):
@@ -137,18 +156,26 @@ void WindowPainter::icon(int x, int y, std::span<const std::uint8_t, 100> data, 
     canvas_.icon(style_.x + x, style_.y + y, data, style_.colorAdd + extraColorAdd);
 }
 
-void WindowPainter::checkbox(int x, int y, bool checked, std::string_view label, int underlinePos) {
+void WindowPainter::checkbox(int x, int y, bool checked, std::string_view label, int underlinePos,
+                             bool enabled) {
     icon(x, y, checked ? zsnes_data::kIconCheckBoxChecked : zsnes_data::kIconCheckBoxUnchecked);
-    if (underlinePos >= 0) {
+    if (!enabled) {
+        textDisabled(x + 15, y + 5, label, underlinePos);
+    } else if (underlinePos >= 0) {
         textUnderlined(x + 15, y + 5, label, underlinePos);
     } else {
         text(x + 15, y + 5, label);
     }
 }
 
-void WindowPainter::radio(int x, int y, bool selected, std::string_view label, int underlinePos) {
+void WindowPainter::radio(int x, int y, bool selected, std::string_view label, int underlinePos,
+                          bool enabled) {
     icon(x, y, selected ? zsnes_data::kIconButtonFill : zsnes_data::kIconButtonHole);
-    textUnderlined(x + 15, y + 3, label, underlinePos);
+    if (!enabled) {
+        textDisabled(x + 15, y + 3, label, underlinePos);
+    } else {
+        textUnderlined(x + 15, y + 3, label, underlinePos);
+    }
 }
 
 void WindowPainter::slider(int minX, int width, int y, int position, std::string_view valueText) {

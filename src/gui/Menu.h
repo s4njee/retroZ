@@ -57,8 +57,9 @@ public:
     // LoadDetermine: grey out the items that need a game.
     void setGameLoaded(bool loaded);
 
-    // The recent-games list (up to 10 entries, shown as "1." .. "0.").
-    void setRecent(const std::vector<std::string>& names);
+    // GUIQuickLoadUpdate: the recent-games list (up to 10 entries, shown as "1." .. "0.") and
+    // the FREEZE DATA switch.
+    void setRecent(const std::vector<std::string>& names, bool freeze);
 
     // DisplayMenu. `open` is GUIcmenupos, `row` GUIcrowpos, `pressedButton` GUIcwinpress.
     void draw(Canvas& canvas, MenuId open, int row, int pressedButton, WindowButtons buttons) const;
@@ -66,6 +67,9 @@ public:
 private:
     std::array<MenuDef, 6> menus_;
 };
+
+// An item's text without its padding ("SPEED       " -> "SPEED").
+std::string trimmedItem(const MenuDef& menu, int row);
 
 // Menu-bar hit testing for a click at (x, y) in the bar (ProcessMouseButtons).
 MenuId menuAtBar(int x, int y);

@@ -50,7 +50,10 @@ void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
 
 } // namespace
 
-Session::Session(SessionDirs dirs) : dirs_(std::move(dirs)) {
+Session::Session(SessionDirs dirs) { setDirs(std::move(dirs)); }
+
+void Session::setDirs(SessionDirs dirs) {
+    dirs_ = std::move(dirs);
     std::error_code ec;
     for (const auto& dir : {dirs_.saves, dirs_.system, dirs_.temp}) {
         if (!dir.empty()) fs::create_directories(dir, ec);
@@ -126,7 +129,7 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath)
 
 void Session::unload() {
     if (!core_) return;
-    if (core_->gameLoaded()) {
+    if (core_->gameLoaded() && sramWritable_) {
         if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
     }
     sram_.detach();
@@ -160,12 +163,12 @@ std::string Session::frameHash() const {
 }
 
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
-    if (now - lastAutosave_ < interval) return;
+    if (now - lastAutosave_ < interval || !sramWritable_) return;
     lastAutosave_ = now;
     if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
 
-std::string Session::saveSram() { return sram_.save(); }
+std::string Session::saveSram() { return sramWritable_ ? sram_.save() : std::string{}; }
 
 void Session::setOptionOverride(std::string key, std::string value) {
     options_.set(key, value); // takes effect now if the core already declared it

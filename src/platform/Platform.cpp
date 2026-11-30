@@ -3,6 +3,12 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
 
@@ -117,6 +123,34 @@ fs::path executableDir() {
 
 std::vector<fs::path> coreSearchPaths() {
     return coreSearchPaths(currentOs(), executableDir(), userDataDir());
+}
+
+fs::path homeDir() {
+    const char* raw = SDL_GetUserFolder(SDL_FOLDER_HOME); // owned by SDL
+    if (!raw) return {};
+    return pathFromUtf8(raw);
+}
+
+std::vector<VolumeRoot> volumeRoots() {
+    std::vector<VolumeRoot> out;
+#if defined(_WIN32)
+    const DWORD drives = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        if (drives & (1u << i)) {
+            const char letter = static_cast<char>('A' + i);
+            out.push_back({std::string{letter, ':'}, fs::path(std::string{letter, ':', '\\'})});
+        }
+    }
+#elif defined(__APPLE__)
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator("/Volumes", ec)) {
+        if (entry.is_directory(ec)) {
+            out.push_back({pathToUtf8(entry.path().filename()), entry.path()});
+        }
+    }
+    std::ranges::sort(out, {}, &VolumeRoot::label);
+#endif
+    return out;
 }
 
 } // namespace retroz::platform

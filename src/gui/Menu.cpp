@@ -88,7 +88,7 @@ void drawDropDown(Canvas& c, const MenuDef& m, int row) {
 MenuBar::MenuBar() {
     MenuDef& recent = menus_[0];
     recent = {MenuId::Recent, 4, 30, 6, 9, 8, 12, {3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 2}, {}};
-    setRecent({});
+    setRecent({}, false);
 
     menus_[1] = {MenuId::Game,
                  17,
@@ -114,8 +114,9 @@ MenuBar::MenuBar() {
                  54,
                  57,
                  42,
-                 10,
-                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 2},
+                 12,
+                 // retroZ adds CORE OPTS below a separator, so the list ends at row 12.
+                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 2},
                  {{"INPUT       ", N},
                   separator(),
                   {"DEVICES     ", N},
@@ -126,7 +127,9 @@ MenuBar::MenuBar() {
                   {"SOUND       ", N},
                   {"PATHS       ", N},
                   {"SAVES       ", N},
-                  {"SPEED       ", N}}};
+                  {"SPEED       ", N},
+                  separator(),
+                  {"CORE OPTS   ", N}}};
 
     menus_[3] = {MenuId::Cheat,
                  99,
@@ -168,18 +171,28 @@ void MenuBar::setGameLoaded(bool loaded) {
     menu(MenuId::Misc).items[2].state = s; // MOVIE OPT
 }
 
-void MenuBar::setRecent(const std::vector<std::string>& names) {
+void MenuBar::setRecent(const std::vector<std::string>& names, bool freeze) {
     auto& items = menus_[0].items;
     items.clear();
     for (int i = 0; i < 10; ++i) {
         std::string text = std::to_string((i + 1) % 10) + ".";
-        if (static_cast<std::size_t>(i) < names.size()) text += toGuiText(names[i]).substr(0, 28);
+        if (static_cast<std::size_t>(i) < names.size()) {
+            std::string name = toGuiText(names[static_cast<std::size_t>(i)]);
+            if (name.size() > 28) name = name.substr(0, 25) + "...";
+            text += name;
+        }
         text.resize(30, ' ');
         items.push_back({text, N});
     }
     items.push_back(separator());
-    items.push_back({"FREEZE DATA: OFF   ", N});
+    items.push_back({freeze ? "FREEZE DATA: ON    " : "FREEZE DATA: OFF   ", N});
     items.push_back({"CLEAR ALL DATA     ", N});
+}
+
+std::string trimmedItem(const MenuDef& menu, int row) {
+    std::string text = menu.items[static_cast<std::size_t>(row)].text;
+    while (!text.empty() && text.back() == ' ') text.pop_back();
+    return text;
 }
 
 void MenuBar::draw(Canvas& c, MenuId open, int row, int pressedButton,

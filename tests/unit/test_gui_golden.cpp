@@ -5,6 +5,8 @@
 //
 // These images are retroZ's own renders of its ZSNES port: they catch regressions. Matching
 // them against screenshots of real ZSNES 1.51 is a separate step (docs/zsnes-reference/).
+#include "GuiTestHost.h"
+#include "TestUtil.h"
 #include "gui/Gui.h"
 #include "gui/Window.h"
 #include "util/Png.h"
@@ -15,6 +17,7 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -25,13 +28,7 @@ using retroz::video::Frame;
 
 namespace {
 
-struct NullHost final : gui::GuiHost {
-    void resumeGame() override {}
-    void quit() override {}
-    void resetGame() override {}
-    void toggleFullscreen() override {}
-    void minimize() override {}
-};
+using retroz::test::GuiHarness;
 
 // A stand-in for a paused game: soft diagonal bands of color, so the greyscale conversion
 // shows up across the whole ramp.
@@ -101,16 +98,16 @@ void render(gui::Gui& g, const std::string& name) {
 } // namespace
 
 TEST_CASE("golden: GUI without a game") {
-    NullHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.mouseMoved(150, 120);
     render(g, "gui_no_game");
 }
 
 TEST_CASE("golden: GUI over a paused game, each menu") {
-    NullHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const Frame game = fakeGame();
     g.open(&game, true);
     g.mouseMoved(240, 200);
@@ -131,10 +128,8 @@ TEST_CASE("golden: GUI over a paused game, each menu") {
 }
 
 TEST_CASE("golden: menu bar in the Windows layout with a pressed button") {
-    NullHost host;
-    gui::GuiOptions options;
-    options.buttons = gui::WindowButtons::Windows;
-    gui::Gui g(host, options);
+    GuiHarness h(gui::WindowButtons::Windows);
+    auto& g = h.g;
     g.open(nullptr, false);
     g.key(GuiKey::Character, 'x');
     g.mouseMoved(237, 11);
@@ -143,8 +138,8 @@ TEST_CASE("golden: menu bar in the Windows layout with a pressed button") {
 }
 
 TEST_CASE("golden: reset dialog, front and behind another window") {
-    NullHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const Frame game = fakeGame();
     g.open(&game, true);
     g.openWindow(WindowId::Reset);
@@ -158,13 +153,18 @@ TEST_CASE("golden: reset dialog, front and behind another window") {
     g.mouseMoved(geo.x + 80, geo.y + 20); // off the button: it pops back up
     g.mouseButton(false);
 
-    g.openWindow(WindowId::NetPlay); // an empty frame covering the top of the dialog
+    // GUI OPTIONS in front, dragged down by its title bar so the dialog's top shows.
+    g.openWindow(WindowId::GuiOptions);
+    g.mouseMoved(100, 25);
+    g.mouseButton(true);
+    g.mouseMoved(100, 25 + 62);
+    g.mouseButton(false);
     render(g, "gui_reset_behind");
 }
 
 TEST_CASE("golden: snow after a minute") {
-    NullHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.key(GuiKey::Character, 'x');
     g.mouseMoved(128, 112);
@@ -173,8 +173,8 @@ TEST_CASE("golden: snow after a minute") {
 }
 
 TEST_CASE("golden: message line") {
-    NullHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.showMessage("CONFIGURATION FILES SAVED.");
     g.mouseMoved(128, 112);
@@ -182,18 +182,19 @@ TEST_CASE("golden: message line") {
 }
 
 TEST_CASE("golden: custom GUI colors") {
-    NullHost host;
-    gui::GuiOptions options;
-    options.colors.backgroundR = 0;
-    options.colors.backgroundG = 20;
-    options.colors.backgroundB = 5;
-    options.colors.windowR = 25;
-    options.colors.windowG = 5;
-    options.colors.windowB = 5;
-    options.colors.titleR = 31;
-    options.colors.titleG = 20;
-    options.colors.titleB = 0;
-    gui::Gui g(host, options);
+    retroz::config::Settings settings;
+    auto& colors = settings.gui.colors;
+    colors.backgroundR = 0;
+    colors.backgroundG = 20;
+    colors.backgroundB = 5;
+    colors.windowR = 25;
+    colors.windowG = 5;
+    colors.windowB = 5;
+    colors.titleR = 31;
+    colors.titleG = 20;
+    colors.titleB = 0;
+    GuiHarness h(gui::WindowButtons::Sdl, settings);
+    auto& g = h.g;
     const Frame game = fakeGame();
     g.open(&game, true);
     g.openWindow(WindowId::Reset);
@@ -280,4 +281,161 @@ TEST_CASE("golden: the whole font") {
     }
     c.windowText(4, y, line, 220);
     checkGolden("font", toFrame(c));
+}
+
+// --- M3 windows -------------------------------------------------------------------------------
+
+namespace {
+
+// Renders `id` over the paused fake game with the pointer parked in a corner.
+void windowScene(GuiHarness& h, WindowId id, const std::string& name) {
+    const Frame game = fakeGame();
+    h.g.open(&game, true);
+    h.g.openWindow(id);
+    h.g.mouseMoved(250, 215);
+    render(h.g, name);
+}
+
+// A ROM folder with a mix of games, other files, hidden files and folders.
+void makeRomFolder(const fs::path& dir) {
+    for (const char* name :
+         {"Super Mario World (U) [!].smc", "zelda3.sfc", "F-Zero (U).zip", "ActRaiser.SFC",
+          "Chrono Trigger (U) [!].smc", "readme.txt", ".hidden.sfc", "Donkey Kong Country.sfc",
+          "Earthbound.smc", "Final Fantasy III (U) (V1.1).sfc", "Kirby Super Star.sfc",
+          "Mega Man X.smc", "Secret of Mana.smc", "Star Fox.sfc", "Super Metroid.sfc",
+          "Yoshi's Island.sfc", "Pilotwings.sfc", "Contra III.smc"}) {
+        std::ofstream(dir / name) << "x";
+    }
+    for (const char* sub : {"Hacks", "Translations", ".git", "PD"}) {
+        fs::create_directories(dir / sub);
+    }
+}
+
+} // namespace
+
+TEST_CASE("golden: LOAD GAME window") {
+    retroz::test::TempDir dir;
+    makeRomFolder(dir.path());
+    retroz::config::Settings settings;
+    settings.load.dir = retroz::platform::pathToUtf8(dir.path());
+    GuiHarness h(gui::WindowButtons::Sdl, settings);
+    const Frame game = fakeGame();
+    h.g.open(&game, true);
+    h.g.openWindow(WindowId::Load);
+    for (char c : std::string("sup")) h.g.key(GuiKey::Character, c);
+    h.g.mouseMoved(250, 215);
+    h.g.render();
+    // The folder's path (text at row 138 of the window) differs between machines; blank it.
+    Frame frame = h.g.frame();
+    const auto [wx, wy] = h.g.windowPosition(WindowId::Load);
+    for (int y = wy + 136; y <= wy + 143; ++y) {
+        for (int x = wx + 1; x < wx + 243; ++x) {
+            const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
+            frame.pixels[row * 256 + static_cast<std::size_t>(x)] = 0xFF000000u;
+        }
+    }
+    checkGolden("window_load", frame);
+}
+
+TEST_CASE("golden: CONFIG and MISC windows") {
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Input, "window_input");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Options, "window_options");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Video, "window_video_modes");
+        const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
+        h.g.mouseMoved(wx + 60, wy + 15); // the FILTERS tab
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_video_filters");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Sound, "window_sound");
+    }
+    {
+        GuiHarness h;
+        h.settings.paths.saves = "/home/player/.local/share/retroZ/retroZ/saves";
+        h.settings.paths.screenshots = "/home/player/Pictures/retroZ";
+        h.settings.paths.states = "/home/player/.local/share/retroZ/retroZ/saves";
+        h.settings.paths.bios = "/home/player/bios";
+        h.settings.paths.cores = "/usr/lib/libretro";
+        windowScene(h, WindowId::Paths, "window_paths");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Saves, "window_saves");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::Speed, "window_speed");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::GameKeys, "window_misc_keys");
+    }
+    {
+        GuiHarness h;
+        windowScene(h, WindowId::GuiOptions, "window_gui_options");
+    }
+    {
+        GuiHarness h;
+        h.g.setGameInfo({"Snes9x", "1.63 fae2fea0", "NON-COMMERCIAL", "SNES"});
+        windowScene(h, WindowId::About, "window_about");
+    }
+}
+
+TEST_CASE("golden: CORE OPTIONS window") {
+    const retro_variable vars[] = {
+        {"snes9x_region", "Console Region; auto|ntsc|pal"},
+        {"snes9x_aspect", "Preferred Aspect Ratio; 4:3|uncorrected|auto|ntsc|pal"},
+        {"snes9x_overclock", "SuperFX Overclocking; 100%|150%|200%"},
+        {"snes9x_audio_interpolation", "Audio Interpolation; gaussian|cubic|sinc|none|linear"},
+        {nullptr, nullptr},
+    };
+    retroz::CoreOptions options;
+    options.setFromVariables(vars);
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "Snes9x";
+    windowScene(h, WindowId::CoreOptions, "window_core_options");
+}
+
+TEST_CASE("golden: key prompt over the INPUT window") {
+    GuiHarness h;
+    const Frame game = fakeGame();
+    h.g.open(&game, true);
+    h.g.openWindow(WindowId::Input);
+    const auto [wx, wy] = h.g.windowPosition(WindowId::Input);
+    h.g.mouseMoved(wx + 50, wy + 104); // the UP box
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    REQUIRE(h.g.waitingForBinding());
+    render(h.g, "prompt_key");
+}
+
+TEST_CASE("golden: background effects") {
+    for (const auto& [effect, name] :
+         {std::pair{retroz::config::GuiEffect::Burn, "effect_burn"},
+          std::pair{retroz::config::GuiEffect::Smoke, "effect_smoke"},
+          std::pair{retroz::config::GuiEffect::WaterA, "effect_water_a"},
+          std::pair{retroz::config::GuiEffect::WaterB, "effect_water_b"}}) {
+        GuiHarness h;
+        h.settings.gui.effect = effect;
+        const Frame game = fakeGame();
+        h.g.open(&game, true);
+        h.g.key(GuiKey::Character, 'x');
+        h.g.mouseMoved(250, 215);
+        // Fire only starts after a random "match" (1 in 150 frames), so give it longer.
+        const int frames = effect == retroz::config::GuiEffect::Burn ? 900 : 120;
+        for (int i = 0; i < frames; ++i) h.g.render();
+        render(h.g, name);
+    }
 }

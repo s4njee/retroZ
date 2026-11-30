@@ -27,6 +27,9 @@ add_executable(retroz_tests
     unit/test_gui.cpp
     unit/test_gui_canvas.cpp
     unit/test_gui_golden.cpp
+    unit/test_gui_screens.cpp
+    unit/test_config.cpp
+    unit/test_file_list.cpp
     unit/test_gui_palette.cpp
     unit/test_input.cpp
     unit/test_lifecycle.cpp

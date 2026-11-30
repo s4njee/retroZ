@@ -30,6 +30,10 @@ struct SessionDirs {
 class Session final : public CoreListener {
 public:
     explicit Session(SessionDirs dirs);
+    // Where saves and BIOS files go from the next load on (SETUP PATHS).
+    void setDirs(SessionDirs dirs);
+    // DO NOT SAVE SRAM: when false, battery saves are loaded but never written.
+    void setSramWritable(bool writable) { sramWritable_ = writable; }
     ~Session() override;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -87,6 +91,7 @@ public:
 
 private:
     SessionDirs dirs_;
+    bool sramWritable_ = true;
     std::string systemDirUtf8_;
     std::string saveDirUtf8_;
 

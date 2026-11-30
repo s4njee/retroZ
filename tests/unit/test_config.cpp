@@ -1,0 +1,172 @@
+#include "TestUtil.h"
+#include "config/Ini.h"
+#include "config/Settings.h"
+#include "util/File.h"
+
+#include <doctest.h>
+
+#include <fstream>
+#include <string>
+
+using retroz::config::ConfigFile;
+using retroz::config::Ini;
+using retroz::config::Settings;
+using retroz::input::Binding;
+
+TEST_CASE("Ini parses sections, keys and comments, case-insensitively") {
+    std::vector<std::string> warnings;
+    const Ini ini = Ini::parse("\xEF\xBB\xBF; comment\n"
+                               "top = 1\n"
+                               "[GUI]\n"
+                               "  Snow =  1  \n"
+                               "# another comment\n"
+                               "path = C:\\Games\\SNES = fun\n"
+                               "garbage line\n"
+                               "[broken\n",
+                               &warnings);
+    CHECK(ini.get("", "top") == "1");
+    CHECK(ini.get("gui", "snow") == "1");
+    CHECK(ini.get("Gui", "SNOW") == "1");
+    CHECK(ini.get("gui", "path") == "C:\\Games\\SNES = fun"); // only the first '=' splits
+    CHECK_FALSE(ini.get("gui", "missing"));
+    REQUIRE(warnings.size() == 2);
+    CHECK(warnings[0].starts_with("line 7"));
+    CHECK(warnings[1].starts_with("line 8"));
+}
+
+TEST_CASE("Ini round-trips through serialize, keeping order") {
+    Ini ini;
+    ini.set("b", "x", "1");
+    ini.set("a", "y", "two words");
+    ini.set("b", "z", "");
+    ini.set("b", "x", "3"); // replaces in place
+    const std::string text = ini.serialize("header line");
+    CHECK(text == "; header line\n\n[b]\nx = 3\nz = \n\n[a]\ny = two words\n");
+    const Ini back = Ini::parse(text);
+    CHECK(back.get("b", "x") == "3");
+    CHECK(back.get("b", "z") == "");
+    CHECK(back.get("a", "y") == "two words");
+}
+
+TEST_CASE("Ini::merge lets later layers win") {
+    Ini global = Ini::parse("[gui]\nsnow = 1\neffect = 1\n");
+    global.merge(Ini::parse("[gui]\nsnow = 0\n[load]\ndir = /roms\n"));
+    CHECK(global.get("gui", "snow") == "0");
+    CHECK(global.get("gui", "effect") == "1");
+    CHECK(global.get("load", "dir") == "/roms");
+}
+
+TEST_CASE("default settings are ZSNES 1.51's") {
+    const Settings s;
+    CHECK(s.gui.colors.backgroundR == 15);
+    CHECK(s.gui.colors.backgroundB == 31);
+    CHECK(s.gui.colors.windowB == 25);
+    CHECK(s.gui.effect == retroz::config::GuiEffect::Snow);
+    CHECK(s.gui.mouseShadow);
+    CHECK(s.gui.escToMenu);
+    CHECK(s.gui.filteredGui);
+    CHECK_FALSE(s.gui.saveWindowPositions);
+    CHECK(s.input.turbo30hz);
+    CHECK_FALSE(s.input.allowOpposite);
+    CHECK(s.speed.emuSpeed == 29);
+    CHECK(s.speed.maxSkip == 9);
+    CHECK(s.speed.ffRatio == 8);
+    CHECK(s.saves.rewindStates == 8);
+    CHECK(s.saves.rewindFrames == 15);
+    CHECK(s.hotkeys[static_cast<std::size_t>(retroz::config::Hotkey::SaveState)] ==
+          Binding::key(59)); // F2
+}
+
+TEST_CASE("settings survive a round trip through INI") {
+    Settings s;
+    s.gui.colors.titleG = 42;
+    s.gui.effect = retroz::config::GuiEffect::Smoke;
+    s.gui.windowX[3] = -12;
+    s.load.dir = "/mnt/roms/snes";
+    s.recent.games[0] = {"Super Mario World", "/mnt/roms", "smw.sfc"};
+    s.recent.freeze = true;
+    s.input.players[1].device = 0;
+    s.input.players[0][retroz::config::Control::TurboA] = Binding::button(1, 3);
+    s.input.players[0][retroz::config::Control::Up] = Binding::axis(0, 1, true);
+    s.sound.volume = 37;
+    s.video.mode = 5;
+    s.coreOptions["snes9x"]["snes9x_region"] = "pal";
+
+    Settings back;
+    const auto warnings = retroz::config::apply(retroz::config::toIni(s), back);
+    CHECK(warnings.empty());
+    CHECK(back.gui.colors.titleG == 42);
+    CHECK(back.gui.effect == retroz::config::GuiEffect::Smoke);
+    CHECK(back.gui.windowX[3] == -12);
+    CHECK(back.load.dir == "/mnt/roms/snes");
+    CHECK(back.recent.games[0] == s.recent.games[0]);
+    CHECK(back.recent.freeze);
+    CHECK(back.input.players[1].device == 0);
+    CHECK(back.input.players == s.input.players);
+    CHECK(back.sound.volume == 37);
+    CHECK(back.video.mode == 5);
+    CHECK(back.coreOptions["snes9x"]["snes9x_region"] == "pal");
+}
+
+TEST_CASE("a bad value keeps the default for that key only, with a warning") {
+    Settings s;
+    const auto warnings = retroz::config::apply(Ini::parse("[gui]\n"
+                                                           "background_r = 99\n"
+                                                           "background_g = abc\n"
+                                                           "title_r = 5\n"
+                                                           "[sound]\nvolume = -1\n"
+                                                           "[player1]\nup = keyboard 5\n"),
+                                                s);
+    CHECK(warnings.size() == 4);
+    CHECK(s.gui.colors.backgroundR == 15);
+    CHECK(s.gui.colors.backgroundG == 10);
+    CHECK(s.gui.colors.titleR == 5);
+    CHECK(s.sound.volume == 100);
+    CHECK(s.input.players[0][retroz::config::Control::Up] == Binding::key(82));
+}
+
+TEST_CASE("ConfigFile saves and loads, and overlays later files") {
+    retroz::test::TempDir dir;
+    const ConfigFile file(dir / "retroz.cfg");
+    Settings s;
+    s.gui.mouseShadow = false;
+    s.load.dir = "/roms";
+    REQUIRE(file.save(s).empty());
+
+    Settings loaded;
+    file.load(loaded);
+    CHECK_FALSE(loaded.gui.mouseShadow);
+    CHECK(loaded.load.dir == "/roms");
+
+    std::ofstream(dir / "game.cfg") << "[gui]\nmouse_shadow = 1\n";
+    ConfigFile::overlay(dir / "game.cfg", loaded);
+    CHECK(loaded.gui.mouseShadow);
+    CHECK(loaded.load.dir == "/roms");
+
+    Settings missing;
+    ConfigFile(dir / "nope.cfg").load(missing); // no file: defaults stay
+    CHECK(missing.gui.mouseShadow);
+}
+
+TEST_CASE("bindings serialize, parse and name themselves like ZSNES") {
+    for (const Binding& b :
+         {Binding{}, Binding::key(4), Binding::button(0, 0), Binding::button(3, 10),
+          Binding::axis(1, 1, true), Binding::axis(0, 4, false)}) {
+        const auto parsed = Binding::parse(b.serialize());
+        REQUIRE(parsed);
+        CHECK(*parsed == b);
+    }
+    CHECK_FALSE(Binding::parse("pad 0 button 1"));
+    CHECK_FALSE(Binding::parse("key"));
+    CHECK_FALSE(Binding::parse("pad 1 axis 1 *"));
+
+    CHECK(Binding{}.shortName() == "---");
+    CHECK(Binding::key(41).shortName() == "ESC");          // SDL_SCANCODE_ESCAPE
+    CHECK(Binding::key(4).shortName() == " A ");           // SDL_SCANCODE_A
+    CHECK(Binding::key(82).shortName() == "UP ");          // SDL_SCANCODE_UP
+    CHECK(Binding::key(229).shortName() == "RSH");         // SDL_SCANCODE_RSHIFT
+    CHECK(Binding::key(58).shortName() == "F1 ");          // SDL_SCANCODE_F1
+    CHECK(Binding::key(67).shortName() == "F10");          // SDL_SCANCODE_F10
+    CHECK(Binding::button(0, 0).shortName() == "1A ");     // pad 1, south
+    CHECK(Binding::axis(1, 1, true).shortName() == "2LU"); // pad 2, left stick up
+}

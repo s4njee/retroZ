@@ -3,6 +3,8 @@
 #include "gui/Gui.h"
 
 #include "gui/Background.h"
+#include "gui/screens/Screens.h"
+#include "platform/Platform.h"
 #include "util/Log.h"
 
 #include <algorithm>
@@ -13,15 +15,18 @@
 namespace retroz::gui {
 namespace {
 
-// GUIwinposxo, GUIwinposyo, GUIwinsizex, GUIwinsizey (index 0 unused).
-constexpr std::array<int, 22> kPosX{0,  6,  65, 33, 42, 5, 34, 6,  64, 8,  5,
-                                    33, 56, 64, 56, 5,  3, 28, 48, 6,  28, 53};
-constexpr std::array<int, 22> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30, 30, 20,
-                                    20, 60, 30, 60, 20, 20, 60, 60, 20, 30, 20};
-constexpr std::array<int, 22> kSizeX{0,   244, 126, 205, 180, 245, 188, 244, 128, 240, 245,
-                                     190, 144, 128, 144, 246, 250, 200, 160, 244, 200, 150};
-constexpr std::array<int, 22> kSizeY{0,   190, 68, 192, 190, 190, 188, 191, 40,  170, 150,
-                                     190, 42,  40, 42,  190, 190, 120, 100, 190, 168, 180};
+// GUIwinposxo, GUIwinposyo, GUIwinsizex, GUIwinsizey (index 0 unused). The last entry is
+// retroZ's core options window, sized like ZSNES's larger windows.
+constexpr std::array<int, kWindowCount> kPosX{0,  6,  65, 33, 42, 5,  34, 6, 64, 8,  5, 33,
+                                              56, 64, 56, 5,  3,  28, 48, 6, 28, 53, 6};
+constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30, 30, 20, 20,
+                                              60, 30, 60, 20, 20, 60, 60, 20, 30, 20, 20};
+constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188, 244,
+                                               128, 240, 245, 190, 144, 128, 144, 246,
+                                               250, 200, 160, 244, 200, 150, 244};
+constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191,
+                                               40,  170, 150, 190, 42,  40,  42,  190,
+                                               190, 120, 100, 190, 168, 180, 190};
 
 std::size_t index(WindowId id) { return static_cast<std::size_t>(id); }
 
@@ -43,39 +48,66 @@ WindowGeometry defaultWindowGeometry(WindowId id) {
     return {kPosX[i], kPosY[i], kSizeX[i], kSizeY[i]};
 }
 
-Gui::Gui(GuiHost& host, GuiOptions options) : host_(host) {
+int Screen::height() const { return kSizeY[index(id())]; }
+
+static_assert(std::tuple_size_v<decltype(config::Settings::Gui::windowX)> == kWindowCount);
+
+Gui::Gui(GuiHost& host, config::Settings& settings, WindowButtons buttons)
+    : host_(host), settings_(settings), buttons_(buttons) {
     frame_.width = kGuiWidth;
     frame_.height = kGuiHeight;
     frame_.pixels.assign(static_cast<std::size_t>(kGuiWidth) * kGuiHeight, 0xFF000000u);
     for (std::size_t i = 1; i < windowPos_.size(); ++i) windowPos_[i] = {kPosX[i], kPosY[i]};
-    setOptions(options);
+    for (std::size_t i = 1; i < screens_.size(); ++i) {
+        screens_[i] = createScreen(static_cast<WindowId>(i));
+    }
+    if (settings_.gui.saveWindowPositions) {
+        for (std::size_t i = 1; i < windowPos_.size(); ++i) {
+            if (settings_.gui.windowX[i] != 0 || settings_.gui.windowY[i] != 0) {
+                windowPos_[i] = {settings_.gui.windowX[i], settings_.gui.windowY[i]};
+            }
+        }
+    }
+    paletteChanged();
+    refreshRecentMenu();
     buildBackground(background_, nullptr);
 }
 
-void Gui::setOptions(const GuiOptions& options) {
-    options_ = options;
-    palette_ = toXrgb8888(buildPalette565(options_.colors));
+Gui::~Gui() = default;
+
+void Gui::paletteChanged() { palette_ = toXrgb8888(buildPalette565(settings_.gui.colors)); }
+
+Screen& Gui::screen(WindowId id) { return *screens_[index(id)]; }
+
+std::pair<int, int> Gui::windowPosition(WindowId id) const {
+    const WindowState& p = windowPos_[index(id)];
+    return {p.x, p.y};
 }
 
 void Gui::open(const video::Frame* game, bool gameLoaded) {
     gameLoaded_ = gameLoaded;
     menuBar_.setGameLoaded(gameLoaded);
+    refreshRecentMenu();
     buildBackground(background_, game);
     if (isChristmas()) snow_.setChristmas(true); // OkaySC stays set, as in ZSNES
 
     messageTicks_ = 0;
-    hold_ = 0;
+    hold_ = Hold::None;
     pressedButtonId_ = 0;
     windowButtonPressed_ = 0;
     mouseDown_ = false;
     clickHandled_ = false;
 
-    if (!windowOrder_.empty() || options_.escToMenu == 2) {
+    // StartGUI: with no window open, esctomenu opens the GAME menu; otherwise the menu stays
+    // as it was.
+    if (!windowOrder_.empty()) {
         menu_ = MenuId::None;
-    } else if (options_.escToMenu == 1) {
+    } else if (settings_.gui.escToMenu) {
         menu_ = MenuId::Game;
         row_ = 0;
     }
+    // An open Load window rereads its directory (GetLoadData).
+    if (isOpen(WindowId::Load)) screen(WindowId::Load).opened(*this);
 }
 
 void Gui::showMessage(std::string_view text, unsigned ticks) {
@@ -99,8 +131,33 @@ void Gui::mouseMoved(int x, int y) {
 }
 
 void Gui::mouseButton(bool down) {
+    if (waitingForBinding()) return;
     mouseDown_ = down;
     processMouse(false);
+}
+
+void Gui::holdButton(int x1, int y1, int x2, int y2, int id) {
+    hold_ = Hold::Button;
+    holdX1_ = x1;
+    holdY1_ = y1;
+    holdX2_ = x2;
+    holdY2_ = y2;
+    holdId_ = id;
+}
+
+void Gui::holdBox(int x1, int y1, int x2, int y2) {
+    hold_ = Hold::Box;
+    holdX1_ = x1;
+    holdY1_ = y1;
+    holdX2_ = x2;
+    holdY2_ = y2;
+}
+
+void Gui::holdSlider(int x1, int x2, int y) {
+    hold_ = Hold::Slider;
+    holdX1_ = x1;
+    holdX2_ = x2;
+    holdY1_ = holdY2_ = y;
 }
 
 void Gui::processMouse(bool moved) {
@@ -123,11 +180,11 @@ void Gui::processMouse(bool moved) {
     if (!mouseDown_) {
         // Button released.
         clickHandled_ = false;
-        hold_ = 0;
+        hold_ = Hold::None;
         const bool inButtonRow = mouseY_ >= 3 && mouseY_ <= 13;
         if (windowButtonPressed_ == 1) {
             windowButtonPressed_ = 0;
-            const int bottom = options_.buttons == WindowButtons::Sdl ? 13 : 7;
+            const int bottom = buttons_ == WindowButtons::Sdl ? 13 : 7;
             if (mouseY_ >= 3 && mouseY_ <= bottom && mouseX_ >= 233 && mouseX_ <= 242) {
                 host_.toggleFullscreen();
             }
@@ -156,7 +213,7 @@ void Gui::processMouse(bool moved) {
         } else if (onMenuItem_ == 1) {
             tryMenuItem();
         } else if (mouseY_ >= 3 && mouseY_ <= 14 && mouseX_ >= 233 && mouseX_ <= 242) {
-            windowButtonPressed_ = options_.buttons == WindowButtons::Sdl || mouseY_ <= 8 ? 1 : 3;
+            windowButtonPressed_ = buttons_ == WindowButtons::Sdl || mouseY_ <= 8 ? 1 : 3;
         } else if (mouseY_ >= 3 && mouseY_ <= 14 && mouseX_ >= 244 && mouseX_ <= 253) {
             windowButtonPressed_ = 2;
         } else if (mouseY_ <= 15) {
@@ -175,7 +232,7 @@ void Gui::processMouse(bool moved) {
                 const WindowState& p = windowPos_[index(id)];
                 const WindowGeometry g = defaultWindowGeometry(id);
                 return p.x < mouseX_ && p.y < mouseY_ && p.x + g.width > mouseX_ &&
-                       p.y + g.height + 10 > mouseY_;
+                       p.y + screen(id).height() + 10 > mouseY_;
             };
             const WindowId top = windowOrder_.back();
             if (hit(top)) {
@@ -195,20 +252,38 @@ void Gui::processMouse(bool moved) {
             }
         }
     }
+    runHolds();
+}
 
-    // Holds continue while the button is down.
-    if (hold_ == 1 && !windowOrder_.empty()) {
+void Gui::runHolds() {
+    if (hold_ == Hold::None || windowOrder_.empty()) return;
+    const WindowId top = windowOrder_.back();
+    WindowState& p = windowPos_[index(top)];
+    switch (hold_) {
+    case Hold::Move:
         if (mouseY_ < 16) mouseY_ = 16;
-        WindowState& p = windowPos_[index(windowOrder_.back())];
         p.x = mouseX_ - holdStartX_ + holdWinX_;
         p.y = mouseY_ - holdStartY_ + holdWinY_;
-    } else if (hold_ == 4 && !windowOrder_.empty()) {
-        const WindowState& p = windowPos_[index(windowOrder_.back())];
+        break;
+    case Hold::Slider:
+        // The pointer sticks to the slider row, within the track.
+        mouseY_ = p.y + holdY1_;
+        mouseX_ = std::clamp(mouseX_, p.x + holdX1_, p.x + holdX2_);
+        screen(top).click(*this, mouseX_ - p.x, mouseY_ - p.y);
+        break;
+    case Hold::Box:
+        mouseX_ = std::clamp(mouseX_, p.x + holdX1_, p.x + holdX2_);
+        mouseY_ = std::clamp(mouseY_, p.y + holdY1_, p.y + holdY2_);
+        screen(top).drag(*this, mouseX_ - p.x, mouseY_ - p.y);
+        break;
+    case Hold::Button: {
         const int rx = mouseX_ - p.x;
         const int ry = mouseY_ - p.y;
-        const bool inside = rx >= buttonHold_.x1 && ry >= buttonHold_.y1 && rx <= buttonHold_.x2 &&
-                            ry <= buttonHold_.y2;
-        pressedButtonId_ = inside ? buttonHold_.id : 0;
+        const bool inside = rx >= holdX1_ && ry >= holdY1_ && rx <= holdX2_ && ry <= holdY2_;
+        pressedButtonId_ = inside ? holdId_ : 0;
+        break;
+    }
+    case Hold::None: break;
     }
 }
 
@@ -216,47 +291,33 @@ void Gui::clickTopWindow(int relX, int relY) {
     const WindowId top = windowOrder_.back();
     const WindowGeometry g = defaultWindowGeometry(top);
     if (hitsCloseIcon(relX, relY, g.width)) {
-        closeTopWindow(false);
+        closeWindow(top);
         return;
     }
     if (hitsTitleBar(relY)) {
-        hold_ = 1;
+        hold_ = Hold::Move;
         holdWinX_ = windowPos_[index(top)].x;
         holdWinY_ = windowPos_[index(top)].y;
         holdStartX_ = mouseX_;
         holdStartY_ = mouseY_;
         return;
     }
-    if (top == WindowId::Reset) {
-        // DisplayGUIResetClick: GUIPHoldbutton for YES (2) and NO (3).
-        for (const ButtonHold& b :
-             {ButtonHold{20, 30, 56, 41, 2}, ButtonHold{80, 30, 116, 41, 3}}) {
-            if (relX >= b.x1 && relY >= b.y1 && relX <= b.x2 && relY <= b.y2) {
-                buttonHold_ = b;
-                hold_ = 4;
-            }
-        }
-    }
+    screen(top).click(*this, relX, relY);
 }
 
 void Gui::releaseButton() {
     const int id = std::exchange(pressedButtonId_, 0);
-    buttonHold_ = {};
-    switch (id) {
-    case 2: // GUIProcReset, YES
-        closeTopWindow(false);
-        host_.resetGame();
-        break;
-    case 3: // GUIProcReset, NO
-        closeTopWindow(false);
-        break;
-    default: break;
-    }
+    if (id != 0 && !windowOrder_.empty()) screen(windowOrder_.back()).buttonReleased(*this, id);
 }
 
 // --- Windows ----------------------------------------------------------------------------------
 
+bool Gui::isOpen(WindowId id) const {
+    return std::find(windowOrder_.begin(), windowOrder_.end(), id) != windowOrder_.end();
+}
+
 void Gui::openWindow(WindowId id) {
+    if (!screens_[index(id)]) return; // not in retroZ yet
     // CheckMenuItemHelp: close the menu, then open the window or bring it to the front.
     previousMenu_ = menu_;
     menu_ = MenuId::None;
@@ -264,37 +325,78 @@ void Gui::openWindow(WindowId id) {
         it != windowOrder_.end()) {
         windowOrder_.erase(it);
         windowOrder_.push_back(id);
-        return;
+    } else {
+        windowOrder_.push_back(id);
+        if (!settings_.gui.saveWindowPositions) {
+            windowPos_[index(id)] = {kPosX[index(id)], kPosY[index(id)]};
+        }
     }
-    windowOrder_.push_back(id);
-    windowPos_[index(id)] = {kPosX[index(id)], kPosY[index(id)]}; // savewinpos = 0
+    screen(id).opened(*this);
 }
 
-void Gui::closeTopWindow(bool restoreMenu) {
-    if (windowOrder_.empty()) return;
-    windowOrder_.pop_back();
-    hold_ = 0;
+void Gui::closeWindow(WindowId id, bool restoreMenu) {
+    const auto it = std::find(windowOrder_.begin(), windowOrder_.end(), id);
+    if (it == windowOrder_.end()) return;
+    windowOrder_.erase(it);
+    hold_ = Hold::None;
+    pressedButtonId_ = 0;
     if (restoreMenu && windowOrder_.empty()) menu_ = previousMenu_;
+    saveWindowPositions();
+}
+
+void Gui::saveWindowPositions() {
+    if (!settings_.gui.saveWindowPositions) return;
+    for (std::size_t i = 1; i < windowPos_.size(); ++i) {
+        settings_.gui.windowX[i] = windowPos_[i].x;
+        settings_.gui.windowY[i] = windowPos_[i].y;
+    }
 }
 
 // --- Menus ------------------------------------------------------------------------------------
+
+void Gui::refreshRecentMenu() {
+    std::vector<std::string> names;
+    names.reserve(settings_.recent.games.size());
+    for (const auto& g : settings_.recent.games) names.push_back(g.name);
+    menuBar_.setRecent(names, settings_.recent.freeze);
+}
+
+void Gui::loadRecent(int slot) {
+    // loadquickfname.
+    auto& games = settings_.recent.games;
+    const config::RecentGame game = games[static_cast<std::size_t>(slot)];
+    if (game.empty()) return;
+    const auto path = platform::pathFromUtf8(game.dir) / platform::pathFromUtf8(game.file);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        showMessage("FILE NOT FOUND.");
+        return;
+    }
+    if (slot != 0 || !settings_.recent.freeze) {
+        // Move the entry to the top.
+        std::rotate(games.begin(), games.begin() + slot, games.begin() + slot + 1);
+        refreshRecentMenu();
+    }
+    if (!windowOrder_.empty()) menu_ = previousMenu_;
+    host_.loadGame(path);
+}
 
 void Gui::tryMenuItem() {
     switch (menu_) {
     case MenuId::Recent:
         if (row_ <= 9) {
-            notAvailable("RECENT GAMES");
+            loadRecent(row_);
         } else if (row_ == 11) {
-            auto& item = menuBar_.menu(MenuId::Recent).items[11];
-            const bool frozen = item.text.substr(12, 4) == " ON ";
-            item.text.replace(12, 4, frozen ? " OFF" : " ON ");
-        } else if (row_ == 12) {
-            notAvailable("CLEAR ALL DATA");
+            settings_.recent.freeze = !settings_.recent.freeze;
+            refreshRecentMenu();
+        } else if (row_ == 12 && !settings_.recent.freeze) {
+            settings_.recent.games = {};
+            refreshRecentMenu();
         }
         break;
     case MenuId::Game:
         if (row_ == 0) {
-            showMessage("DRAG A GAME ONTO THE WINDOW TO LOAD IT.");
+            openWindow(WindowId::Load);
         } else if (row_ == 8) {
             host_.quit();
         } else if (gameLoaded_) {
@@ -302,18 +404,25 @@ void Gui::tryMenuItem() {
                 host_.resumeGame();
             } else if (row_ == 2) {
                 openWindow(WindowId::Reset);
-                resetChoice_ = 1;
             } else if (row_ == 4 || row_ == 5 || row_ == 6) {
                 notAvailable("SAVE STATES");
             }
         }
         break;
     case MenuId::Config: {
-        static constexpr std::array<const char*, 11> kNames{
-            "INPUT", "",      "DEVICES", "CHIP CFG", "",     "OPTIONS",
-            "VIDEO", "SOUND", "PATHS",   "SAVES",    "SPEED"};
-        if (row_ >= 0 && row_ < 11 && kNames[static_cast<std::size_t>(row_)][0] != '\0') {
-            notAvailable(kNames[static_cast<std::size_t>(row_)]);
+        // Row -> window, as GUICheckMenuItem; retroZ's CORE OPTS follows SPEED.
+        static constexpr std::array<WindowId, 13> kWindows{
+            WindowId::Input,      WindowId::None,    WindowId::AddOns, WindowId::ChipConfig,
+            WindowId::None,       WindowId::Options, WindowId::Video,  WindowId::Sound,
+            WindowId::Paths,      WindowId::Saves,   WindowId::Speed,  WindowId::None,
+            WindowId::CoreOptions};
+        if (row_ < 0 || row_ >= static_cast<int>(kWindows.size())) break;
+        const WindowId id = kWindows[static_cast<std::size_t>(row_)];
+        if (id == WindowId::None) break;
+        if (screens_[index(id)]) {
+            openWindow(id);
+        } else {
+            notAvailable(trimmedItem(menuBar_.menu(MenuId::Config), row_));
         }
         break;
     }
@@ -322,11 +431,22 @@ void Gui::tryMenuItem() {
         break;
     case MenuId::NetPlay: break; // greyed out, as in ZSNES 1.51
     case MenuId::Misc: {
-        static constexpr std::array<const char*, 7> kNames{
-            "MISC KEYS", "GUI OPTS", "MOVIE OPT", "KEY COMB.", "SAVE CFG", "", "ABOUT"};
+        static constexpr std::array<WindowId, 7> kWindows{
+            WindowId::GameKeys, WindowId::GuiOptions, WindowId::Movie, WindowId::Combo,
+            WindowId::None,     WindowId::None,       WindowId::About};
         if (row_ == 2 && !gameLoaded_) break;
-        if (row_ >= 0 && row_ < 7 && kNames[static_cast<std::size_t>(row_)][0] != '\0') {
-            notAvailable(kNames[static_cast<std::size_t>(row_)]);
+        if (row_ == 4) {
+            host_.saveConfig();
+            showMessage("CONFIGURATION FILES SAVED.");
+            break;
+        }
+        if (row_ < 0 || row_ >= static_cast<int>(kWindows.size())) break;
+        const WindowId id = kWindows[static_cast<std::size_t>(row_)];
+        if (id == WindowId::None) break;
+        if (screens_[index(id)]) {
+            openWindow(id);
+        } else {
+            notAvailable(trimmedItem(menuBar_.menu(MenuId::Misc), row_));
         }
         break;
     }
@@ -334,25 +454,44 @@ void Gui::tryMenuItem() {
     }
 }
 
+// --- Key prompt -------------------------------------------------------------------------------
+
+void Gui::promptBinding(std::vector<std::string> lines, BindingAnswer answer, bool large) {
+    promptLines_ = std::move(lines);
+    promptAnswer_ = std::move(answer);
+    promptLarge_ = large;
+    mouseDown_ = false;
+    hold_ = Hold::None;
+    pressedButtonId_ = 0;
+}
+
+void Gui::bindingPressed(std::optional<input::Binding> binding) {
+    if (!promptAnswer_) return;
+    BindingAnswer answer = std::exchange(promptAnswer_, {});
+    promptLines_.clear();
+    answer(*this, binding); // may open the next prompt
+}
+
 // --- Keyboard ---------------------------------------------------------------------------------
 
 void Gui::key(GuiKey key, char character) {
+    if (waitingForBinding()) return;
     const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
     if (menu_ != MenuId::None) {
         menuKey(key, key == GuiKey::Character ? upper : '\0');
         return;
     }
-    if (key == GuiKey::Escape) {
-        if (windowOrder_.empty()) {
-            if (gameLoaded_) host_.resumeGame();
-        } else {
-            closeTopWindow(true);
-        }
+    if (windowOrder_.empty()) {
+        if (key == GuiKey::Escape && gameLoaded_) host_.resumeGame();
         return;
     }
-    if (!windowOrder_.empty()) {
-        windowKey(windowOrder_.back(), key, key == GuiKey::Character ? upper : '\0');
+    Screen& top = screen(windowOrder_.back());
+    if (key == GuiKey::Escape && !top.wantsEscape()) {
+        closeWindow(top.id(), true);
+        return;
     }
+    top.key(*this, key, key == GuiKey::Character ? character : '\0',
+            key == GuiKey::Character ? upper : '\0');
 }
 
 void Gui::menuKey(GuiKey key, char upper) {
@@ -420,7 +559,8 @@ void Gui::menuKey(GuiKey key, char upper) {
                 {'S', 7},
                 {'P', 8},
                 {'A', 9},
-                {'E', 10}});
+                {'E', 10},
+                {'T', 12}});
         break;
     case MenuId::Cheat: select({{'A', 0}, {'B', 1}, {'S', 2}}); break;
     case MenuId::Misc: select({{'K', 0}, {'U', 1}, {'O', 2}, {'E', 3}, {'S', 4}, {'A', 6}}); break;
@@ -469,67 +609,67 @@ void Gui::menuKey(GuiKey key, char upper) {
     }
 }
 
-void Gui::windowKey(WindowId id, GuiKey key, char upper) {
-    if (id != WindowId::Reset) return;
-    // GUIResetKeys.
-    if (key == GuiKey::Left) resetChoice_ = 0;
-    if (key == GuiKey::Right) resetChoice_ = 1;
-    bool yes = upper == 'Y';
-    bool no = upper == 'N';
-    if (key == GuiKey::Enter) (resetChoice_ == 0 ? yes : no) = true;
-    if (yes) {
-        closeTopWindow(false);
-        host_.resetGame();
-    } else if (no) {
-        closeTopWindow(true); // the keyboard path reopens the menu; the mouse path doesn't
-    }
-}
-
 // --- Drawing ----------------------------------------------------------------------------------
-
-void Gui::drawResetWindow(const WindowStyle& style) {
-    WindowPainter p(canvas_, style);
-    // The red box marks the keyboard choice.
-    const std::uint8_t red = style.colorAdd == 0 ? 224 : 225;
-    if (resetChoice_ != 0) {
-        p.fill(79, 29, 118, 42, red);
-    } else {
-        p.fill(19, 29, 58, 42, red);
-    }
-    const std::uint8_t base = p.buttonTextBase();
-    p.button(20, 30, 56, 41, "YES", pressedButtonId_ == 2, base);
-    p.button(80, 30, 116, 41, "NO", pressedButtonId_ == 3, base);
-    p.textYellow(6, 16, "RESET: ARE YOU SURE ?");
-}
-
-void Gui::drawWindow(WindowId id, int depth) {
-    const WindowState& pos = windowPos_[index(id)];
-    const WindowGeometry g = defaultWindowGeometry(id);
-    switch (id) {
-    case WindowId::Reset:
-        drawResetWindow(
-            drawWindowFrame(canvas_, pos.x, pos.y, g.width, g.height, depth, "RESET GAME"));
-        break;
-    default: drawWindowFrame(canvas_, pos.x, pos.y, g.width, g.height, depth, ""); break;
-    }
-}
 
 void Gui::render() {
     canvas_ = background_; // GUIUnBuffer
 
-    if (options_.snow) snow_.draw(canvas_);
     for (; pendingTicks_ > 0; --pendingTicks_) {
-        snow_.tick();
+        ++snowMover_;
         if (messageTicks_ > 0) --messageTicks_;
+        if (doubleClickTicks_ > 0) --doubleClickTicks_;
+        if (scrollTimer1_ > 0) --scrollTimer1_;
+        flash_ = (flash_ + 1) & 0x0F;
+        for (const WindowId id : windowOrder_) screen(id).tick(*this);
+    }
+    // ZSNES polls the mouse once per frame, so holds (auto-scrolling, sliders) keep going
+    // while the pointer is still.
+    if (mouseDown_) runHolds();
+
+    if (settings_.gui.effect == config::GuiEffect::Snow) {
+        // DrawSnow draws, then catches up on SnowMover, which counts ticks even while another
+        // effect is chosen.
+        snow_.draw(canvas_);
+        for (; snowMover_ > 0; --snowMover_) snow_.tick();
+    } else {
+        effects_.draw(canvas_, settings_.gui.effect);
     }
 
     // DisplayBoxes: back to front; the front window has depth 0.
     const int count = static_cast<int>(windowOrder_.size());
-    for (int i = 0; i < count; ++i)
-        drawWindow(windowOrder_[static_cast<std::size_t>(i)], count - 1 - i);
+    for (int i = 0; i < count; ++i) {
+        const WindowId id = windowOrder_[static_cast<std::size_t>(i)];
+        Screen& s = screen(id);
+        const WindowState& pos = windowPos_[index(id)];
+        const WindowGeometry g = defaultWindowGeometry(id);
+        const WindowStyle style =
+            drawWindowFrame(canvas_, pos.x, pos.y, g.width, s.height(), count - 1 - i, s.title());
+        WindowPainter painter(canvas_, style);
+        s.draw(*this, painter);
+    }
 
-    menuBar_.draw(canvas_, menu_, row_, windowButtonPressed_, options_.buttons);
-    if (mouseVisible_) canvas_.mousePointer(mouseX_, mouseY_, options_.mouseShadow);
+    menuBar_.draw(canvas_, menu_, row_, windowButtonPressed_, buttons_);
+    if (waitingForBinding()) {
+        // guipresstest(b): a plain box over everything, and no pointer.
+        const int x1 = promptLarge_ ? 65 : 75;
+        const int y1 = promptLarge_ ? 80 : 95;
+        const int x2 = promptLarge_ ? 194 : 180;
+        const int y2 = promptLarge_ ? 126 : 131;
+        canvas_.box(x1, y1, x2, y2, 160);
+        canvas_.box(x1, y1, x2, y1, 162);
+        canvas_.box(x1, y1, x1, y2, 161);
+        canvas_.box(x2, y1, x2, y2, 159);
+        canvas_.box(x1, y2, x2, y2, 158);
+        int y = y1 + 5;
+        for (const std::string& line : promptLines_) {
+            const std::string text = toGuiText(line);
+            canvas_.menuText(x1 + 6, y + 1, text, 220 - 15);
+            canvas_.menuText(x1 + 5, y, text, 220);
+            y += 10;
+        }
+    } else if (mouseVisible_) {
+        canvas_.mousePointer(mouseX_, mouseY_, settings_.gui.mouseShadow);
+    }
     if (messageTicks_ > 0) {
         canvas_.menuText(21, 211, message_, 50);
         canvas_.menuText(20, 210, message_, 63);

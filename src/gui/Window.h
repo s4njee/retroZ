@@ -57,6 +57,15 @@ public:
     void textYellow(int x, int y, std::string_view s);
     // GUIDisplayTextG: green value text.
     void textGreen(int x, int y, std::string_view s);
+    // A label for a setting retroZ can't honor: the shadow color only, so it reads as greyed
+    // out (a retroZ addition; ZSNES hid such settings instead).
+    void textDisabled(int x, int y, std::string_view s, int underlinePos = -1);
+    // GUIOuttextwin2 / GUIOuttextwin2l: text in one color, at most `maxChars` characters.
+    void textColor(int x, int y, std::string_view s, std::uint8_t color, int maxChars = -1);
+    // DrawGUIWinBox2: `rows` lines from x1 to x2+1 starting at row y, one shade lighter in
+    // windows that aren't in front (the Load window's cursor bar).
+    void listHighlight(int x1, int x2, int y, int rows, std::uint8_t color);
+    bool front() const { return style_.colorAdd == 0; }
 
     // The text color DrawGUIButton starts from (GUItextcolor): 220 in the front window.
     std::uint8_t buttonTextBase() const { return style_.colorAdd == 0 ? 220 : 211; }
@@ -67,10 +76,12 @@ public:
                 std::uint8_t textBase, int dx = 0, int dy = 0);
 
     // GUIDisplayCheckbox / GUIDisplayCheckboxu: a check box with its label at (x+15, y+5).
-    void checkbox(int x, int y, bool checked, std::string_view label, int underlinePos = -1);
+    void checkbox(int x, int y, bool checked, std::string_view label, int underlinePos = -1,
+                  bool enabled = true);
 
     // GUIDisplayButtonHoleTu: a radio button with its label at (x+15, y+3).
-    void radio(int x, int y, bool selected, std::string_view label, int underlinePos = -1);
+    void radio(int x, int y, bool selected, std::string_view label, int underlinePos = -1,
+               bool enabled = true);
 
     // GUIDrawSlider: a horizontal track from minX to minX+width at row y, the thumb `position`
     // pixels along it, and the value in green after the track.

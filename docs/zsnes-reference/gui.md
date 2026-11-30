@@ -6,7 +6,7 @@ retroZ's GUI is a port of the ZSNES 1.51 GUI code (`src/gui/*.asm`, `*.inc`), no
 
 - 8-bit palette indices in a buffer **288 bytes wide** with a **16-byte left margin** (`vidbuffer`). GUI pixel (x, y) is byte `y*288 + x + 16`.
 - The screen shows rows **1..224**, columns 16..271. Row 0 is never visible (like SNES line 0), which is why the menu bar is drawn from y = 1.
-- Each frame: restore the backdrop (`GUIUnBuffer`) → snow (`DrawSnow`) → windows back to front (`DisplayBoxes`) → menu bar (`DisplayMenu`) → pointer (`DrawMouse`) → message line → convert through the palette (`vidpastecopyscr`).
+- Each frame: restore the backdrop (`GUIUnBuffer`) → background effect (`DrawSnow`, `DrawWater`, `DrawBurn` or `DrawSmoke`) → windows back to front (`DisplayBoxes`) → menu bar (`DisplayMenu`) → pointer (`DrawMouse`) or key prompt → message line → convert through the palette (`vidpastecopyscr`).
 - The modern ZSNES builds (Windows/SDL) use the 16-bit palette `GUISetPal16`, giving RGB565 colors. retroZ uses that one, expanding to 8 bits per channel by bit replication.
 
 ## Backdrop
@@ -41,7 +41,24 @@ When the GUI opens, every pixel of the last game frame becomes `table[(R5 + G5 +
 
 ## Timing
 
-The GUI clock runs at **36 Hz** (`GUI36hzcall`). Snow: the first flake starts falling after 30 s in the GUI, then one more every 18 ticks (½ s) up to 200; the snow state persists between GUI visits. Messages (`GUICTimer`) last 50 ticks. On 25 December a sleigh crosses once all 200 flakes are falling.
+The GUI clock runs at **36 Hz** (`GUI36hzcall`). Snow: the first flake starts falling after 30 s in the GUI, then one more every 18 ticks (½ s) up to 200; the snow state persists between GUI visits. Snow only moves while it is the chosen effect, then catches up (`SnowMover`). Messages (`GUICTimer`) last 50 ticks. On 25 December a sleigh crosses once all 200 flakes are falling. The other effects advance once per drawn frame, not per tick. The text cursors blink with `GUILDFlash` (a 16-tick cycle); double clicks must land within 30 ticks (`GUIDClickTL`).
+
+## Windows
+
+Each ZSNES window is a class in `src/gui/screens/` with ZSNES's three entry points: its drawing (`DisplayGUI*`), its click handler (`DisplayGUI*Click`) and its keys (`GUI*Keys`). The controller (`Gui`) owns the window stack, the menus and ZSNES's mouse holds:
+
+| ZSNES | retroZ | Used for |
+|---|---|---|
+| `GUIHold` 1 | window move | dragging a title bar |
+| `GUIHold` 4, `GUIPHoldbutton` | `holdButton` | buttons: drawn pressed while the pointer stays on them, act on release |
+| `GUIHold` 3, `GUIWindowMove` | `holdBox` | lists and scroll bars: the window's `drag` runs every frame with the pointer clamped to the box |
+| `GUIHold` 2, 5, 6, 7 | `holdSlider` | sliders: the window's click handler runs every frame with the pointer pinned to the slider's row |
+
+As in ZSNES, holds run once per frame even when the mouse is still, which is what makes held scroll arrows repeat (`GUIScrolTim1/2`: a step, then pauses of 3, 3, 3, 2, 2, 2 ticks, then one step per tick).
+
+`guipresstest` (a key box was clicked) and `guipresstestb` (INPUT's SET KEYS) were blocking loops in ZSNES. retroZ draws the same box over the GUI and hands the next key or gamepad control to the window; Esc or F1 clears the binding (or skips it, in SET KEYS).
+
+What retroZ changes in the windows, and why, is in [divergences.md](divergences.md).
 
 ## Quirks reproduced on purpose
 
@@ -53,4 +70,4 @@ The GUI clock runs at **36 Hz** (`GUI36hzcall`). Snow: the first flake starts fa
 
 ## Not yet compared with real ZSNES
 
-Everything above comes from the source. Pixel comparison against screenshots of ZSNES 1.51 itself (plan.md E2.1) is still to do; the golden images in `tests/golden/` are retroZ's own renders and catch regressions only.
+Everything above comes from the source. Pixel comparison against screenshots of ZSNES 1.51 itself (plan.md E2.1) is still to do; the golden images in `tests/golden/` are retroZ's own renders and catch regressions only. The background effects use retroZ's own random numbers (ZSNES used the C library's `rand()`), so they look the same but never match ZSNES frame for frame.

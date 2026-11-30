@@ -27,6 +27,12 @@ const System* forExtension(std::string_view extension) {
     return nullptr;
 }
 
+std::string_view knownCoreLicense(std::string_view libraryName) {
+    if (libraryName == "Snes9x") return "NON-COMMERCIAL";
+    if (libraryName == "bsnes") return "GPLV3";
+    return {};
+}
+
 std::string coreFileName(std::string_view coreBaseName, platform::Os os) {
     std::string name(coreBaseName);
     name += "_libretro";

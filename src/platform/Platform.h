@@ -54,4 +54,15 @@ std::filesystem::path executableDir();
 
 std::vector<std::filesystem::path> coreSearchPaths();
 
+// The user's home directory (empty if unknown).
+std::filesystem::path homeDir();
+
+// Roots the Load window offers besides the current directory's parents: drive letters on
+// Windows ("C:\\"), mounted volumes on macOS (/Volumes/<name>), nothing on Linux.
+struct VolumeRoot {
+    std::string label; // shown as "[label]" ("C:", or the volume name)
+    std::filesystem::path path;
+};
+std::vector<VolumeRoot> volumeRoots();
+
 } // namespace retroz::platform

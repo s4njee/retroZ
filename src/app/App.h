@@ -21,7 +21,9 @@ private:
 
     // Chooses the core for `rom`: --core if given, otherwise by the ROM's system.
     // Returns an error message, empty on success.
-    std::string resolveCore(const std::filesystem::path& rom, std::filesystem::path& core) const;
+    // `extraCoreDir` (SETUP PATHS > CORES) is searched first.
+    std::string resolveCore(const std::filesystem::path& rom, std::filesystem::path& core,
+                            const std::filesystem::path& extraCoreDir = {}) const;
 
     Options options_;
     std::filesystem::path dataDir_;

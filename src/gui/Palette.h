@@ -3,20 +3,15 @@
 // assets/zsnes/PROVENANCE.md).
 #pragma once
 
+#include "config/Settings.h"
+
 #include <array>
 #include <cstdint>
 
 namespace retroz::gui {
 
-// The user-adjustable GUI colors from ZSNES's GUI OPTIONS window, in ZSNES's 6-bit units.
-// Defaults are ZSNES 1.51's (cfg.psr: GUIRAdd/GUITRAdd/GUIWRAdd and friends).
-struct GuiColors {
-    std::uint8_t backgroundR = 15, backgroundG = 10, backgroundB = 31; // GUIRAdd, GUIGAdd, GUIBAdd
-    std::uint8_t titleR = 0, titleG = 10, titleB = 31;                 // GUITRAdd, GUITGAdd, ...
-    std::uint8_t windowR = 8, windowG = 8, windowB = 25;               // GUIWRAdd, GUIWGAdd, ...
-
-    bool operator==(const GuiColors&) const = default;
-};
+// The user-adjustable GUI colors from ZSNES's GUI OPTIONS window (config/Settings.h).
+using GuiColors = config::GuiColors;
 
 // The 256-entry GUI palette as RGB565, exactly as GUISetPal16 builds GUICPC. Entries ZSNES
 // never sets are 0 (black).

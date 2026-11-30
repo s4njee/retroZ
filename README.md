@@ -2,7 +2,7 @@
 
 A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
 
-> **Status:** early development. `retroz game.sfc` plays SNES games through the Snes9x libretro core, with sound, keyboard/gamepad input and battery saves (M1). Esc opens the ZSNES GUI over the paused game: the menu bar, drop-down menus, windows, pointer and snow, ported from the ZSNES 1.51 source (M2). The screens behind most menu items (loading, configuration, savestates) arrive in M3 and M5; until then those items say so, and you load games by dragging a ROM onto the window. See [plan.md](plan.md) for the roadmap.
+> **Status:** early development. `retroz game.sfc` plays SNES games through the Snes9x libretro core, with sound, keyboard/gamepad input and battery saves (M1). Esc opens the ZSNES GUI over the paused game, ported from the ZSNES 1.51 source (M2). The ZSNES windows behind the menus work (M3): LOAD GAME, the recent-games list, INPUT, OPTIONS, VIDEO, SOUND, PATHS, SAVES, SPEED, MISC KEYS, GUI OPTIONS and ABOUT, plus a CORE OPTIONS window; settings are kept in `retroz.cfg`. Savestates, cheats and hotkeys arrive in M5, video filters in M6; until then those items say so. See [plan.md](plan.md) for the roadmap.
 
 ## Building
 
@@ -71,7 +71,9 @@ retroz [options] [rom]
 
 `.zip` files work too. You can also drag a ROM onto the window.
 
-**Esc** pauses the game and opens the ZSNES GUI with the GAME menu open; Esc again (or GAME → RUN) resumes. Use the mouse, or the arrow keys, Enter and ZSNES's letter hotkeys; a gamepad's d-pad, A and B work too. Started without a ROM, retroZ shows the GUI. See [docs/zsnes-reference/input.md](docs/zsnes-reference/input.md) for every key.
+Started without a ROM, retroZ opens ZSNES's **LOAD GAME** window on the folder you last loaded from. Type the start of a name to jump to it, Enter or double-click to load; the arrow keys move, Left/Right switch between files and folders. The top-left arrow of the menu bar lists the last ten games.
+
+**Esc** pauses the game and opens the ZSNES GUI with the GAME menu open; Esc again (or GAME → RUN) resumes. Use the mouse, or the arrow keys, Enter and ZSNES's letter hotkeys; a gamepad's d-pad, A and B work too. See [docs/zsnes-reference/input.md](docs/zsnes-reference/input.md) for every key, and [docs/zsnes-reference/divergences.md](docs/zsnes-reference/divergences.md) for where retroZ's windows differ from ZSNES's.
 
 ### Default controls (player 1)
 
@@ -83,9 +85,9 @@ retroz [options] [rom]
 | L / R | D / C | Shoulders |
 | Start / Select | Enter / Right Shift | Start / Back |
 
-The keyboard layout is ZSNES 1.51's. Gamepads are assigned to players 1–4 in the order they're connected.
+The keyboard layout is ZSNES 1.51's; change it in CONFIG → INPUT (click a box, then press a key or gamepad button; Esc clears it). Gamepads are assigned to players 1–5 in the order they're connected.
 
-Logs, battery saves (`saves/`), BIOS files (`system/`) and user-installed cores (`cores/`) live in the per-user data directory:
+Settings (`retroz.cfg`, written on exit and by MISC → SAVE CFG), logs, battery saves (`saves/`), BIOS files (`system/`), per-game input (`games/`) and user-installed cores (`cores/`) live in the per-user data directory. CONFIG → PATHS moves the saves, screenshots, BIOS and cores folders.
 
 | OS | Location |
 |---|---|

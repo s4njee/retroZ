@@ -1,0 +1,315 @@
+// Every user setting retroZ keeps in retroz.cfg, with ZSNES 1.51's defaults (src/cfg.psr) where
+// ZSNES had the same setting. Field comments name the ZSNES variable.
+#pragma once
+
+#include "config/Ini.h"
+#include "input/Binding.h"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace retroz::config {
+
+// The user-adjustable GUI colors from ZSNES's GUI OPTIONS window, in ZSNES's 6-bit units.
+struct GuiColors {
+    std::uint8_t backgroundR = 15, backgroundG = 10, backgroundB = 31; // GUIRAdd, GUIGAdd, GUIBAdd
+    std::uint8_t titleR = 0, titleG = 10, titleB = 31;                 // GUITRAdd, GUITGAdd, ...
+    std::uint8_t windowR = 8, windowG = 8, windowB = 25;               // GUIWRAdd, GUIWGAdd, ...
+
+    bool operator==(const GuiColors&) const = default;
+};
+
+// GUIEffect: what moves behind the GUI windows.
+enum class GuiEffect : std::uint8_t {
+    None = 0,
+    Snow = 1,
+    WaterA = 2,
+    WaterB = 3,
+    Burn = 4,
+    Smoke = 5
+};
+
+// One entry of the recent-games menu (prevloadiname, prevloaddnamel, prevloadfnamel).
+struct RecentGame {
+    std::string name; // what the menu shows (the name the Load window showed)
+    std::string dir;  // UTF-8 directory
+    std::string file; // UTF-8 file name inside `dir`
+
+    bool empty() const { return file.empty(); }
+    bool operator==(const RecentGame&) const = default;
+};
+
+// The controls of one player, in the order of ZSNES's INPUT window (GUIInputDispAll).
+enum class Control : std::uint8_t {
+    Up,
+    Down,
+    Left,
+    Right,
+    Start,
+    Select,
+    A,
+    B,
+    X,
+    Y,
+    L,
+    R,
+    TurboX,
+    TurboY,
+    TurboL,
+    TurboA,
+    TurboB,
+    TurboR,
+    DownLeft,
+    DownRight,
+    UpLeft,
+    UpRight,
+    Count
+};
+inline constexpr std::size_t kControlCount = static_cast<std::size_t>(Control::Count);
+inline constexpr std::size_t kPlayers = 5;
+
+// The config-file name of each control ("up", "turbo_a", "down_left", ...).
+std::string_view controlKey(Control c);
+
+struct PlayerInput {
+    int device = 1; // plNcontrl: 0 = none, 1 = keyboard/gamepad
+    std::array<input::Binding, kControlCount> keys{};
+
+    input::Binding& operator[](Control c) { return keys[static_cast<std::size_t>(c)]; }
+    const input::Binding& operator[](Control c) const { return keys[static_cast<std::size_t>(c)]; }
+    bool operator==(const PlayerInput&) const = default;
+};
+
+// ZSNES 1.51's default input (input.psr): player 1 on the keyboard, the others unbound.
+// retroZ leaves every player's device on so a second gamepad works without setup.
+std::array<PlayerInput, kPlayers> defaultPlayers();
+
+// Hotkeys from ZSNES's MISC KEYS, SAVES and SPEED windows (cfg.psr Key*). The actions arrive
+// with M5; M3 stores and edits the bindings.
+enum class Hotkey : std::uint8_t {
+    // MISC KEYS
+    Bg1,
+    Bg2,
+    Bg3,
+    Bg4,
+    Obj,
+    Channel1,
+    Channel2,
+    Channel3,
+    Channel4,
+    Channel5,
+    Channel6,
+    Channel7,
+    Channel8,
+    VolumeUp,
+    VolumeDown,
+    QuickLoad,
+    QuickReset,
+    QuickExit,
+    Clock,
+    Chat,
+    Snapshot,
+    SaveSpc,
+    SwapPlayers,
+    Panic,
+    ShowFps,
+    Battery,
+    NewGfx,
+    BgWindow,
+    OffsetMode,
+    GammaUp,
+    GammaDown,
+    // SAVES
+    Slot0,
+    Slot1,
+    Slot2,
+    Slot3,
+    Slot4,
+    Slot5,
+    Slot6,
+    Slot7,
+    Slot8,
+    Slot9,
+    SlotUp,
+    SlotDown,
+    SaveState,
+    LoadState,
+    PickState,
+    Rewind,
+    // SPEED
+    FastForward,
+    SlowDown,
+    SpeedUp,
+    SpeedDown,
+    FrameRateUp,
+    FrameRateDown,
+    ResetSpeed,
+    Pause,
+    FrameAdvance,
+    Count
+};
+inline constexpr std::size_t kHotkeyCount = static_cast<std::size_t>(Hotkey::Count);
+std::string_view hotkeyKey(Hotkey h); // config-file name
+std::array<input::Binding, kHotkeyCount> defaultHotkeys();
+
+// The video modes of retroZ's VIDEO window (ZSNES's GUIVideoModeNames, retroZ's own list).
+struct VideoMode {
+    std::string_view name; // as the list shows it
+    int scale;             // window size as a multiple of 256x224; 0 = fullscreen
+    bool stretch;          // S: fill the screen; otherwise R: keep the aspect ratio
+};
+inline constexpr std::array<VideoMode, 7> kVideoModes{{
+    {"256x224       R W", 1, false},
+    {"512x448      DR W", 2, false},
+    {"768x672      DR W", 3, false},
+    {"1024x896     DR W", 4, false},
+    {"1280x1120    DR W", 5, false},
+    {"FULLSCREEN   DR F", 0, false},
+    {"FULLSCREEN   DS F", 0, true},
+}};
+
+struct Settings {
+    struct Gui {
+        GuiColors colors;
+        GuiEffect effect = GuiEffect::Snow; // GUIEffect
+        bool rightClickOpensGui = false;    // GUIRClick
+        bool swapMouseButtons = false;      // lhguimouse
+        bool mouseShadow = true;            // mouseshad
+        bool mouseWrap = false;             // mousewrap
+        bool escToMenu = true;              // esctomenu: Esc opens the GAME menu
+        // JoyPad1Move. ZSNES defaulted to off; retroZ turns it on so a pad alone can drive the
+        // GUI (see docs/zsnes-reference/divergences.md).
+        bool gamepadControlsGui = true;
+        bool filteredGui = true;          // FilteredGUI: video filters apply to the GUI (M6)
+        bool customFont = false;          // newfont
+        bool saveWindowPositions = false; // savewinpos
+        // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
+        // 0,0 = never moved).
+        std::array<int, 23> windowX{};
+        std::array<int, 23> windowY{};
+    } gui;
+
+    struct Load {
+        std::string dir;                // ZRomPath (UTF-8); empty = the home directory
+        bool showAllExtensions = false; // showallext
+        int nameType = 0;               // GUIloadfntype: 0 = file name, 1 = header name
+        int forceTiming = 0;            // ForceROMTiming: 0 = auto, 1 = NTSC, 2 = PAL
+        int forceMapping = 0;           // ForceHiLoROM: 0 = auto, 1 = LoROM, 2 = HiROM
+    } load;
+
+    struct Recent {
+        std::array<RecentGame, 10> games; // most recent first
+        bool freeze = false;              // prevlfreeze
+    } recent;
+
+    struct Options {
+        bool pauseInBackground = false;   // PauseFocusChange
+        bool disableScreenSaver = true;   // DisableScreenSaver
+        int screenshotFormat = 1;         // ScreenShotFormat: 0 = BMP, 1 = PNG
+        bool autoPatch = true;            // AutoPatch (IPS/UPS/BPS)
+        bool showRomInfo = true;          // DisplayInfo
+        bool logRomInfo = true;           // RomInfo
+        bool fpsAtStart = false;          // FPSAtStart
+        bool showClock = false;           // TimerEnable
+        bool twelveHourClock = false;     // TwelveHourClock
+        bool clockBox = true;             // ClockBox
+        bool smallMessages = false;       // SmallMsgText
+        bool transparentMessages = false; // GUIEnableTransp
+    } options;
+
+    struct Video {
+        int mode = 2;               // cvidmode, an index into kVideoModes
+        int previousWindowed = 2;   // PrevWinMode: what the fullscreen button returns to
+        int previousFullscreen = 5; // PrevFSMode
+        bool vsync = true;          // vsyncon (ZSNES: off; retroZ paces to the display when it can)
+        bool keep43 = true;         // Keep4_3Ratio
+        bool integerScale = false;
+        int filter = 0; // M6
+        bool scanlines = false;
+        bool grayscale = false; // GrayscaleMode
+        bool bilinear = false;  // BilinearFilter
+    } video;
+
+    struct Sound {
+        bool enabled = true;        // soundon
+        bool stereo = true;         // StereoSound
+        bool reverseStereo = false; // RevStereo
+        int volume = 100;           // MusicRelVol, 0..100
+        int interpolation = 1;      // SoundInterpType: 0 none, 1 gaussian, 2 cubic (core option)
+        int latencyMs = 64;         // retroZ addition
+    } sound;
+
+    struct Paths {
+        std::string saves;       // SRAMPath (empty = <data dir>/saves)
+        std::string states;      // retroZ addition (empty = the saves directory)
+        std::string screenshots; // SnapPath (empty = <data dir>/screenshots)
+        std::string bios;        // the libretro system directory (empty = <data dir>/system)
+        std::string cores;       // extra core directory, searched first (empty = none)
+    } paths;
+
+    struct Saves {
+        bool noSaveSram = false;        // nosaveSRAM
+        bool sramCheckSave = false;     // SRAMSave5Sec
+        bool loadSramWithState = true;  // SRAMState
+        bool startAtLatest = false;     // LatestSave
+        bool autoIncrementSlot = false; // AutoIncSaveSlot
+        bool autoState = false;         // AutoState
+        bool pauseAfterLoad = false;    // PauseLoad
+        bool pauseAfterRewind = false;  // PauseRewind
+        int rewindStates = 8;           // RewindStates, 0..99
+        int rewindFrames = 15;          // RewindFrames (1/5 s per rewind), 1..99
+    } saves;
+
+    struct Input {
+        std::array<PlayerInput, kPlayers> players = defaultPlayers();
+        bool gameSpecific = false;  // GameSpecificInput
+        bool allowOpposite = false; // AllowUDLR: let Up+Down and Left+Right through
+        bool turbo30hz = true;      // Turbo30hz: turbo buttons toggle at 30 Hz, not 60
+        bool swap12and34 = false;   // pl12s34
+    } input;
+
+    std::array<input::Binding, kHotkeyCount> hotkeys = defaultHotkeys();
+
+    // Core options the user changed, per core (by the name the core reports).
+    std::map<std::string, std::map<std::string, std::string>> coreOptions;
+
+    struct Speed {
+        int frameskip = 0;     // frameskip: 0 = auto, n = draw every nth frame
+        int maxSkip = 9;       // maxskip
+        bool ffToggle = false; // FastFwdToggle
+        int ffRatio = 8;       // FFRatio (shown +2: 10x)
+        int sdRatio = 0;       // SDRatio (shown +2: /2)
+        int emuSpeed = 29;     // EmuSpeed: 29 = 1x, below = slow motion, above = faster
+    } speed;
+};
+
+// Reads `ini` into `settings`, leaving fields whose key is missing untouched. A value that
+// can't be parsed, or is out of range, keeps the current value and adds a warning.
+std::vector<std::string> apply(const Ini& ini, Settings& settings);
+
+// Every field of `settings` as INI.
+Ini toIni(const Settings& settings);
+
+// retroz.cfg: loads and saves `Settings`, layered as global, then per system, then per game.
+class ConfigFile {
+public:
+    explicit ConfigFile(std::filesystem::path path) : path_(std::move(path)) {}
+
+    // Reads the file (if it exists) into `settings`. Warnings go to the log.
+    void load(Settings& settings) const;
+    // Overlays another file (per system or per game) if it exists.
+    static void overlay(const std::filesystem::path& path, Settings& settings);
+    // Writes `settings`. Returns an error message, or empty on success.
+    std::string save(const Settings& settings) const;
+
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+} // namespace retroz::config

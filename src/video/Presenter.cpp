@@ -88,6 +88,14 @@ Presenter::Presenter() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
+void Presenter::setSmooth(bool smooth) const {
+    if (!ok()) return;
+    const GLint filter = smooth ? GL_LINEAR : GL_NEAREST;
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+}
+
 Presenter::~Presenter() {
     if (texture_) glDeleteTextures(1, &texture_);
     if (vao_) glDeleteVertexArrays(1, &vao_);

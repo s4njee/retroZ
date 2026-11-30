@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config/Settings.h"
 #include "emu/InputSource.h"
 
 #include <SDL3/SDL_events.h>
@@ -8,21 +9,20 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 
 namespace retroz::input {
 
-constexpr unsigned kMaxPorts = 4;
+constexpr unsigned kMaxPorts = 5;       // ZSNES's five players (a SNES multitap)
 constexpr unsigned kJoypadButtons = 16; // RETRO_DEVICE_ID_JOYPAD_B .. R3
 
-// Keyboard binding per RetroPad button, indexed by RETRO_DEVICE_ID_JOYPAD_*.
-using KeyboardBindings = std::array<SDL_Scancode, kJoypadButtons>;
-
-// Player 1's default keyboard layout: ZSNES 1.51's (input.psr: Select = RShift, Start = Enter,
-// X = S, A = X, L = D, Y = A, B = Z, R = C, arrows for the d-pad).
-KeyboardBindings defaultKeyboardBindings();
-
-// Converts pressed keys to a RetroPad bitmask (bit n = RETRO_DEVICE_ID_JOYPAD n).
-std::uint16_t keyboardButtons(const bool* keyState, int numKeys, const KeyboardBindings& bindings);
+// ReadInputDevice for one player: the RetroPad bitmask (bit n = RETRO_DEVICE_ID_JOYPAD n) its
+// bound controls give, with ZSNES's diagonals, its Up+Down / Left+Right filter
+// (PlayerDeviceFix) and turbo buttons (pressed while `turboFrame & cb` is 0, where cb is 2 at
+// "30 Hz" and 1 otherwise). `pressed` says whether one binding is held.
+std::uint16_t playerButtons(const config::PlayerInput& player,
+                            const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
+                            bool turbo30hz, bool allowOpposite);
 
 // The RetroPad button an SDL gamepad button maps to, by position (south = B, east = A, ...),
 // or -1 if it has none. Triggers are axes and are handled separately.
@@ -40,7 +40,8 @@ struct PortState {
     std::array<std::int16_t, 2> triggers{};              // L2, R2 (0..32767)
 };
 
-// Keyboard (on port 0) plus up to four SDL gamepads, one per port in connection order.
+// The players' bound keys and gamepad controls, plus SDL gamepads mapped by position onto the
+// port matching their connection order (the first pad is player 1's).
 class InputManager : public emu::InputSource {
 public:
     InputManager();
@@ -50,6 +51,14 @@ public:
 
     // Handles gamepad hot-plug events. Other events are ignored.
     void handleEvent(const SDL_Event& event);
+
+    // The INPUT window's settings.
+    void configure(const config::Settings::Input& input) { input_ = input; }
+
+    // Whether a binding is held right now (for the GUI's key prompt and hotkeys).
+    bool held(const Binding& binding) const;
+    // The gamepad slot of an SDL joystick id, or -1.
+    int padSlot(SDL_JoystickID id) const;
 
     // When disabled (e.g. the GUI is open) every port reads as idle.
     void setEnabled(bool enabled) { enabled_ = enabled; }
@@ -69,7 +78,8 @@ private:
 
     std::array<SDL_Gamepad*, kMaxPorts> gamepads_{};
     std::array<PortState, kMaxPorts> ports_{};
-    KeyboardBindings keyboard_;
+    config::Settings::Input input_;
+    unsigned turboFrame_ = 0; // TurboSw
     std::array<std::uint16_t, kMaxPorts> suppressed_{};
     bool suppressPending_ = false;
     bool enabled_ = true;

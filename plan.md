@@ -399,80 +399,84 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 
 **Exit criteria:** Every ZSNES 1.51 menu item exists. Each item is either fully functional, or present but disabled where the feature is out of scope (e.g. Netplay). Launching with no ROM opens the Load dialog. Settings persist across runs.
 
+**Approach (as in M2):** each window is a port of its ZSNES routines (drawing, click handler, keys) in `src/gui/screens/`. Settings ZSNES had but retroZ can't honor are drawn greyed out rather than removed; every such decision is in `docs/zsnes-reference/divergences.md`. Items whose features belong to later milestones (savestates, cheats, hotkey actions, filters) say "isn't available yet" or keep their settings for that milestone.
+
 ### E3.1 Menu structure (S)
 
 **S3.1.1** As a player, I want the same menus as ZSNES so that I can find everything where I expect it.
-- [ ] Top-level menus: **GAME**, **CONFIG**, **CHEAT**, **NETPLAY**, **MISC**.
-- [ ] Items and order match ZSNES 1.51 exactly. The working list, to be verified against the source and references:
+- [x] Top-level menus: **GAME**, **CONFIG**, **CHEAT**, **NETPLAY**, **MISC**, and the recent-games list (M2).
+- [x] Items and order match ZSNES 1.51 (verified against `GUIGameMenuData` and friends in M2).
   - GAME: Load, Run, Reset, Save State, Open State, Pick State, Quit
   - CONFIG: Input, Devices, Chip Cfg, Options, Video, Sound, Paths, Saves, Speed
   - CHEAT: Add Code, Browse, Search
-  - NETPLAY: (disabled, as in 1.51)
-  - MISC: Misc Keys, GUI Opns, Key Comb., Save Cfg, About
-- [ ] Items irrelevant to the loaded system (e.g. "Chip Cfg" for a GBA game) are greyed out rather than removed, so the layout is stable.
-- [ ] retroZ additions, such as **Core Opts** and **BIOS** under CONFIG, are added in ZSNES style and grouped logically.
+  - NETPLAY: Internet (greyed out, as in 1.51)
+  - MISC: Misc Keys, GUI Opts, Movie Opt, Key Comb., Save Cfg, About
+- [x] Items that need a game are greyed out without one, as in ZSNES (`LoadDetermine`); the layout never changes. Per-system greying (e.g. "Chip Cfg" for a GBA game) arrives with the other systems in M4.
+- [x] retroZ's **CORE OPTS** follows SPEED under CONFIG, after a separator. BIOS lives in CONFIG → PATHS rather than a menu item of its own.
+- [x] Not yet implemented: DEVICES, CHIP CFG, MOVIE OPT and KEY COMB. say "isn't available yet"; the savestate and cheat items arrive in M5.
 
 ### E3.2 Load dialog (L)
 
 **S3.2.1** As a player, I want ZSNES's Load dialog so that I can browse to and open any ROM.
-- [ ] Layout matches the ZSNES 1.51 Load window: file list, directory/drive list, filename field, display-mode options and Load button.
-- [ ] It lists files with extensions for all supported systems, plus `.zip`. "Show all extensions" lists every file.
-- [ ] Directory navigation works, including `..`. Drives are listed on Windows and volumes on macOS (`/Volumes`).
-- [ ] Typing a letter jumps to the first matching entry, as in ZSNES.
-- [ ] Double-click or Enter loads the ROM. The dialog remembers the last directory across runs.
-- [ ] Long filenames are truncated, or scroll on selection, without overflowing the window.
-- [ ] A directory with 10,000 entries opens in under 200 ms.
+- [x] Layout matches the ZSNES 1.51 Load window (`DisplayGUILoad`): file list, directory list, filename field, display-mode options and Load button. Golden image `window_load`.
+- [x] It lists files with extensions for all supported systems, plus `.zip`. "Show all extensions" lists every file.
+- [x] Directory navigation works, including `..`. Drives are listed on Windows and volumes on macOS (`/Volumes`), as `[name]` like ZSNES's drives.
+- [x] Typing jumps to the first matching entry, as in ZSNES (`GUILoadKeysJumpTo`); a lone space picks one at random. Enter on typed text opens that folder or file.
+- [x] Double-click, the LOAD button or Enter loads the ROM. The dialog remembers the last directory across runs (`[load] dir`).
+- [x] Long filenames are cut to the list's width (23 characters for files, 11 for folders, 39 below the lists), as ZSNES did.
+- [x] A directory with 10,000 entries opens in under 200 ms (27 ms for 10,000 files in the unit test; 43 ms for an 11,337-file folder in a debug build).
+- [x] The recent-games list works: choosing a game loads it and moves it to the top; FREEZE DATA and CLEAR ALL DATA as in ZSNES. Games loaded from the command line or by drag and drop are added too.
 
 **S3.2.2** As a player, I want retroZ to open the Load dialog when started without a ROM, like ZSNES.
-- [ ] `retroz` with no arguments opens the `NoGameGUI` state with the Load dialog focused.
-- [ ] The background is the ZSNES GUI with no game frame behind it.
+- [x] `retroz` with no arguments opens the `NoGameGUI` state with the Load dialog open.
+- [x] The background is the ZSNES GUI with no game frame behind it.
 
 ### E3.3 GAME menu actions (S)
 
 **S3.3.1** As a player, I want Run, Reset and Quit to behave like ZSNES.
-- [ ] Run resumes, or is disabled when no game is loaded.
-- [ ] Reset calls `retro_reset()` and resumes.
-- [ ] Quit saves SRAM and config, then exits.
+- [x] Run resumes, or is disabled when no game is loaded (M2).
+- [x] Reset calls `retro_reset()` and resumes (M2).
+- [x] Quit saves SRAM and config, then exits.
 
 ### E3.4 CONFIG screens (L)
 
 **S3.4.1** As a player, I want the Input screen to rebind controls for each player so that I can use my preferred keys and pads.
-- [ ] The ZSNES Input window layout is reproduced, with a player selector and device selector.
-- [ ] Clicking a binding then pressing a key or gamepad button assigns it. Esc cancels.
-- [ ] The button labels shown follow the loaded system, e.g. GBA shows L/R/A/B/Start/Select, N64 shows C-buttons and Z.
-- [ ] Bindings are saved per system.
+- [x] The ZSNES Input window layout is reproduced, with the five player tabs and the device list. Golden image `window_input`.
+- [x] Clicking a binding then pressing a key or gamepad button (or stick direction) assigns it; Esc clears it, as in ZSNES. SET KEYS asks for all twelve in turn.
+- [ ] The button labels shown follow the loaded system, e.g. GBA shows L/R/A/B/Start/Select, N64 shows C-buttons and Z. *(SNES labels only until M4/M7 add the other systems.)*
+- [x] Turbo buttons, diagonals, ALLOW U+D/L+R, TURBO AT 30HZ and USE PL3/4 AS PL1/2 work as in ZSNES's `ReadInputDevice`. Bindings are global, or per game with GAME SPECIFIC. *(Per-system bindings come with M4.)*
 
 **S3.4.2** As a player, I want the Video, Sound, Options, Paths, Saves and Speed screens so that I can configure retroZ the ZSNES way.
-- [ ] Each screen matches its ZSNES counterpart's layout. Options with no meaning in retroZ are either mapped to the nearest equivalent or shown disabled; each decision is logged in `docs/zsnes-reference/divergences.md`.
-- [ ] Video: filter selection (wired in M6), fullscreen/windowed, VSync, scale.
-- [ ] Sound: enable, volume, latency.
-- [ ] Paths: ROM, saves, savestates, screenshots, BIOS, cores.
-- [ ] Speed: fast-forward ratio, frame skip, slow-motion ratio.
-- [ ] Every setting applies immediately, or says it applies on next load.
+- [x] Each screen matches its ZSNES counterpart's layout (golden images `window_*`). Options with no meaning in retroZ are mapped to the nearest equivalent or shown greyed out; each decision is in `docs/zsnes-reference/divergences.md`.
+- [x] Video: mode list (windowed 1×–5× and fullscreen, keep-ratio or stretch), USE 4:3 RATIO, VSync, bilinear filtering; ZSNES's filters are greyed out until M6.
+- [x] Sound: enable, stereo, reverse stereo, volume, and interpolation (as the SNES core's option). *(Latency stays at 64 ms in `retroz.cfg`; ZSNES had no latency control.)*
+- [x] Paths: saves, screenshots, states, BIOS and an extra cores folder. The ROM folder is the Load window's.
+- [x] Speed: fast-forward and slow-motion ratios, frame skip, emulation speed and their shortcut keys are stored and editable; they take effect with M5's speed control.
+- [x] Every setting applies immediately, except PATHS and the Load window's FORCE switches, which apply from the next game loaded (as in ZSNES; noted in `divergences.md`, not in the window).
 
 **S3.4.3** As a player, I want a Core Options screen in ZSNES style so that I can tweak core-specific settings.
-- [ ] Lists the current core's options from `SET_CORE_OPTIONS_V2` (or the older `SET_VARIABLES`), with categories where provided.
-- [ ] Changing an option sets `GET_VARIABLE_UPDATE` to true on the next frame.
-- [ ] Values persist per core.
+- [x] Lists the current core's options from `SET_CORE_OPTIONS_V2` (or the older interfaces). *(Categories aren't shown separately yet.)*
+- [x] Changing an option sets `GET_VARIABLE_UPDATE` to true on the next frame.
+- [x] Values persist per core (`[core <name>]` sections in `retroz.cfg`).
 
 ### E3.5 MISC screens (M)
 
 **S3.5.1** As a player, I want GUI Options so that I can toggle snow, adjust GUI colors and change GUI behavior like in ZSNES.
-- [ ] The GUI color RGB sliders update the palette live.
-- [ ] Toggles available in ZSNES 1.51 (snow, mouse behavior, etc.) are reproduced where applicable.
+- [x] The GUI color RGB sliders update the palette live.
+- [x] ZSNES 1.51's switches are reproduced where they apply, and all six background effects (none, snow, water A/B, burning, smoke) are ported from ZSNES's effect code.
 
 **S3.5.2** As a player, I want Misc Keys and Key Comb. screens so that I can rebind hotkeys.
-- [ ] Every hotkey from M5 can be rebound here, with conflict detection.
+- [ ] Every hotkey from M5 can be rebound here, with conflict detection. *(MISC KEYS, SAVES and SPEED edit every ZSNES hotkey with ZSNES's defaults; the actions and conflict detection come with M5. KEY COMB. is not implemented yet.)*
 
 **S3.5.3** As a player, I want an About screen in ZSNES style that credits ZSNES, libretro and the loaded core.
-- [ ] Shows the retroZ version, the loaded core's name, version and license, and credits for the ZSNES team and libretro.
+- [x] Shows the retroZ version, the loaded core's name, version and license, and credits for the ZSNES team and libretro.
 
 ### E3.6 Configuration persistence (S)
 
 **S3.6.1** As a player, I want settings saved automatically so that they persist across runs.
-- [ ] `retroz.cfg` (INI) lives in the user data directory and is written on exit and on MISC → Save Cfg.
-- [ ] An unknown or corrupt config falls back to defaults for the bad keys only, and logs a warning.
-- [ ] Config layering, from lowest to highest priority: global, then per system, then per game.
+- [x] `retroz.cfg` (INI) lives in the user data directory and is written on exit and on MISC → Save Cfg.
+- [x] An unknown or corrupt config falls back to defaults for the bad keys only, and logs a warning.
+- [x] Config layering, from lowest to highest priority: global, then per game (INPUT → GAME SPECIFIC writes `games/<game>.cfg`). *(Per-system layers come with M4, when there is more than one system.)*
 
 ---
 

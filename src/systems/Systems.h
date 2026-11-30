@@ -25,6 +25,10 @@ std::span<const System> all();
 // The system a lowercase file extension belongs to, or nullptr.
 const System* forExtension(std::string_view extension);
 
+// The license of a core we know, by the name it reports (retro_system_info::library_name).
+// libretro has no license field; this covers the cores retroZ picks by default.
+std::string_view knownCoreLicense(std::string_view libraryName);
+
 // "snes9x" -> "snes9x_libretro.so" (per-OS suffix).
 std::string coreFileName(std::string_view coreBaseName, platform::Os os);
 

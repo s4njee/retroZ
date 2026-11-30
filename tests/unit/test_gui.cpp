@@ -1,3 +1,4 @@
+#include "GuiTestHost.h"
 #include "gui/Gui.h"
 
 #include <doctest.h>
@@ -11,14 +12,7 @@ using gui::WindowId;
 
 namespace {
 
-struct FakeHost final : gui::GuiHost {
-    int resumes = 0, quits = 0, resets = 0, fullscreens = 0, minimizes = 0;
-    void resumeGame() override { ++resumes; }
-    void quit() override { ++quits; }
-    void resetGame() override { ++resets; }
-    void toggleFullscreen() override { ++fullscreens; }
-    void minimize() override { ++minimizes; }
-};
+using retroz::test::GuiHarness;
 
 retroz::video::Frame grey() {
     retroz::video::Frame f;
@@ -37,16 +31,17 @@ void click(gui::Gui& g, int x, int y) {
 } // namespace
 
 TEST_CASE("the GUI opens with the GAME menu, as ZSNES's esctomenu default does") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     CHECK(g.openMenu() == MenuId::Game);
     CHECK(g.menuRow() == 0);
 }
 
 TEST_CASE("Esc resumes only when a game is loaded") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.key(GuiKey::Escape);
     CHECK(host.resumes == 0);
@@ -58,8 +53,8 @@ TEST_CASE("Esc resumes only when a game is loaded") {
 }
 
 TEST_CASE("arrow keys walk the menu, skipping separators and wrapping") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
 
@@ -89,8 +84,8 @@ TEST_CASE("arrow keys walk the menu, skipping separators and wrapping") {
 }
 
 TEST_CASE("hotkeys switch menus and select items") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.key(GuiKey::Character, 'q');
@@ -104,8 +99,9 @@ TEST_CASE("hotkeys switch menus and select items") {
 }
 
 TEST_CASE("RUN resumes and QUIT quits") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.key(GuiKey::Down);
@@ -117,8 +113,9 @@ TEST_CASE("RUN resumes and QUIT quits") {
 }
 
 TEST_CASE("without a game, RUN and RESET do nothing but QUIT still works") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.key(GuiKey::Down);
     g.key(GuiKey::Enter);
@@ -132,8 +129,9 @@ TEST_CASE("without a game, RUN and RESET do nothing but QUIT still works") {
 }
 
 TEST_CASE("RESET asks first; the keyboard answers it") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.key(GuiKey::Character, 'e');
@@ -158,8 +156,9 @@ TEST_CASE("RESET asks first; the keyboard answers it") {
 }
 
 TEST_CASE("Esc closes the front window before resuming") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.openWindow(WindowId::Reset);
@@ -170,8 +169,8 @@ TEST_CASE("Esc closes the front window before resuming") {
 }
 
 TEST_CASE("clicking the menu bar opens menus; clicking elsewhere closes them") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     click(g, 60, 8); // CONFIG
@@ -183,8 +182,9 @@ TEST_CASE("clicking the menu bar opens menus; clicking elsewhere closes them") {
 }
 
 TEST_CASE("hovering a drop-down selects rows; clicking an item runs it") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.mouseMoved(30, 18 + 1 * 10 + 5); // over RUN
@@ -198,8 +198,9 @@ TEST_CASE("hovering a drop-down selects rows; clicking an item runs it") {
 }
 
 TEST_CASE("the reset buttons trigger on release, and only inside the button") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.openWindow(WindowId::Reset);
@@ -226,8 +227,8 @@ TEST_CASE("the reset buttons trigger on release, and only inside the button") {
 }
 
 TEST_CASE("windows can be dragged by the title bar and closed with the x icon") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     const auto frame = grey();
     g.open(&frame, true);
     g.openWindow(WindowId::Reset);
@@ -243,8 +244,8 @@ TEST_CASE("windows can be dragged by the title bar and closed with the x icon") 
 }
 
 TEST_CASE("dragging can't lift a window into the menu bar") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.openWindow(WindowId::Reset);
     const auto geo = gui::defaultWindowGeometry(WindowId::Reset);
@@ -259,8 +260,8 @@ TEST_CASE("dragging can't lift a window into the menu bar") {
 }
 
 TEST_CASE("clicking a back window brings it to the front") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.openWindow(WindowId::About); // 33,20 190x190
     g.openWindow(WindowId::Reset); // 56,60 144x42, in front
@@ -270,8 +271,9 @@ TEST_CASE("clicking a back window brings it to the front") {
 }
 
 TEST_CASE("menu-bar window buttons fire on release inside them") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& host = h.host;
+    auto& g = h.g;
     g.open(nullptr, false);
     click(g, 248, 8);
     CHECK(host.quits == 1);
@@ -285,10 +287,9 @@ TEST_CASE("menu-bar window buttons fire on release inside them") {
 }
 
 TEST_CASE("Windows layout splits the left button into fullscreen and minimize") {
-    FakeHost host;
-    gui::GuiOptions options;
-    options.buttons = gui::WindowButtons::Windows;
-    gui::Gui g(host, options);
+    GuiHarness h(gui::WindowButtons::Windows);
+    auto& host = h.host;
+    auto& g = h.g;
     g.open(nullptr, false);
     click(g, 237, 5);
     CHECK(host.fullscreens == 1);
@@ -297,12 +298,15 @@ TEST_CASE("Windows layout splits the left button into fullscreen and minimize") 
 }
 
 TEST_CASE("unimplemented items show a message instead of doing nothing") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.key(GuiKey::Character, 'c');
-    g.key(GuiKey::Enter); // INPUT
+    g.key(GuiKey::Character, 'd');
+    g.key(GuiKey::Enter); // DEVICES
     CHECK(g.openMenu() == MenuId::Config);
+    CHECK(g.windows().empty());
+    CHECK(g.message() == "DEVICES ISN'T AVAILABLE YET.");
     g.render();
     // The message is drawn at row 210; something other than the backdrop is there now.
     bool drawn = false;
@@ -311,8 +315,8 @@ TEST_CASE("unimplemented items show a message instead of doing nothing") {
 }
 
 TEST_CASE("render produces a 256x224 frame") {
-    FakeHost host;
-    gui::Gui g(host);
+    GuiHarness h;
+    auto& g = h.g;
     g.open(nullptr, false);
     g.render();
     CHECK(g.frame().width == 256);

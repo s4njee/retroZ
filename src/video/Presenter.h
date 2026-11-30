@@ -19,6 +19,9 @@ public:
     // Uploads a frame. The texture grows as needed and is reused across frames.
     void upload(const Frame& frame);
 
+    // Bilinear instead of nearest-neighbor scaling (VIDEO > BILINEAR FILTER).
+    void setSmooth(bool smooth) const;
+
     // Clears the drawable to black and draws the last uploaded frame into `viewport`.
     void draw(int drawableWidth, int drawableHeight, const Rect& viewport) const;
 

@@ -4,9 +4,12 @@
 #include "app/Pacing.h"
 #include "app/Version.h"
 #include "audio/AudioOutput.h"
+#include "config/Settings.h"
 #include "emu/Session.h"
 #include "gui/Gui.h"
+#include "gui/Screen.h"
 #include "input/InputManager.h"
+#include "libretro/CoreOptions.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "util/File.h"
@@ -17,10 +20,12 @@
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,8 +39,6 @@ namespace {
 // ZSNES's GUI is 256x224; the default window is 3x that.
 constexpr int kBaseWidth = 256;
 constexpr int kBaseHeight = 224;
-constexpr int kDefaultScale = 3;
-constexpr int kAudioLatencyMs = 64;
 
 void showError(const Options& options, const std::string& message) {
     log::error("{}", message);
@@ -146,13 +149,42 @@ struct SpeedMeter {
 
 // Forwards the GUI's requests to the main loop.
 struct GuiActions final : gui::GuiHost {
-    std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize;
+    std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize, onSaveConfig,
+        onSettingsChanged;
+    std::function<bool(const fs::path&)> onLoad;
+    std::function<CoreOptions*()> coreOptionsFn;
+    std::function<std::string()> coreNameFn;
+    std::function<void(const std::string&, const std::string&)> setCoreOptionFn;
+    CoreOptions* coreOptions() override { return coreOptionsFn ? coreOptionsFn() : nullptr; }
+    std::string coreName() override { return coreNameFn ? coreNameFn() : std::string{}; }
+    void setCoreOption(const std::string& key, const std::string& value) override {
+        if (setCoreOptionFn) setCoreOptionFn(key, value);
+    }
     void resumeGame() override { onResume(); }
     void quit() override { onQuit(); }
     void resetGame() override { onReset(); }
     void toggleFullscreen() override { onFullscreen(); }
     void minimize() override { onMinimize(); }
+    bool loadGame(const fs::path& path) override { return onLoad(path); }
+    void saveConfig() override { onSaveConfig(); }
+    void settingsChanged() override { onSettingsChanged(); }
+    void openUrl(std::string_view url) override {
+        if (!SDL_OpenURL(std::string(url).c_str())) log::warn("Could not open {}", url);
+    }
 };
+
+// Applies the SOUND settings to a block of interleaved stereo samples.
+void applySoundSettings(const config::Settings::Sound& s, std::int16_t* data, std::size_t frames) {
+    const int volume = s.enabled ? s.volume : 0;
+    for (std::size_t i = 0; i < frames; ++i) {
+        int l = data[2 * i] * volume / 100;
+        int r = data[2 * i + 1] * volume / 100;
+        if (!s.stereo) l = r = (l + r) / 2;
+        if (s.reverseStereo) std::swap(l, r);
+        data[2 * i] = static_cast<std::int16_t>(l);
+        data[2 * i + 1] = static_cast<std::int16_t>(r);
+    }
+}
 
 std::optional<gui::GuiKey> guiKeyFor(SDL_Keycode key) {
     switch (key) {
@@ -175,6 +207,8 @@ std::optional<gui::GuiKey> guiKeyFor(SDL_Keycode key) {
     case SDLK_RETURN:
     case SDLK_KP_ENTER: return gui::GuiKey::Enter;
     case SDLK_ESCAPE: return gui::GuiKey::Escape;
+    case SDLK_BACKSPACE: return gui::GuiKey::Backspace;
+    case SDLK_TAB: return gui::GuiKey::Tab;
     default: return std::nullopt;
     }
 }
@@ -223,7 +257,8 @@ int App::run() {
     return code;
 }
 
-std::string App::resolveCore(const fs::path& rom, fs::path& core) const {
+std::string App::resolveCore(const fs::path& rom, fs::path& core,
+                             const fs::path& extraCoreDir) const {
     if (options_.corePath) {
         core = *options_.corePath;
         return {};
@@ -253,7 +288,11 @@ std::string App::resolveCore(const fs::path& rom, fs::path& core) const {
                            ext);
     }
 
-    const auto searchPaths = platform::coreSearchPaths();
+    auto searchPaths = platform::coreSearchPaths();
+    if (!extraCoreDir.empty() &&
+        std::ranges::find(searchPaths, extraCoreDir) == searchPaths.end()) {
+        searchPaths.insert(searchPaths.begin(), extraCoreDir);
+    }
     if (auto found = systems::findCore(*system, searchPaths, platform::currentOs())) {
         core = *found;
         return {};
@@ -271,6 +310,40 @@ emu::SessionDirs sessionDirs(const fs::path& dataDir, const Options& options) {
     const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
     return emu::SessionDirs{options.saveDir.value_or(base / "saves"), base / "system",
                             base / "tmp"};
+}
+
+// Fills unset SETUP PATHS entries with retroZ's defaults, so the window shows real folders.
+void fillDefaultPaths(config::Settings::Paths& p, const fs::path& dataDir) {
+    const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
+    const auto fill = [](std::string& value, const fs::path& path) {
+        if (value.empty()) value = platform::pathToUtf8(path);
+    };
+    fill(p.saves, base / "saves");
+    fill(p.states, base / "saves"); // ZSNES kept states next to the saves
+    fill(p.screenshots, base / "screenshots");
+    fill(p.bios, base / "system");
+    fill(p.cores, base / "cores");
+}
+
+emu::SessionDirs sessionDirs(const fs::path& dataDir, const Options& options,
+                             const config::Settings::Paths& paths) {
+    const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
+    return emu::SessionDirs{options.saveDir.value_or(platform::pathFromUtf8(paths.saves)),
+                            platform::pathFromUtf8(paths.bios), base / "tmp"};
+}
+
+// Core option values per core are stored under the lowercased core name.
+std::string coreKey(std::string_view name) {
+    std::string key(name);
+    std::ranges::transform(key, key.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return key;
+}
+
+// Per-game settings (INPUT > GAME SPECIFIC): <data dir>/games/<rom name>.cfg.
+fs::path gameConfigPath(const fs::path& dataDir, const fs::path& rom) {
+    const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
+    return base / "games" / rom.stem().concat(".cfg");
 }
 
 void printHashes(const emu::Session& session) {
@@ -302,6 +375,54 @@ int App::runHeadless() {
 }
 
 int App::runWindowed() {
+    // --- Settings --------------------------------------------------------------------------
+    config::Settings settings;
+    const config::ConfigFile configFile((dataDir_.empty() ? fs::current_path() : dataDir_) /
+                                        "retroz.cfg");
+    configFile.load(settings);
+    fillDefaultPaths(settings.paths, dataDir_);
+    // The global input layout, kept aside while a game uses its own (GAME SPECIFIC).
+    config::Settings::Input globalInput = settings.input;
+    fs::path loadedRom;
+    auto saveSettings = [&] {
+        config::Settings toSave = settings;
+        if (!loadedRom.empty()) {
+            // GAME SPECIFIC input goes to the game's own file; the global file keeps the
+            // global layout.
+            const fs::path gameFile = gameConfigPath(dataDir_, loadedRom);
+            std::error_code ec;
+            if (settings.input.gameSpecific || fs::exists(gameFile, ec)) {
+                config::Settings gameSettings;
+                gameSettings.input = settings.input;
+                const config::Ini all = config::toIni(gameSettings);
+                config::Ini inputOnly;
+                for (const auto& section : all.sections()) {
+                    if (section.name != "input" && !section.name.starts_with("player")) continue;
+                    for (const auto& e : section.entries)
+                        inputOnly.set(section.name, e.key, e.value);
+                }
+                const std::string text = inputOnly.serialize("retroZ per-game input settings.");
+                const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
+                if (auto err = file::writeAtomic(gameFile, std::span(data, text.size()));
+                    !err.empty()) {
+                    log::warn("Could not save game settings: {}", err);
+                }
+            }
+            if (settings.input.gameSpecific) {
+                toSave.input = globalInput;
+            } else {
+                globalInput = settings.input;
+            }
+        } else {
+            globalInput = settings.input;
+        }
+        if (auto err = configFile.save(toSave); !err.empty()) {
+            log::warn("Could not save settings: {}", err);
+        } else {
+            log::debug("Saved settings to {}", platform::pathToUtf8(configFile.path()));
+        }
+    };
+
     // --- SDL -------------------------------------------------------------------------------
     SdlSession sdl;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -314,9 +435,13 @@ int App::runWindowed() {
 
     // --- Window & GL context ---------------------------------------------------------------
     setGlAttributes();
+    const config::VideoMode& startMode =
+        config::kVideoModes[static_cast<std::size_t>(settings.video.mode)];
+    const int startScale = startMode.scale == 0 ? 3 : startMode.scale;
     sdl.window =
-        SDL_CreateWindow(kAppName, kBaseWidth * kDefaultScale, kBaseHeight * kDefaultScale,
-                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        SDL_CreateWindow(kAppName, kBaseWidth * startScale, kBaseHeight * startScale,
+                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                             (startMode.scale == 0 ? SDL_WINDOW_FULLSCREEN : 0));
     if (!sdl.window) {
         showError(options_, std::string("Could not create window: ") + SDL_GetError());
         return 1;
@@ -345,10 +470,16 @@ int App::runWindowed() {
     }
     audio::AudioOutput audio;
     input::InputManager input;
-    emu::Session session(sessionDirs(dataDir_, options_));
+    emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
     session.setInput(&input);
-    session.audioSink = [&audio](const std::int16_t* data, std::size_t frames) {
-        audio.push(data, frames);
+    input.configure(settings.input);
+    session.setSramWritable(!settings.saves.noSaveSram);
+    presenter.setSmooth(settings.video.bilinear);
+    std::vector<std::int16_t> soundBuffer;
+    session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
+        soundBuffer.assign(data, data + 2 * frames);
+        applySoundSettings(settings.sound, soundBuffer.data(), frames);
+        audio.push(soundBuffer.data(), frames);
     };
 
     Lifecycle life;
@@ -356,11 +487,9 @@ int App::runWindowed() {
     SpeedMeter speed;
 
     GuiActions actions;
-    gui::GuiOptions guiOptions;
-    guiOptions.buttons = platform::currentOs() == platform::Os::Windows
-                             ? gui::WindowButtons::Windows
-                             : gui::WindowButtons::Sdl;
-    gui::Gui gui(actions, guiOptions);
+    gui::Gui gui(actions, settings,
+                 platform::currentOs() == platform::Os::Windows ? gui::WindowButtons::Windows
+                                                                : gui::WindowButtons::Sdl);
 
     bool vsync = false;
     double frameSeconds = 1.0 / 60.0;
@@ -371,7 +500,7 @@ int App::runWindowed() {
         const double coreFps = session.loaded() ? session.avInfo().timing.fps : 60.0;
         const double displayHz = displayRefreshRate(sdl.window);
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
-        vsync = shouldSyncToVsync(displayHz, coreFps);
+        vsync = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
         if (!SDL_GL_SetSwapInterval(vsync ? 1 : 0)) {
             log::warn("Could not set swap interval: {}", SDL_GetError());
             vsync = false;
@@ -383,7 +512,7 @@ int App::runWindowed() {
 
     auto configureAudio = [&] {
         if (audioAvailable && session.loaded()) {
-            audio.open(session.avInfo().timing.sample_rate, kAudioLatencyMs);
+            audio.open(session.avInfo().timing.sample_rate, settings.sound.latencyMs);
         }
     };
     session.onAvInfoChanged = [&] {
@@ -409,13 +538,59 @@ int App::runWindowed() {
         nextFrameNs = SDL_GetTicksNS();
     };
 
+    // Core options from retroZ's settings, applied when a game loads: whatever CORE OPTIONS
+    // or SOUND last set for this core, SOUND's interpolation for a core that has no stored
+    // value yet, and the Load window's FORCE region when it is set (ZSNES applied it at load).
+    auto applyCoreSettings = [&] {
+        static constexpr std::array<const char*, 3> kRegion{"auto", "ntsc", "pal"};
+        static constexpr std::array<const char*, 3> kInterpolation{"none", "gaussian", "cubic"};
+        std::map<std::string, std::string> values;
+        values["snes9x_audio_interpolation"] =
+            kInterpolation[static_cast<std::size_t>(settings.sound.interpolation)];
+        if (const auto* info = session.coreInfo()) {
+            const auto it = settings.coreOptions.find(coreKey(info->name));
+            if (it != settings.coreOptions.end()) {
+                for (const auto& [key, value] : it->second) values[key] = value;
+            }
+        }
+        if (settings.load.forceTiming != 0) {
+            values["snes9x_region"] = kRegion[static_cast<std::size_t>(settings.load.forceTiming)];
+        }
+        for (const auto& [key, value] : values) session.setOptionOverride(key, value);
+    };
+
+    // Adds a game loaded from outside the Load window (command line, drag and drop) to the
+    // recent-games list, as the Load window does for its own.
+    auto rememberGame = [&](const fs::path& rom) {
+        auto& recent = settings.recent;
+        if (recent.freeze) return;
+        const std::string dir = platform::pathToUtf8(rom.parent_path());
+        const std::string file = platform::pathToUtf8(rom.filename());
+        auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
+            return g.dir == dir && g.file == file;
+        });
+        if (it == recent.games.end()) {
+            it = recent.games.end() - 1;
+            *it = {file.substr(0, 27), dir, file};
+        }
+        std::rotate(recent.games.begin(), it, it + 1);
+    };
+
     // Loads a game, replacing the current one. Returns false (after reporting) on failure.
-    auto loadGame = [&](const fs::path& rom) {
+    auto loadGame = [&](const fs::path& requested) {
+        std::error_code ec;
+        const fs::path rom = fs::absolute(requested, ec).lexically_normal();
         life.transition(AppState::Loading, "load " + platform::pathToUtf8(rom.filename()));
         audio.close();
         session.unload();
+        // A game's own input settings replace the global ones while it is loaded.
+        settings.input = globalInput;
+        loadedRom.clear();
+        session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
+        session.setSramWritable(!settings.saves.noSaveSram);
         fs::path core;
-        std::string err = resolveCore(rom, core);
+        std::string err = resolveCore(rom, core, platform::pathFromUtf8(settings.paths.cores));
+        applyCoreSettings();
         if (err.empty()) err = session.load(core, rom);
         if (!err.empty()) {
             showError(options_, err);
@@ -428,6 +603,26 @@ int App::runWindowed() {
         SDL_SetWindowTitle(
             sdl.window,
             std::format("{} - {}", kAppName, platform::pathToUtf8(rom.filename())).c_str());
+        // ZSNES remembers where the last game came from (ZRomPath).
+        settings.load.dir = platform::pathToUtf8(rom.parent_path());
+        loadedRom = rom;
+        if (const auto* info = session.coreInfo()) {
+            gui.setGameInfo({info->name, info->version,
+                             std::string(systems::knownCoreLicense(info->name)), "SNES"});
+            applyCoreSettings(); // the core's own options are declared now
+            if (settings.options.logRomInfo) {
+                log::info("ROM: {} ({} core {} {})", platform::pathToUtf8(rom.filename()), "SNES",
+                          info->name, info->version);
+            }
+        }
+        // GAME SPECIFIC input, if this game has its own.
+        {
+            config::Settings gameSettings;
+            gameSettings.input = settings.input;
+            config::ConfigFile::overlay(gameConfigPath(dataDir_, rom), gameSettings);
+            if (gameSettings.input.gameSpecific) settings.input = gameSettings.input;
+            input.configure(settings.input);
+        }
         configureAudio();
         configurePacing();
         life.transition(AppState::Running, "loaded");
@@ -446,21 +641,82 @@ int App::runWindowed() {
         session.reset();
         resumeGame();
     };
+    // VIDEO CONFIG's mode: a window of a given size, or fullscreen.
+    int appliedMode = settings.video.mode;
+    auto applyVideoMode = [&] {
+        const config::VideoMode& m =
+            config::kVideoModes[static_cast<std::size_t>(settings.video.mode)];
+        if (m.scale == 0) {
+            SDL_SetWindowFullscreen(sdl.window, true);
+        } else {
+            SDL_SetWindowFullscreen(sdl.window, false);
+            SDL_SetWindowSize(sdl.window, kBaseWidth * m.scale, kBaseHeight * m.scale);
+        }
+        appliedMode = settings.video.mode;
+        log::info("Video mode: {}", m.name);
+    };
+    // SwitchFullScreen: back and forth between the last windowed and fullscreen modes.
     actions.onFullscreen = [&] {
-        const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;
-        SDL_SetWindowFullscreen(sdl.window, !fullscreen);
+        auto& v = settings.video;
+        const bool fullscreen = config::kVideoModes[static_cast<std::size_t>(v.mode)].scale == 0;
+        v.mode = fullscreen ? v.previousWindowed : v.previousFullscreen;
+        applyVideoMode();
     };
     actions.onMinimize = [&] { SDL_MinimizeWindow(sdl.window); };
+    actions.onLoad = [&](const fs::path& rom) { return loadGame(rom); };
+    actions.onSaveConfig = saveSettings;
+    // Settings that take effect immediately.
+    bool appliedVsync = settings.video.vsync;
+    auto applyScreenSaver = [&] {
+        if (settings.options.disableScreenSaver) {
+            SDL_DisableScreenSaver();
+        } else {
+            SDL_EnableScreenSaver();
+        }
+    };
+    actions.onSettingsChanged = [&] {
+        if (settings.options.disableScreenSaver == SDL_ScreenSaverEnabled()) applyScreenSaver();
+        if (settings.video.vsync != appliedVsync) {
+            appliedVsync = settings.video.vsync;
+            configurePacing();
+        }
+        if (settings.video.mode != appliedMode) applyVideoMode();
+        presenter.setSmooth(settings.video.bilinear);
+        input.configure(settings.input);
+        session.setSramWritable(!settings.saves.noSaveSram);
+    };
+    actions.coreOptionsFn = [&]() -> CoreOptions* {
+        return session.loaded() ? &session.options() : nullptr;
+    };
+    actions.coreNameFn = [&]() -> std::string {
+        const auto* info = session.coreInfo();
+        return info ? info->name : std::string{};
+    };
+    actions.setCoreOptionFn = [&](const std::string& key, const std::string& value) {
+        const auto* info = session.coreInfo();
+        if (!info || !session.options().find(key)) return; // not this core's option
+        settings.coreOptions[coreKey(info->name)][key] = value;
+        session.setOptionOverride(key, value);
+    };
+    applyScreenSaver();
 
     if (options_.romPath) {
-        if (!loadGame(*options_.romPath) && options_.frames > 0) return 1;
+        if (loadGame(*options_.romPath)) {
+            rememberGame(fs::absolute(*options_.romPath));
+        } else if (options_.frames > 0) {
+            return 1;
+        }
     } else {
+        // Like ZSNES started without a game: the GUI, with the Load window open.
         showGui();
+        gui.openWindow(gui::WindowId::Load);
         configurePacing();
     }
 
     // --- Main loop -------------------------------------------------------------------------
     bool minimized = false;
+    bool backgroundPaused = false;
+    bool textInput = false;
     int frames = 0;
     video::Rect gameViewport;
     video::Rect guiViewport;
@@ -482,7 +738,38 @@ int App::runWindowed() {
         return std::pair{gx, gy + gui::kFirstVisibleRow};
     };
 
+    bool swallowText = false;
     auto handleGuiEvent = [&](const SDL_Event& event) {
+        // A key prompt (INPUT and the hotkey boxes) takes the next key or gamepad control.
+        if (gui.waitingForBinding()) {
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                const SDL_Scancode sc = event.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F1) {
+                    gui.bindingPressed(std::nullopt); // ZSNES: Esc or F1 clears/skips
+                } else {
+                    gui.bindingPressed(input::Binding::key(sc));
+                }
+                swallowText = true; // the key's text event must not reach the window
+            } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                const int slot = input.padSlot(event.gbutton.which);
+                if (slot >= 0) {
+                    gui.bindingPressed(input::Binding::button(slot, event.gbutton.button));
+                }
+            } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+                       std::abs(static_cast<int>(event.gaxis.value)) > 24000) {
+                const int slot = input.padSlot(event.gaxis.which);
+                if (slot >= 0) {
+                    gui.bindingPressed(
+                        input::Binding::axis(slot, event.gaxis.axis, event.gaxis.value < 0));
+                }
+            }
+            return;
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN) swallowText = false;
+        if (event.type == SDL_EVENT_TEXT_INPUT && swallowText) {
+            swallowText = false;
+            return;
+        }
         switch (event.type) {
         case SDL_EVENT_MOUSE_MOTION: {
             bool inside = false;
@@ -499,22 +786,46 @@ int App::runWindowed() {
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        case SDL_EVENT_MOUSE_BUTTON_UP:
-            if (event.button.button == SDL_BUTTON_LEFT) {
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            // SWAP L/R MBUTTONS (lhguimouse).
+            const Uint8 primary =
+                settings.gui.swapMouseButtons ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+            const Uint8 secondary =
+                settings.gui.swapMouseButtons ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+            if (event.button.button == primary) {
                 bool inside = false;
                 const auto [gx, gy] = toGuiCoords(event.button.x, event.button.y, inside);
                 gui.mouseMoved(gx, gy);
                 gui.mouseButton(event.button.down);
+            } else if (event.button.button == secondary && event.button.down &&
+                       settings.gui.rightClickOpensGui && session.loaded()) {
+                resumeGame(); // GUIRClick: the other button leaves the GUI
             }
             break;
-        case SDL_EVENT_KEY_DOWN:
-            if (auto key = guiKeyFor(event.key.key)) {
-                gui.key(*key);
-            } else if (event.key.key >= 0x20 && event.key.key < 0x7F) {
-                gui.key(gui::GuiKey::Character, static_cast<char>(event.key.key));
+        }
+        case SDL_EVENT_MOUSE_WHEEL:
+            // ZSNES's Windows build scrolled lists with the wheel (MouseWheel).
+            if (event.wheel.y != 0) {
+                const auto key = event.wheel.y > 0 ? gui::GuiKey::Up : gui::GuiKey::Down;
+                const int steps = std::min(static_cast<int>(std::abs(event.wheel.y) * 3.0f), 15);
+                for (int i = 0; i < std::max(steps, 1); ++i) gui.key(key);
+            }
+            break;
+        case SDL_EVENT_KEY_DOWN: {
+            // With Num Lock on, the keypad types digits (through SDL_EVENT_TEXT_INPUT).
+            const bool keypadDigit = event.key.key >= SDLK_KP_1 && event.key.key <= SDLK_KP_9;
+            if (keypadDigit && (event.key.mod & SDL_KMOD_NUM)) break;
+            if (auto key = guiKeyFor(event.key.key)) gui.key(*key);
+            break;
+        }
+        case SDL_EVENT_TEXT_INPUT:
+            for (const char* c = event.text.text; c && *c; ++c) {
+                const auto byte = static_cast<unsigned char>(*c);
+                if (byte >= 0x20 && byte < 0x7F) gui.key(gui::GuiKey::Character, *c);
             }
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (!settings.gui.gamepadControlsGui) break;
             if (auto key = guiKeyForGamepad(static_cast<SDL_GamepadButton>(event.gbutton.button))) {
                 gui.key(*key);
             }
@@ -547,8 +858,40 @@ int App::runWindowed() {
                     showGui();
                 }
                 break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                // RCLICK OPENS GUI (GUIRClick).
+                const Uint8 secondary =
+                    settings.gui.swapMouseButtons ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+                if (event.button.button == secondary && settings.gui.rightClickOpensGui &&
+                    !guiWasVisible && life.state() == AppState::Running) {
+                    life.transition(AppState::PausedGUI, "right click");
+                    showGui();
+                }
+                break;
+            }
             case SDL_EVENT_DROP_FILE:
-                if (event.drop.data) loadGame(platform::pathFromUtf8(event.drop.data));
+                if (event.drop.data) {
+                    const fs::path rom = platform::pathFromUtf8(event.drop.data);
+                    if (loadGame(rom)) rememberGame(fs::absolute(rom));
+                }
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                // PAUSE EMU IN BACKGROUND (PauseFocusChange).
+                if (settings.options.pauseInBackground && life.state() == AppState::Running) {
+                    backgroundPaused = true;
+                    audio.pause();
+                    speed.pause();
+                }
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                if (backgroundPaused) {
+                    backgroundPaused = false;
+                    if (life.state() == AppState::Running) {
+                        audio.resume();
+                        speed.resume();
+                    }
+                    nextFrameNs = SDL_GetTicksNS();
+                }
                 break;
             case SDL_EVENT_WINDOW_MINIMIZED:
                 minimized = true;
@@ -574,13 +917,27 @@ int App::runWindowed() {
         }
         if (!running || minimized) continue;
 
+        // Typed characters reach the GUI as text input while it is up.
+        if (life.guiVisible() != textInput) {
+            textInput = life.guiVisible();
+            if (textInput) {
+                SDL_StartTextInput(sdl.window);
+            } else {
+                SDL_StopTextInput(sdl.window);
+            }
+        }
+
         int drawableWidth = 0;
         int drawableHeight = 0;
         SDL_GetWindowSizeInPixels(sdl.window, &drawableWidth, &drawableHeight);
         const auto& frame = session.frame();
+        // R modes keep the core's 4:3 (or square pixels without USE 4:3 RATIO); S modes stretch.
+        const bool stretch =
+            config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].stretch;
         gameViewport = video::computeViewport(
             drawableWidth, drawableHeight, static_cast<int>(frame.width),
-            static_cast<int>(frame.height), session.aspectRatio(), video::ScaleMode::AspectFit);
+            static_cast<int>(frame.height), settings.video.keep43 ? session.aspectRatio() : 0.0,
+            stretch ? video::ScaleMode::Stretch : video::ScaleMode::AspectFit);
         // The GUI covers the game exactly when the game is 256x224; otherwise it fits the
         // window with square pixels.
         guiViewport =
@@ -599,11 +956,13 @@ int App::runWindowed() {
             guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
         } else {
             guiClockNs = SDL_GetTicksNS();
-            if (life.state() == AppState::Running && session.loaded()) {
+            if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
                 session.runFrame();
                 if (session.takeFrameUpdated()) presenter.upload(session.frame());
                 audio.update();
-                session.autosave(std::chrono::steady_clock::now());
+                // SRAM CHECK+SAVE (SRAMSave5Sec) saves every 5 seconds instead of 30.
+                session.autosave(std::chrono::steady_clock::now(),
+                                 std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
             presenter.draw(drawableWidth, drawableHeight, gameViewport);
         }
@@ -637,6 +996,7 @@ int App::runWindowed() {
     }
 
     if (cursorHidden) SDL_ShowCursor();
+    saveSettings(); // ZSNES saved its configuration on exit too
     if (session.loaded()) {
         log::info("Average speed {:.3f} fps (target {:.3f})", speed.average(),
                   session.avInfo().timing.fps);
