@@ -60,12 +60,32 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
 
     // initc.c: SHOW ROM INFO ON LOAD, then AUTO STATE SAVE/LOAD's LoadSecondState.
     if (settings_.options.showRomInfo) osd_.showInfo(romInfo());
+    // retroZ: what auto-patching did (ZSNES patched silently). A patch that wasn't applied is
+    // said last, so no other message hides it.
+    const auto patch = patchMessage(session_.content());
+    if (session_.content().patched()) osd_.show(patch);
     if (settings_.saves.autoState && slots_.exists(emu::kAutoState)) {
         bool loaded = false;
         const auto message =
             slots_.load(session_, emu::kAutoState, !settings_.saves.loadSramWithState, loaded);
         osd_.show(message);
     }
+    if (!patch.empty() && !session_.content().patched()) osd_.show(patch);
+}
+
+std::string InGame::patchMessage(const emu::Content& content) {
+    if (!content.patchStatus) return {};
+    // The format, from the patch's extension ("Game.bps" -> "BPS").
+    std::string format = file::extensionLower(platform::pathFromUtf8(content.patchName));
+    std::ranges::transform(format, format.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    switch (*content.patchStatus) {
+    case emu::PatchStatus::Applied: return std::format("{} PATCH APPLIED.", format);
+    case emu::PatchStatus::WrongGame: return std::format("{} PATCH IS FOR ANOTHER ROM.", format);
+    case emu::PatchStatus::Damaged: return std::format("{} PATCH IS DAMAGED.", format);
+    case emu::PatchStatus::Unknown: return std::format("{} FILE IS NOT A PATCH.", format);
+    }
+    return {};
 }
 
 void InGame::beforeUnload(std::int64_t now) {

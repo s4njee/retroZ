@@ -24,7 +24,8 @@ namespace retroz {
 
 namespace emu {
 class Session;
-}
+struct Content;
+} // namespace emu
 namespace systems {
 struct System;
 }
@@ -88,6 +89,8 @@ public:
     emu::CheatSearch& cheatSearch() { return search_; }
     // The game's RAM, as CHEAT SEARCH and RAM cheats see it.
     emu::CheatMemory cheatMemory() const;
+    // The message for what auto-patching did with the game; empty if there was no patch.
+    static std::string patchMessage(const emu::Content& content);
     std::filesystem::path cheatFile() const;
 
     gui::Osd& osd() { return osd_; }

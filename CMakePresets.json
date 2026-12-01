@@ -58,7 +58,8 @@
     { "name": "linux-clang-debug", "displayName": "Linux Debug (Clang)",    "inherits": ["linux", "debug"],
       "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" } },
     { "name": "linux-asan",        "displayName": "Linux ASan+UBSan (Clang)", "inherits": ["linux", "debug"],
-      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "RETROZ_SANITIZE": "ON" } },
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "RETROZ_SANITIZE": "ON",
+                             "RETROZ_FUZZ": "ON" } },
 
     { "name": "windows-debug",     "displayName": "Windows Debug (MSVC)",   "inherits": ["windows", "debug"] },
     { "name": "windows-release",   "displayName": "Windows Release (MSVC)", "inherits": ["windows", "release"] },

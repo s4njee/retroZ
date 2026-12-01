@@ -2,6 +2,7 @@
 
 #include "platform/Platform.h"
 #include "util/File.h"
+#include "util/Log.h"
 
 #include <miniz.h>
 
@@ -100,6 +101,85 @@ std::string stageContent(const fs::path& tempDir, const fs::path& filename,
     return "Could not create a temporary ROM directory";
 }
 
+// --- Soft-patching ------------------------------------------------------------------------------
+
+bool discImage(std::string_view ext) {
+    for (const char* disc : {"cue", "bin", "img", "iso", "chd", "pbp", "m3u", "ccd", "mds", "cdi",
+                             "gdi", "toc", "ecm"}) {
+        if (ext == disc) return true;
+    }
+    return false;
+}
+
+struct FoundPatch {
+    std::string name;
+    std::vector<std::uint8_t> bytes;
+};
+
+// The file's name without its directory and extension ("dir/Game.sfc" -> "Game").
+std::string_view stemOf(std::string_view name) {
+    name = name.substr(name.find_last_of("/\\") + 1);
+    const auto dot = name.find_last_of('.');
+    return dot == std::string_view::npos ? name : name.substr(0, dot);
+}
+
+// A patch next to `source` named after it or after the archive member `entry`, else one inside
+// `zip` next to the member.
+std::optional<FoundPatch> findPatch(const fs::path& source, std::string_view entry,
+                                    ZipReader* zip) {
+    std::vector<fs::path> beside = patchCandidates(source);
+    if (!entry.empty()) {
+        const auto named = patchCandidates(
+            source.parent_path() / platform::pathFromUtf8(std::string(stemOf(entry)) + ".x"));
+        beside.insert(beside.end(), named.begin(), named.end());
+    }
+    for (const auto& candidate : beside) {
+        std::error_code ec;
+        if (!fs::is_regular_file(candidate, ec)) continue;
+        auto bytes = file::readAll(candidate);
+        if (bytes) return FoundPatch{platform::pathToUtf8(candidate.filename()), std::move(*bytes)};
+    }
+    if (!zip || entry.empty()) return std::nullopt;
+    const auto dirEnd = entry.find_last_of("/\\");
+    const std::string prefix(dirEnd == std::string_view::npos ? std::string_view{}
+                                                              : entry.substr(0, dirEnd + 1));
+    const mz_uint count = mz_zip_reader_get_num_files(&zip->zip);
+    for (const char* ext : {".bps", ".ups", ".ips"}) {
+        const std::string wanted = lower(prefix + std::string(stemOf(entry)) + ext);
+        for (mz_uint i = 0; i < count; ++i) {
+            const auto name = zip->name(i);
+            if (!name || lower(*name) != wanted) continue;
+            if (auto bytes = zip->extract(i)) {
+                return FoundPatch{platform::pathToUtf8(source.filename()) + "/" + *name,
+                                  std::move(*bytes)};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void applyFound(const FoundPatch& patch, std::vector<std::uint8_t>& data, Content& out) {
+    out.patchName = patch.name;
+    auto result = applyPatch(patch.bytes, data);
+    // A UPS or BPS patch made for a SNES game without the 512-byte copier header some dumps
+    // have: patch the game without it.
+    if (result.status == PatchStatus::WrongGame && data.size() % 1024 == 512) {
+        std::vector<std::uint8_t> headerless(data.begin() + 512, data.end());
+        if (applyPatch(patch.bytes, headerless).status == PatchStatus::Applied) {
+            data = std::move(headerless);
+            result = {PatchStatus::Applied, {}};
+            log::info("Patched without the game's 512-byte header");
+        }
+    }
+    out.patchStatus = result.status;
+    out.patchError = result.error;
+    if (result.status == PatchStatus::Applied) {
+        log::info("Applied patch {}", patch.name);
+    } else {
+        log::warn("Patch {} not applied: {}", patch.name, result.error);
+    }
+}
+
 } // namespace
 
 std::vector<std::string> splitExtensions(std::string_view list) {
@@ -188,7 +268,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
 
 std::string openContent(const fs::path& path, const std::function<bool(std::string_view)>& accepts,
                         bool needFullpath, const fs::path& tempDir, Content& out,
-                        const ContentSelection* selection, bool blockExtract) {
+                        const ContentSelection* selection, bool blockExtract, bool autoPatch) {
     releaseContent(out);
     out = Content{};
     out.sourcePath = path;
@@ -226,18 +306,25 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
             return std::format("This core can't open .{} files", original);
         }
         const bool renamed = out.extension != original;
-        if (needFullpath && !renamed) return {};
+        // Not a zip the core opens itself: a patch is for the game, not the archive.
+        const auto patch = autoPatch && !isZip && !discImage(original) && !discImage(out.extension)
+                               ? findPatch(path, {}, nullptr)
+                               : std::nullopt;
+        if (needFullpath && !renamed && !patch) return {};
         std::error_code sizeEc;
         if (needFullpath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
+            if (!renamed) return {}; // too big to copy: the core reads it, unpatched
             return std::format("This core can't open .{} files", original); // no 700 MB copies
         }
         auto data = file::readAll(path);
         if (!data) return std::format("Could not read {}", pathUtf8);
-        if (renamed) {
+        if (patch) applyFound(*patch, *data, out);
+        if (needFullpath && !renamed && !out.patched()) return {};
+        if (renamed || out.patched()) {
             auto name = path.filename();
             name.replace_extension(out.extension);
             if (needFullpath) return stageContent(tempDir, name, *data, out);
-            out.corePath.replace_extension(out.extension);
+            if (renamed) out.corePath.replace_extension(out.extension);
         }
         out.data = std::move(*data);
         return {};
@@ -269,6 +356,9 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
     if (!entry) return std::format("Could not find selected entry in {}", pathUtf8);
     auto data = reader.extract(*index);
     if (!data) return std::format("Could not extract {} from {}", *entry, pathUtf8);
+    if (autoPatch && !discImage(ext)) {
+        if (const auto patch = findPatch(path, *entry, &reader)) applyFound(*patch, *data, out);
+    }
 
     out.entryName = *entry;
     out.extension = ext;

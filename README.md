@@ -29,6 +29,7 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 - [Getting started](#getting-started)
 - [Keyboard and gamepad](#keyboard-and-gamepad)
 - [Video filters and display](#video-filters-and-display)
+- [Patches (translations and hacks)](#patches-translations-and-hacks)
 - [Savestates, rewind and cheats](#savestates-rewind-and-cheats)
 - [Files and folders](#files-and-folders)
 - [Tech stack](#tech-stack)
@@ -66,6 +67,7 @@ These were captured from the running app (the Linux AppImage with its bundled Sn
 - Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` files.
 - Accurate pacing to the core's frame rate, dynamic audio rate control, vsync and adaptive sync.
 - Battery saves per system, per-game input bindings, a 10-game recent list, drag and drop.
+- IPS, UPS and BPS patches (translations, hacks) applied automatically when a game loads, without changing the file.
 - Five players with keyboard or gamepad; hot-plugged controllers; turbo and diagonal keys.
 
 **ZSNES conveniences**
@@ -222,6 +224,19 @@ All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) th
 | Bilinear | Smooth final scaling |
 
 Display modes are 1×–6× native windows and ratio-preserving or stretched fullscreen. SNES and NES use 4:3 aspect correction (toggle **USE 4:3 RATIO**); handhelds use square pixels with integer scaling by default. Filters can apply to the GUI as well (FILTERED GUI), the way ZSNES drew it. Details: [docs/config.md](docs/config.md#video) and [docs/zsnes-reference/video-filters.md](docs/zsnes-reference/video-filters.md).
+
+## Patches (translations and hacks)
+
+Put the patch next to the game with the same name, and load the game as usual:
+
+```text
+Mother 3 (Japan).gba
+Mother 3 (Japan).ups      <- applied when the game loads
+```
+
+retroZ applies IPS, UPS and BPS patches in memory; the game file is never changed. If there are several, BPS is used first, then UPS, then IPS. A zipped game can have its patch next to the zip (named after the zip or after the game inside it) or inside the zip next to the game. A message when the game starts says whether the patch was applied. UPS and BPS patches carry the checksum of the ROM they were made for, so a patch for a different version of the game is refused, and the game loads unpatched ("BPS PATCH IS FOR ANOTHER ROM."); IPS patches can't be checked this way. A UPS or BPS patch made for a SNES ROM without a 512-byte copier header also applies to a dump that has one. Disc images aren't patched.
+
+Turn it off with CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING (named as in ZSNES, though it covers all three formats).
 
 ## Savestates, rewind and cheats
 

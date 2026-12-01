@@ -80,7 +80,8 @@ void OptionsScreen::draw(Gui& gui, WindowPainter& p) {
     p.radio(143, 80, o.screenshotFormat == 1, "PNG", 2);
 
     p.textYellow(11, 93, "ROM:");
-    p.checkbox(11, 98, o.autoPatch, "ENABLE IPS AUTO-PATCHING", 7, false);
+    // retroZ also applies UPS and BPS patches here.
+    p.checkbox(11, 98, o.autoPatch, "ENABLE IPS AUTO-PATCHING", 7);
     p.checkbox(11, 108, o.showRomInfo, "SHOW ROM INFO ON LOAD", 3);
     p.checkbox(11, 118, o.logRomInfo, "LOG ROM INFO", 4);
 
@@ -103,6 +104,7 @@ void OptionsScreen::click(Gui& gui, int x, int y) {
     if (hitsCheckbox(x, y, 11, 48)) toggle(o.disableScreenSaver);
     if (hitsRadio(x, y, 143, 70)) o.screenshotFormat = 0;
     if (hitsRadio(x, y, 143, 80)) o.screenshotFormat = 1;
+    if (hitsCheckbox(x, y, 11, 98)) toggle(o.autoPatch);
     if (hitsCheckbox(x, y, 11, 108)) toggle(o.showRomInfo);
     if (hitsCheckbox(x, y, 11, 118)) toggle(o.logRomInfo);
     if (hitsCheckbox(x, y, 11, 138)) toggle(o.fpsAtStart);
@@ -130,6 +132,7 @@ void OptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
     case 'T': toggle(o.transparentMessages); break;
     case 'B': toggle(o.pauseInBackground); break;
     case 'D': toggle(o.disableScreenSaver); break;
+    case 'I': toggle(o.autoPatch); break;
     default: return;
     }
     gui.host().settingsChanged();

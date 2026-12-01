@@ -170,14 +170,20 @@ divergences from ZSNES.
 ## Q2 — Soft-patching (IPS/UPS/BPS)
 
 **SQ2.1** As a player, I want translation and hack patches applied automatically.
-- [ ] "ENABLE IPS AUTO-PATCHING" in CONFIG → OPTIONS (greyed out today) works: a `.ips`,
+- [x] "ENABLE IPS AUTO-PATCHING" in CONFIG → OPTIONS (greyed out until Q2) works: a `.ips`,
       `.ups` or `.bps` next to the game with the same name is applied in memory at load; the
       file on disk is never changed.
-- [ ] UPS and BPS checksums are verified; a mismatch shows a message and loads the unpatched
-      game.
-- [ ] Works inside `.zip` files, and for cores that load from a path (the patched image goes
-      to a temporary file). Not offered for disc images.
-- [ ] Fuzz test on the three patch parsers (with E9.2's fuzzing setup).
+- [x] UPS and BPS checksums are verified; a mismatch shows a message and loads the unpatched
+      game. *A message also confirms a patch that was applied. A UPS or BPS patch made for a
+      SNES ROM without a copier header still applies to a dump that has one.*
+- [x] Works inside `.zip` files, and for cores that load from a path (the patched image goes
+      to a temporary file). Not offered for disc images. *The patch can be next to the zip
+      (named after it or the game inside) or inside it. A core that takes `.zip` files itself
+      gets the zip unpatched.*
+- [x] Fuzz test on the three patch parsers. *`fuzz/patch_fuzzer.cpp` (libFuzzer, built by the
+      `linux-asan` preset) repairs UPS and BPS checksums so the parsing behind them gets
+      exercised; CI runs it for 60 s in the ASan job, and a 10-minute local run (659,319
+      patches) found nothing. A deterministic 3,000-patch version runs with the unit tests.*
 
 ## Q3 — Save safety
 

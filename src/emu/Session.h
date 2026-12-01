@@ -39,6 +39,9 @@ public:
     void setDirs(SessionDirs dirs);
     // DO NOT SAVE SRAM: when false, battery saves are loaded but never written.
     void setSramWritable(bool writable) { sramWritable_ = writable; }
+    // ENABLE IPS AUTO-PATCHING: apply an IPS, UPS or BPS patch found for the game (from the next
+    // load on).
+    void setAutoPatch(bool on) { autoPatch_ = on; }
     ~Session() override;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -143,6 +146,7 @@ public:
 private:
     SessionDirs dirs_;
     bool sramWritable_ = true;
+    bool autoPatch_ = false;
     bool fastForwarding_ = false;
     std::string systemDirUtf8_;
     std::string saveDirUtf8_;

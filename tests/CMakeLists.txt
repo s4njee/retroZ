@@ -39,6 +39,7 @@ add_executable(retroz_tests
     unit/test_ingame.cpp
     unit/test_input.cpp
     unit/test_lifecycle.cpp
+    unit/test_patch.cpp
     unit/test_log.cpp
     unit/test_platform.cpp
     unit/test_png.cpp

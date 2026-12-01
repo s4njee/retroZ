@@ -18,6 +18,7 @@ endif()
 option(RETROZ_BUILD_TESTS "Build the unit test suite" ON)
 option(RETROZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(RETROZ_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" OFF)
+option(RETROZ_FUZZ "Build the libFuzzer targets in fuzz/ (Clang only)" OFF)
 option(RETROZ_STATIC_RUNTIME
     "Link libstdc++ and libgcc statically (Linux), so the binary runs on older distributions" OFF)
 
@@ -66,6 +67,7 @@ add_library(retroz_lib STATIC
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/Patch.cpp
     src/emu/Rewind.cpp
     src/emu/SaveState.cpp
     src/emu/Snapshot.cpp
@@ -137,4 +139,10 @@ endif()
 if(RETROZ_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+if(RETROZ_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "RETROZ_FUZZ needs Clang (libFuzzer)")
+    endif()
+    add_subdirectory(fuzz)
 endif()

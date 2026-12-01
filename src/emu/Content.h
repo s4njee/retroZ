@@ -1,5 +1,6 @@
 #pragma once
 
+#include "emu/Patch.h"
 #include "systems/Systems.h"
 
 #include <cstdint>
@@ -46,18 +47,32 @@ struct Content {
     std::string extension;               // extension of the actual game file, lowercase
     std::vector<std::uint8_t> data;      // file contents, empty when the core reads the file itself
     std::filesystem::path tempDirectory; // owned copy, removed on unload
+    // Soft-patching: the patch found for the game ("Game.bps", or "Game.zip/Game.ips" inside an
+    // archive), what happened, and why when it wasn't applied.
+    std::string patchName;
+    std::optional<PatchStatus> patchStatus;
+    std::string patchError;
 
     bool fromArchive() const { return !entryName.empty(); }
+    bool patched() const { return patchStatus == PatchStatus::Applied; }
 };
 
 // Opens `path` for a core. Zips are looked into unless the core accepts zips itself: the first
 // entry for which `accepts(extension)` is true is used. If `needFullpath`, the core will open
 // the file itself, so archive entries are extracted into `tempDir`.
+//
+// With `autoPatch`, an IPS, UPS or BPS patch for the game is applied in memory (Patch.h): one
+// next to `path` with the same name (Game.sfc + Game.bps; for an archive, the archive's or the
+// member's name), else one inside the archive next to the member. BPS is preferred, then UPS,
+// then IPS. A patch for another game, or a broken one, leaves the game unpatched; `out` says
+// which. Disc images aren't patched. A core that reads the file itself gets a patched copy in
+// `tempDir`.
 // Returns an error message, or empty on success.
 std::string openContent(const std::filesystem::path& path,
                         const std::function<bool(std::string_view ext)>& accepts, bool needFullpath,
                         const std::filesystem::path& tempDir, Content& out,
-                        const ContentSelection* selection = nullptr, bool blockExtract = false);
+                        const ContentSelection* selection = nullptr, bool blockExtract = false,
+                        bool autoPatch = false);
 
 // Deletes an extracted temporary file, if any.
 void releaseContent(Content& content);

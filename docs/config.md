@@ -39,6 +39,12 @@ The keys below are in `[input]`. They matter for PlayStation and Nintendo 64 gam
 
 Nintendo 64 C-buttons are on the right stick by default (Mupen64Plus-Next's own mapping); the core's options can move them to face buttons.
 
+## Games
+
+| Key | Default | Values |
+|---|---:|---|
+| `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
+
 ## Shortcuts and cheats
 
 | Key | Default | Values |

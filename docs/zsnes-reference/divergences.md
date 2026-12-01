@@ -47,7 +47,7 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 | SYSTEM switches | ZSNES's Windows build only; retroZ shows them on every OS. PAUSE EMU IN BACKGROUND and DISABLE POWER MANAGEMENT work; INCREASE EMU PRIORITY is greyed out |
 | ENABLE MMX SUPPORT | Not shown, as on ZSNES's SDL build |
 | GFX ENGINES | Greyed out: the core does the rendering |
-| ENABLE IPS AUTO-PATCHING | Greyed out until retroZ applies patches itself |
+| ENABLE IPS AUTO-PATCHING | Applies IPS patches as ZSNES did, and UPS and BPS patches too (BPS first, then UPS, then IPS). The patch can be next to the game, next to its zip (named after the zip or the game inside), or inside the zip. A message says whether it was applied; ZSNES patched silently. UPS and BPS patches for another ROM are refused, and a UPS or BPS patch made for a SNES ROM without the 512-byte copier header still applies to a dump that has one |
 | LOG ROM INFO | Writes the game and core to `retroz.log` |
 | SHOW ROM INFO ON LOAD | Shows four lines as ZSNES did, with what retroZ knows instead of the SNES header details: the name (the SNES header name for SNES games) and system, the core and its version, NTSC or PAL, and the CRC32 |
 | FPS AT START, CLOCK, 12-HOUR CLOCK, CLOCK BOX, SMALL MESSAGES, TRANSPARENT MESSAGES | Work, drawn over the game as ZSNES drew them (see In-game messages) |

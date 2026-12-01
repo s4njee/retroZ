@@ -68,6 +68,13 @@ jobs:
         if: matrix.preset == 'linux-asan'
         run: xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
 
+      - name: Fuzz the patch parsers (60 s)
+        if: matrix.preset == 'linux-asan'
+        run: |
+          mkdir -p fuzz-corpus
+          cp fuzz/corpus/patch/* fuzz-corpus/
+          build/linux-asan/fuzz/retroz_fuzz_patch -max_total_time=60 -print_final_stats=1 fuzz-corpus
+
       - name: Upload golden-image mismatches
         if: failure()
         uses: actions/upload-artifact@v4

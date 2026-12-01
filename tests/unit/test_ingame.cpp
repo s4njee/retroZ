@@ -305,3 +305,31 @@ TEST_CASE("disc shortcuts open the tray and change discs, with messages") {
     h.press(Hotkey::DiscEject);
     CHECK(h.game.osd().message() == "DISC TRAY CLOSED.");
 }
+
+TEST_CASE("auto-patching says what it did when the game starts") {
+    Harness h(false);
+    h.session.setAutoPatch(true);
+    // IPS: "seed" becomes "SEED".
+    REQUIRE(retroz::file::writeAtomic(h.dir / "Demo Game.ips",
+                                      bytes(std::string("PATCH\0\0\0\0\x04SEEDEOF", 17)))
+                .empty());
+    h.start();
+    CHECK(h.session.content().patched());
+    CHECK(h.game.osd().message() == "IPS PATCH APPLIED.");
+
+    // A broken patch: the game loads unpatched, and the message says so even after an
+    // auto-loaded state's message.
+    h.game.beforeUnload(0);
+    h.session.unload();
+    REQUIRE(retroz::file::writeAtomic(h.dir / "Demo Game.ips", bytes("PATCH\0\0")).empty());
+    h.start();
+    CHECK_FALSE(h.session.content().patched());
+    CHECK(h.game.osd().message() == "IPS PATCH IS DAMAGED.");
+
+    emu::Content c;
+    c.patchName = "Pack.zip/Game.bps";
+    c.patchStatus = emu::PatchStatus::WrongGame;
+    CHECK(InGame::patchMessage(c) == "BPS PATCH IS FOR ANOTHER ROM.");
+    c.patchStatus.reset();
+    CHECK(InGame::patchMessage(c).empty());
+}

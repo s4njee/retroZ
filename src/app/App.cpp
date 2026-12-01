@@ -466,6 +466,7 @@ int App::runHeadless() {
 
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
     session.setSramWritable(!settings.saves.noSaveSram);
+    session.setAutoPatch(settings.options.autoPatch);
     session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
     if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
         !err.empty()) {
@@ -585,6 +586,7 @@ int App::runWindowed() {
     session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
     input.configure(settings.input);
     session.setSramWritable(!settings.saves.noSaveSram);
+    session.setAutoPatch(settings.options.autoPatch);
     std::vector<std::int16_t> soundBuffer;
 
     Lifecycle life;
@@ -772,6 +774,7 @@ int App::runWindowed() {
         loadedSystem = nullptr;
         session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
         session.setSramWritable(!settings.saves.noSaveSram);
+        session.setAutoPatch(settings.options.autoPatch);
         if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
             !err.empty()) {
             reportError(err);
@@ -895,6 +898,7 @@ int App::runWindowed() {
         }
         input.configure(settings.input);
         session.setSramWritable(!settings.saves.noSaveSram);
+        session.setAutoPatch(settings.options.autoPatch);
     };
     actions.coreOptionsFn = [&]() -> CoreOptions* {
         return session.loaded() ? &session.options() : nullptr;

@@ -102,7 +102,7 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
         return error;
     }
     error = openContent(contentPath, accepts, info.needFullpath, dirs_.temp, content_, selection,
-                        info.blockExtract);
+                        info.blockExtract, autoPatch_);
     if (!error.empty()) {
         unload();
         return error;
