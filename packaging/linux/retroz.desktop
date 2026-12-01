@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=retroZ
+GenericName=Emulator Frontend
+Comment=Play SNES, NES, Game Boy, PlayStation and N64 games with a ZSNES-style interface
+Exec=retroz %f
+Icon=retroz
+Terminal=false
+Categories=Game;Emulator;
+Keywords=emulator;libretro;zsnes;snes;nes;gameboy;gba;playstation;n64;
+MimeType=application/x-snes-rom;application/vnd.nintendo.snes.rom;application/x-nes-rom;application/x-fds-disk;application/x-gameboy-rom;application/x-gameboy-color-rom;application/x-gba-rom;application/x-n64-rom;application/x-cue;

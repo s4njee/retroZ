@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Checks that a retroZ AppImage starts and runs its bundled cores on this machine.
+#
+#   packaging/linux/smoke-test.sh retroZ-x86_64.AppImage
+#
+# Runs each tiny test ROM from tools/make-test-roms.py headless for 120 frames and checks the
+# core came from inside the AppImage. Uses --appimage-extract-and-run, so FUSE is not needed
+# (containers have none). Config and saves go to a temporary XDG_DATA_HOME. With a display
+# (DISPLAY or WAYLAND_DISPLAY set), it also opens the GUI window for 60 frames.
+set -euo pipefail
+
+APPIMAGE=$(realpath "$1")
+SOURCE_DIR=$(realpath "$(dirname "$0")/../..")
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+export XDG_DATA_HOME="$WORK/data" APPIMAGE_EXTRACT_AND_RUN=1 TMPDIR="$WORK"
+
+python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
+
+"$APPIMAGE" --version
+
+status=0
+for rom in loop.sfc loop.nes loop.gb loop.gba; do
+    log="$WORK/${rom}.log"
+    if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
+        echo "FAIL $rom: retroZ exited with an error" >&2
+        cat "$log" >&2
+        status=1
+    elif ! grep -E "Core: .*/usr/lib/retroz/cores/[a-z0-9_]+_libretro\.so" "$log"; then
+        echo "FAIL $rom: the core was not loaded from the AppImage" >&2
+        cat "$log" >&2
+        status=1
+    else
+        echo "ok   $rom"
+    fi
+done
+
+if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+    if "$APPIMAGE" --frames 60 --verbose >"$WORK/gui.log" 2>&1; then
+        echo "ok   GUI window"
+    else
+        echo "FAIL GUI window" >&2
+        cat "$WORK/gui.log" >&2
+        status=1
+    fi
+fi
+exit $status

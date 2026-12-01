@@ -4,6 +4,17 @@ A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, S
 
 > **Status:** retroZ plays NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games with sound, keyboard and gamepad input, and battery saves (M4). It supports savestates, in-game shortcuts, rewind, snapshots and cheats (M5), plus video filters and native-size display presets (M6). Hardware-rendered PlayStation and Nintendo 64 cores run in their own OpenGL context, with BIOS checks, disc swapping, analog sticks and rumble (M7, in progress: not yet verified with the real cores). Esc opens the GUI over the paused game. [Project plan](plan.md)
 
+## Download
+
+**Linux:** a single-file AppImage with the default cores built in. The latest development build is the [continuous prerelease](https://github.com/s4njee/retroZ/releases/tag/continuous):
+
+```bash
+chmod +x retroZ-continuous-x86_64.AppImage
+./retroZ-continuous-x86_64.AppImage
+```
+
+It runs on Ubuntu 22.04+, Debian 12, Fedora and Arch. See [docs/packaging.md](docs/packaging.md). Windows and macOS packages are planned (M8).
+
 ## Building
 
 You need a C++20 compiler (GCC 13+, Clang 17+, MSVC 2022, or Xcode 15+), CMake 3.25+, Ninja and git.
@@ -19,7 +30,7 @@ ctest --preset linux-debug
 ./build/linux-debug/retroz
 ```
 
-Other presets: `linux-release`, `linux-clang-debug`, `linux-asan`.
+Other presets: `linux-release`, `linux-clang-debug`, `linux-asan`, and `linux-package` (the AppImage build; see [docs/packaging.md](docs/packaging.md)).
 
 ### Windows
 

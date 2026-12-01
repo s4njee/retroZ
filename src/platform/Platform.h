@@ -39,7 +39,9 @@ std::string pathToUtf8(const std::filesystem::path& path);
 
 // Directories searched for libretro cores, highest priority first, without duplicates.
 //   1. <userDataDir>/cores          cores the user installed
-//   2. bundled cores                <exeDir>/cores, or retroZ.app/Contents/PlugIns/cores
+//   2. bundled cores                <exeDir>/cores, retroZ.app/Contents/PlugIns/cores, or
+//                                   <prefix>/lib/retroz/cores when <exeDir> is <prefix>/bin
+//                                   (an installed tree or the AppImage)
 //   3. system locations (Linux)     /usr/lib/libretro and friends
 // `exeDir` is what SDL_GetBasePath() returns (inside a macOS bundle that is
 // Contents/Resources). Empty input directories are skipped.

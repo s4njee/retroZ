@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Builds retroZ-<version>-x86_64.AppImage from a linux-package build and the pinned cores.
+#
+#   packaging/linux/build-appimage.sh BUILD_DIR CORES_DIR CORE_LICENSES_DIR OUTPUT
+#
+# BUILD_DIR          a configured and built `linux-package` tree (contains `retroz`)
+# CORES_DIR          verified cores from tools/fetch-cores.py --out
+# CORE_LICENSES_DIR  their licenses from tools/fetch-cores.py --licenses
+# OUTPUT             the .AppImage to write
+#
+# Needs mksquashfs (squashfs-tools) and curl. The AppImage runtime is downloaded from a pinned
+# AppImage/type2-runtime release and checked by SHA-256; set RETROZ_APPIMAGE_RUNTIME to use a
+# local copy (it is checked too). The type 2 runtime is static and needs no libfuse2 on the host.
+set -euo pipefail
+
+RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+
+if [[ $# -ne 4 ]]; then
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+fi
+BUILD_DIR=$(realpath "$1")
+CORES_DIR=$(realpath "$2")
+CORE_LICENSES_DIR=$(realpath "$3")
+OUTPUT=$(realpath -m "$4")
+SOURCE_DIR=$(realpath "$(dirname "$0")/../..")
+HERE="$SOURCE_DIR/packaging/linux"
+
+die() { echo "build-appimage: $*" >&2; exit 1; }
+command -v mksquashfs >/dev/null || die "mksquashfs not found (install squashfs-tools)"
+[[ -x "$BUILD_DIR/retroz" ]] || die "$BUILD_DIR/retroz not found; build the linux-package preset first"
+compgen -G "$CORES_DIR/*_libretro.so" >/dev/null || die "no cores in $CORES_DIR"
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# --- runtime --------------------------------------------------------------------------------
+RUNTIME="${RETROZ_APPIMAGE_RUNTIME:-$WORK/runtime}"
+if [[ ! -f "$RUNTIME" ]]; then
+    curl -fsSL --retry 3 -o "$RUNTIME" "$RUNTIME_URL"
+fi
+echo "$RUNTIME_SHA256  $RUNTIME" | sha256sum --check --quiet - \
+    || die "AppImage runtime $RUNTIME does not match the pinned SHA-256"
+
+# --- AppDir ---------------------------------------------------------------------------------
+APPDIR="$WORK/retroZ.AppDir"
+install -Dm755 "$BUILD_DIR/retroz" "$APPDIR/usr/bin/retroz"
+strip --strip-unneeded "$APPDIR/usr/bin/retroz"
+install -d "$APPDIR/usr/lib/retroz/cores"
+install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+
+install -Dm644 "$HERE/retroz.desktop" "$APPDIR/usr/share/applications/retroz.desktop"
+install -Dm644 "$HERE/retroz.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/retroz.png"
+install -Dm644 "$HERE/retroz.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/retroz.svg"
+cp "$HERE/retroz.desktop" "$HERE/retroz.png" "$APPDIR/"
+ln -s retroz.png "$APPDIR/.DirIcon"
+ln -s usr/bin/retroz "$APPDIR/AppRun"
+
+LICENSES="$APPDIR/usr/share/licenses/retroz"
+install -Dm644 "$SOURCE_DIR/LICENSE" "$LICENSES/LICENSE"
+install -Dm644 "$SOURCE_DIR/assets/zsnes/PROVENANCE.md" "$LICENSES/ZSNES-PROVENANCE.md"
+install -Dm644 "$SOURCE_DIR/third_party/miniz/LICENSE" "$LICENSES/third-party/miniz.txt"
+install -Dm644 "$SOURCE_DIR/third_party/snes-ntsc/COPYING.LGPL-2.1" "$LICENSES/third-party/snes_ntsc.txt"
+SDL_LICENSE=$(find "$BUILD_DIR/_deps" -maxdepth 2 -name LICENSE.txt -path '*sdl3-src*' -print -quit 2>/dev/null || true)
+[[ -n "$SDL_LICENSE" ]] || die "SDL3 license not found under $BUILD_DIR/_deps (is SDL3 built in?)"
+install -Dm644 "$SDL_LICENSE" "$LICENSES/third-party/SDL3.txt"
+install -d "$LICENSES/cores"
+install -m644 "$CORE_LICENSES_DIR"/* "$LICENSES/cores/"
+
+# --- squashfs + runtime ---------------------------------------------------------------------
+mksquashfs "$APPDIR" "$WORK/image.squashfs" -root-owned -noappend -no-progress -quiet \
+    -comp zstd -Xcompression-level 19 -mkfs-time 0 -all-time 0 >/dev/null
+mkdir -p "$(dirname "$OUTPUT")"
+cat "$RUNTIME" "$WORK/image.squashfs" > "$OUTPUT"
+chmod 755 "$OUTPUT"
+echo "build-appimage: wrote $OUTPUT ($(du -h "$OUTPUT" | cut -f1))"

@@ -1,0 +1,132 @@
+name: Package
+
+# Builds the Linux AppImage (one file with the bundled cores), tests it on several
+# distributions and publishes it:
+#   - a push to main replaces the assets of the rolling "continuous" prerelease;
+#   - a pushed tag vX.Y.Z creates the GitHub release for that tag.
+# Pull requests build and test it only. See docs/packaging.md.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  appimage:
+    name: Linux AppImage
+    runs-on: ubuntu-24.04
+    # The oldest supported distribution: the binary then needs glibc 2.35 at most.
+    container: ubuntu:22.04
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the file name
+        id: name
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "name=retroZ-${GITHUB_REF_NAME#v}-x86_64.AppImage" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=retroZ-continuous-x86_64.AppImage" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache the core archive
+        uses: actions/cache@v4
+        with:
+          path: out/cache
+          key: cores-${{ hashFiles('cores.lock.json') }}
+
+      - name: Cache downloaded dependencies
+        uses: actions/cache@v4
+        with:
+          path: out/build/_deps
+          key: appimage-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Build, test and package
+        env:
+          APPIMAGE_NAME: ${{ steps.name.outputs.name }}
+        run: packaging/linux/build-in-container.sh out
+
+      - name: Checksum
+        working-directory: out
+        run: sha256sum "${{ steps.name.outputs.name }}" > "${{ steps.name.outputs.name }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: |
+            out/${{ steps.name.outputs.name }}
+            out/${{ steps.name.outputs.name }}.sha256
+          if-no-files-found: error
+
+  distros:
+    name: Run on ${{ matrix.image }}
+    needs: appimage
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+          - image: debian:12
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+          - image: fedora:latest
+            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL zlib which
+          - image: archlinux:latest
+            install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which
+    steps:
+      - name: Install a virtual display and Mesa
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: out
+      - name: Smoke test
+        run: |
+          chmod +x "out/${{ needs.appimage.outputs.name }}"
+          xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "out/${{ needs.appimage.outputs.name }}"
+
+  publish:
+    name: Publish
+    needs: [appimage, distros]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: out
+
+      - name: Release ${{ github.ref_name }}
+        if: github.ref_type == 'tag'
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes \
+            --title "retroZ ${GITHUB_REF_NAME#v}"
+
+      - name: Update the continuous prerelease
+        if: github.ref == 'refs/heads/main'
+        run: |
+          notes="Built from ${GITHUB_SHA} on main. This is a development build, replaced on every push."
+          if gh release view continuous >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/continuous" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit continuous --notes "$notes" --prerelease
+            gh release upload continuous out/* --clobber
+          else
+            gh release create continuous out/* --prerelease --target "$GITHUB_SHA" \
+              --title "Continuous build" --notes "$notes"
+          fi

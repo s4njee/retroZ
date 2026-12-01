@@ -94,6 +94,10 @@ std::vector<fs::path> coreSearchPaths(Os os, const fs::path& exeDir, const fs::p
             appendUnique(out, exe.parent_path() / "PlugIns" / "cores");
         }
         appendUnique(out, exe / "cores");
+        if (os == Os::Linux && exe.filename() == "bin") {
+            // An installed tree or AppImage: <prefix>/bin/retroz -> <prefix>/lib/retroz/cores
+            appendUnique(out, exe.parent_path() / "lib" / "retroz" / "cores");
+        }
     }
 
     if (os == Os::Linux) {

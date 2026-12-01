@@ -694,12 +694,12 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.1 Core acquisition (M)
 
 **S8.1.1** As a developer, I want a script that fetches pinned core builds so that releases are reproducible.
-- [ ] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256.
-- [ ] Versions and hashes are pinned in `cores.lock.json`.
+- [x] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256. Linux x86_64 is pinned so far; Windows and macOS need entries in the lock file.
+- [x] Versions and hashes are pinned in `cores.lock.json`: one buildbot stable archive (1.22.2), so the pin never moves.
 
 **S8.1.2** As a packager, I want cores built from source in CI eventually so that releases don't depend on nightlies.
 - [ ] A CI workflow builds each default core from a pinned commit for each target. Output is cached and attached to releases.
-- [ ] Each core's license is recorded and shipped in `licenses/`.
+- [ ] Each core's license is recorded and shipped in `licenses/`. Done for the Linux AppImage (`usr/share/licenses/retroz/cores/`, from pinned license files).
 
 ### E8.2 Windows (S)
 
@@ -721,14 +721,14 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.4 Linux (S)
 
 **S8.4.1** As a player on Linux, I want a single-file download.
-- [ ] An AppImage with bundled cores that runs on Ubuntu 22.04+, Fedora and Arch/CachyOS.
-- [ ] A `.desktop` file with MIME associations for ROM types.
+- [x] An AppImage with bundled cores that runs on Ubuntu 22.04+, Fedora and Arch/CachyOS. Built in an Ubuntu 22.04 container with static SDL3 and libstdc++; CI smoke-tests it on Ubuntu 22.04 and 24.04, Debian 12, Fedora and Arch (`docs/packaging.md`).
+- [x] A `.desktop` file with MIME associations for ROM types (`packaging/linux/retroz.desktop`).
 - [ ] Optional: a Flatpak manifest (stretch goal).
 
 ### E8.5 Release automation (S)
 
 **S8.5.1** As a packager, I want tagging `vX.Y.Z` to produce a GitHub release with all artifacts.
-- [ ] One workflow builds, signs, notarizes, packages and uploads every artifact, along with checksums and changelog notes.
+- [ ] One workflow builds, signs, notarizes, packages and uploads every artifact, along with checksums and changelog notes. `package.yml` does this for Linux: a `vX.Y.Z` tag creates the release with the AppImage, its `.sha256` and generated notes, and each push to `main` refreshes the `continuous` prerelease.
 
 ---
 

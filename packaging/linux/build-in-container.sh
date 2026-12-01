@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Builds, tests and packages the retroZ AppImage in a clean Ubuntu 22.04 container, so the
+# binary needs no newer glibc than 2.35. CI runs this script; to run it locally:
+#
+#   docker run --init --rm -v "$PWD:/src:ro" -v "$PWD/build/appimage:/out" -e HOST_UID=$(id -u) \
+#       ubuntu:22.04 /src/packaging/linux/build-in-container.sh /out
+#
+# Output in OUT_DIR: build/ (the linux-package tree), cores/, core-licenses/, cache/ (the
+# downloaded core archive) and the AppImage, named $APPIMAGE_NAME (default
+# retroZ-x86_64.AppImage). Set SKIP_DEPS=1 if the packages below are already installed.
+set -euo pipefail
+
+OUT=$(realpath -m "${1:?usage: build-in-container.sh OUT_DIR}")
+SRC=$(realpath "$(dirname "$0")/../..")
+NAME="${APPIMAGE_NAME:-retroZ-x86_64.AppImage}"
+mkdir -p "$OUT"
+
+if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends \
+        ca-certificates curl git python3 python3-pip software-properties-common gpg-agent \
+        ninja-build p7zip-full squashfs-tools file xvfb xauth libgl1-mesa-dri \
+        libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev \
+        libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
+        libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+        libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev >/dev/null
+    # GCC 13 for C++20 <format>; Ubuntu 22.04 ships GCC 11/12. libstdc++ is linked statically.
+    add-apt-repository -y ppa:ubuntu-toolchain-r/test >/dev/null
+    apt-get install -y -qq --no-install-recommends g++-13 >/dev/null
+    # CMake 3.25+ (22.04 has 3.22).
+    python3 -m pip install --quiet --disable-pip-version-check cmake==3.31.6
+fi
+
+cd "$SRC"
+cmake --preset linux-package -B "$OUT/build" \
+    -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DRETROZ_WARNINGS_AS_ERRORS=ON
+cmake --build "$OUT/build"
+xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir "$OUT/build" --output-on-failure
+
+echo "--- retroz needs:"
+objdump -p "$OUT/build/retroz" | awk '/NEEDED/ {print "    " $2}'
+echo "    glibc $(objdump -T "$OUT/build/retroz" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+
+python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
+    --out "$OUT/cores" --licenses "$OUT/core-licenses"
+packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
+xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
+
+if [[ -n "${HOST_UID:-}" ]]; then chown -R "$HOST_UID" "$OUT"; fi

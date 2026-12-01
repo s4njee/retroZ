@@ -1,0 +1,87 @@
+# Packaging
+
+## Linux AppImage
+
+The Linux release is a single file, `retroZ-<version>-x86_64.AppImage`, that contains
+retroZ and its default cores. Download it, make it executable and run it:
+
+```bash
+chmod +x retroZ-*-x86_64.AppImage
+./retroZ-*-x86_64.AppImage path/to/game.sfc
+```
+
+It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch (CI tests each of them). The
+AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unavailable at all
+(containers, some sandboxes), run it with `--appimage-extract-and-run` or set
+`APPIMAGE_EXTRACT_AND_RUN=1`.
+
+### What is inside
+
+| Path in the image | Contents |
+| --- | --- |
+| `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
+| `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
+| `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz and snes_ntsc licenses, and each core's license with a link to its source. |
+| `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |
+
+Settings, saves and states go to `~/.local/share/retroZ/` as usual; the image itself is
+read-only.
+
+### Bundled cores
+
+`cores.lock.json` pins the cores: one archive from a fixed libretro buildbot stable release
+(currently 1.22.2), with the SHA-256 of the archive, of each core inside it and of each core's
+license file. `tools/fetch-cores.py` downloads the archive, checks every hash and writes only
+verified files:
+
+```bash
+python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
+```
+
+| System | Core | License |
+| --- | --- | --- |
+| SNES | snes9x | Snes9x license (non-commercial) |
+| NES | mesen | GPL-3.0 |
+| Game Boy / Color | gambatte | GPL-2.0 |
+| Game Boy Advance | mgba | MPL-2.0 |
+| PlayStation | swanstation | GPL-3.0 |
+| Nintendo 64 | mupen64plus_next | GPL-2.0 |
+
+To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
+run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.
+
+### Building it
+
+CI builds the AppImage in a clean `ubuntu:22.04` container with
+`packaging/linux/build-in-container.sh`. The same command works locally with Docker:
+
+```bash
+docker run --init --rm -v "$PWD:/src:ro" -v "$PWD/build/appimage:/out" -e HOST_UID=$(id -u) ubuntu:22.04 /src/packaging/linux/build-in-container.sh /out
+```
+
+The script installs the build dependencies (GCC 13 from the Ubuntu toolchain PPA, CMake from
+PyPI), configures the `linux-package` preset (Release, SDL3 built from source and linked
+statically, static libstdc++), runs the test suite under Xvfb, fetches the cores, assembles the
+image with `packaging/linux/build-appimage.sh` (mksquashfs plus the pinned
+`AppImage/type2-runtime` release, checked by SHA-256) and finally runs
+`packaging/linux/smoke-test.sh` on the result.
+
+The smoke test makes four tiny loop-forever ROMs with `tools/make-test-roms.py` (SNES, NES,
+Game Boy and GBA, written from scratch), runs each headless for 120 frames, and checks that the
+core was loaded from inside the image. With a display it also opens the GUI for 60 frames.
+
+### CI and releases
+
+`.github/workflows/package.yml`:
+
+1. **Linux AppImage**: builds and tests as above, and uploads the AppImage and its `.sha256`
+   as the `appimage` artifact.
+2. **Run on …**: runs the smoke test on Ubuntu 24.04, Debian 12, Fedora and Arch containers
+   with Xvfb and Mesa.
+3. **Publish** (pushes only):
+   - on `main`, replaces the files of the `continuous` prerelease, so the latest development
+     build is always at
+     `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`;
+   - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
+
+Pull requests run steps 1 and 2 only.

@@ -69,6 +69,16 @@ TEST_CASE("core search paths: user dir first, then bundled, then system (Linux)"
     CHECK(contains(paths, "/usr/local/lib/libretro"));
 }
 
+TEST_CASE("core search paths: an installed Linux tree uses <prefix>/lib/retroz/cores") {
+    const auto paths = platform::coreSearchPaths(Os::Linux, "/tmp/.mount_retroZ/usr/bin/", "");
+    REQUIRE(paths.size() >= 3);
+    CHECK(paths[0] == fs::path("/tmp/.mount_retroZ/usr/bin/cores"));
+    CHECK(paths[1] == fs::path("/tmp/.mount_retroZ/usr/lib/retroz/cores"));
+    CHECK(paths[2] == fs::path("/usr/lib/libretro"));
+    CHECK_FALSE(
+        contains(platform::coreSearchPaths(Os::Windows, "C:/x/bin", ""), "C:/x/lib/retroz/cores"));
+}
+
 TEST_CASE("core search paths: Windows has no system locations") {
     const auto paths = platform::coreSearchPaths(Os::Windows, "C:/Games/retroZ",
                                                  "C:/Users/u/AppData/Roaming/retroZ/retroZ");

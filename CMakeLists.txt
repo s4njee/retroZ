@@ -18,6 +18,8 @@ endif()
 option(RETROZ_BUILD_TESTS "Build the unit test suite" ON)
 option(RETROZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(RETROZ_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" OFF)
+option(RETROZ_STATIC_RUNTIME
+    "Link libstdc++ and libgcc statically (Linux), so the binary runs on older distributions" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
@@ -30,6 +32,13 @@ if(RETROZ_SANITIZE)
     endif()
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
+endif()
+
+if(RETROZ_STATIC_RUNTIME)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        message(FATAL_ERROR "RETROZ_STATIC_RUNTIME is only supported with GCC on Linux")
+    endif()
+    add_link_options(-static-libstdc++ -static-libgcc)
 endif()
 
 configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/Version.h" @ONLY)
