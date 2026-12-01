@@ -33,7 +33,9 @@ TEST_CASE("PSX needs one of its BIOS files; the check ignores case and reports b
     CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::PSX));
     const auto& usa = sys::biosManifest()[1];
     REQUIRE(usa.file == "scph5501.bin");
-    CHECK(sys::findBiosFile(dir.path(), usa.file) == dir / "SCPH5501.BIN");
+    // The same file, whichever spelling a case-insensitive file system (macOS, Windows) gives.
+    CHECK(
+        std::filesystem::equivalent(sys::findBiosFile(dir.path(), usa.file), dir / "SCPH5501.BIN"));
     CHECK(sys::checkBios(dir.path(), usa) == sys::BiosStatus::BadHash);
     CHECK(sys::checkBios(dir.path(), sys::biosManifest()[0]) == sys::BiosStatus::Missing);
     CHECK(sys::biosStatusName(sys::BiosStatus::BadHash) == "BAD DUMP");

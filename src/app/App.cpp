@@ -548,14 +548,23 @@ int App::runWindowed() {
                   std::string("Could not create an OpenGL 3.3 core context: ") + SDL_GetError());
         return 1;
     }
-    if (gladLoadGL([](const char* name) {
-            return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
-        }) == 0) {
+    const int glVersion = gladLoadGL([](const char* name) {
+        return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
+    });
+    if (glVersion == 0) {
         showError(options_, "Could not load OpenGL functions");
         return 1;
     }
     log::info("OpenGL {} ({}, {})", glString(GL_VERSION), glString(GL_RENDERER),
               glString(GL_VENDOR));
+    // Without a driver, Windows hands out OpenGL 1.1 when asked for 3.3; nothing would draw.
+    if (GLAD_VERSION_MAJOR(glVersion) * 10 + GLAD_VERSION_MINOR(glVersion) < 33) {
+        showError(options_,
+                  std::format("retroZ needs OpenGL 3.3, but this system offers {}.{}. "
+                              "Install or update the graphics driver.",
+                              GLAD_VERSION_MAJOR(glVersion), GLAD_VERSION_MINOR(glVersion)));
+        return 1;
+    }
 
     // --- Subsystems ------------------------------------------------------------------------
     video::Presenter presenter;    // the game

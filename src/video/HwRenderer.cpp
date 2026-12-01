@@ -74,6 +74,10 @@ bool HwRenderer::supports(retro_hw_context_type type, unsigned major, unsigned m
 bool HwRenderer::create(const retro_hw_render_callback& request, unsigned maxWidth,
                         unsigned maxHeight) {
     destroy();
+    if (!glGenFramebuffers || !glBlitFramebuffer) {
+        log::error("This OpenGL has no framebuffer objects, which hardware-rendered cores need");
+        return false;
+    }
     request_ = request;
     const bool coreProfile = request.context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
     unsigned major = request.version_major;

@@ -192,9 +192,15 @@ int main(int argc, char** argv) {
         SDL_CreateWindow("retroZ shader tests", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     SDL_GLContext context = window ? SDL_GL_CreateContext(window) : nullptr;
     int result = 77;
-    if (context && gladLoadGL([](const char* name) {
-            return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
-        })) {
+    const int version = context ? gladLoadGL([](const char* name) {
+        return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
+    })
+                                : 0;
+    // Windows without a GPU driver gives OpenGL 1.1 when asked for 3.3: skip, as without GL.
+    if (version != 0 && GLAD_VERSION_MAJOR(version) * 10 + GLAD_VERSION_MINOR(version) < 33) {
+        std::fprintf(stderr, "Skipping OpenGL tests: only OpenGL %d.%d is available\n",
+                     GLAD_VERSION_MAJOR(version), GLAD_VERSION_MINOR(version));
+    } else if (version != 0) {
         retroz::test::gGlWindow = window;
         retroz::test::gGlContext = context;
         result = doctest::Context(argc, argv).run();
