@@ -24,8 +24,8 @@ Action Replay, GameShark, Action Replay, CodeBreaker), find their own with CHEAT
 get the same behaviour on SNES, NES, Game Boy/Color, GBA, PlayStation and N64.
 
 **Status (2026-12-01):** SQ1.1, SQ1.2 and SQ1.4 are done, SQ1.3 is done apart from the
-PlayStation and N64 run-through and the snes9x case (CI checks it with the pinned cores), and
-SQ1.5 is done apart from storing found cheats as codes. See [cheats.md](cheats.md). The
+PlayStation and N64 run-through (all four 2D cores pass in the packaging build), and SQ1.5 is
+done apart from storing found cheats as codes. The user guide is [cheats.md](cheats.md). The
 findings below are what the work started from.
 
 ### Where we started
