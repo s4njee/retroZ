@@ -51,7 +51,8 @@ std::vector<std::uint8_t> encode(const video::Frame& frame) {
     return out;
 }
 
-std::optional<video::Frame> decode(const std::vector<std::uint8_t>& bytes, std::string* error) {
+std::optional<video::Frame> decode(std::span<const std::uint8_t> bytes, std::string* error,
+                                   bool preserveAlpha) {
     static constexpr std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     if (bytes.size() < 8 || std::memcmp(bytes.data(), kSignature, 8) != 0) {
         return fail(error, "not a PNG file");
@@ -135,8 +136,9 @@ std::optional<video::Frame> decode(const std::vector<std::uint8_t>& bytes, std::
     frame.pixels.resize(static_cast<std::size_t>(width) * height);
     for (std::size_t i = 0; i < frame.pixels.size(); ++i) {
         const std::uint8_t* p = &image[i * bpp];
-        frame.pixels[i] = 0xFF000000u | (std::uint32_t{p[0]} << 16u) | (std::uint32_t{p[1]} << 8u) |
-                          std::uint32_t{p[2]};
+        const std::uint32_t alpha = preserveAlpha && channels == 4 ? p[3] : 255u;
+        frame.pixels[i] = (alpha << 24u) | (std::uint32_t{p[0]} << 16u) |
+                          (std::uint32_t{p[1]} << 8u) | std::uint32_t{p[2]};
     }
     return frame;
 }

@@ -15,6 +15,12 @@ namespace fs = std::filesystem;
 namespace retroz::emu {
 namespace {
 
+// The session whose core renders with OpenGL; libretro's callbacks carry no user pointer.
+const Session* gHwSession = nullptr;
+// Where rumble goes; libretro's rumble callback carries no user pointer either.
+InputSource* gRumbleInput = nullptr;
+HwRenderHost* gHwHost = nullptr;
+
 // Compares environment commands without the EXPERIMENTAL flag, which cores set inconsistently.
 constexpr unsigned envId(unsigned cmd) {
     return cmd & ~static_cast<unsigned>(RETRO_ENVIRONMENT_EXPERIMENTAL);
@@ -108,6 +114,7 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
     game.data = content_.data.empty() ? nullptr : content_.data.data();
     game.size = content_.data.size();
 
+    hwRequested_ = false;
     if (!core_->loadGame(&game)) {
         error = std::format("{} could not load {}", info.name, platform::pathToUtf8(contentPath));
         unload();
@@ -116,6 +123,24 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
 
     system_ = system;
     core_->api().get_system_av_info(&avInfo_);
+    if (hwRequested_) {
+        // The context is made once the core knows its largest frame; then context_reset.
+        const auto& g = avInfo_.geometry;
+        if (!hwHost_->create(hwRequest_, std::max(g.max_width, g.base_width),
+                             std::max(g.max_height, g.base_height))) {
+            error = std::format("{} needs an OpenGL {}.{} context, which couldn't be made",
+                                info.name, hwRequest_.version_major, hwRequest_.version_minor);
+            unload();
+            return error;
+        }
+        hwActive_ = true;
+        gHwSession = this;
+        gHwHost = hwHost_;
+        if (hwRequest_.context_reset) inCoreContext([&] { hwRequest_.context_reset(); });
+        log::info("Hardware rendering: OpenGL {}{}.{}",
+                  hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
+                  hwRequest_.version_major, hwRequest_.version_minor);
+    }
     for (unsigned port = 0; port < 2; ++port) {
         core_->api().set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
     }
@@ -147,21 +172,98 @@ void Session::unload() {
         if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
     }
     sram_.detach();
+    if (hwActive_) {
+        // context_destroy, then the rest of the unload, with the core's context current.
+        inCoreContext([&] {
+            if (hwRequest_.context_destroy) hwRequest_.context_destroy();
+            core_.reset();
+        });
+        hwHost_->destroy();
+        hwActive_ = false;
+        gHwSession = nullptr;
+        gHwHost = nullptr;
+    }
     core_.reset(); // unload game, deinit, close library
+    if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
+    hwRequested_ = false;
+    hwFrame_ = false;
+    hwStale_ = false;
     releaseContent(content_);
     content_ = Content{};
     system_ = nullptr;
     inputLabels_.clear();
+    disc_ = {};
+    if (gRumbleInput == input_ && input_) {
+        for (unsigned port = 0; port < 5; ++port) {
+            input_->setRumble(port, true, 0);
+            input_->setRumble(port, false, 0);
+        }
+        gRumbleInput = nullptr;
+    }
 }
 
 void Session::runFrame() {
     if (!loaded()) return;
-    core_->api().run();
+    inCoreContext([&] { core_->api().run(); });
     ++frameCount_;
 }
 
 void Session::reset() {
-    if (loaded()) core_->api().reset();
+    if (loaded()) inCoreContext([&] { core_->api().reset(); });
+}
+
+const video::Frame& Session::frame() const {
+    if (hwFrame_ && hwStale_) {
+        hwStale_ = false;
+        if (!hwHost_->read(frame_)) frame_ = video::Frame{};
+    }
+    return frame_;
+}
+
+unsigned Session::discCount() const {
+    return loaded() && disc_.get_num_images ? disc_.get_num_images() : 0;
+}
+
+unsigned Session::discIndex() const {
+    return discCount() && disc_.get_image_index ? disc_.get_image_index() : 0;
+}
+
+bool Session::trayOpen() const {
+    return discCount() && disc_.get_eject_state && disc_.get_eject_state();
+}
+
+bool Session::setTrayOpen(bool open) const {
+    if (!discCount() || !disc_.set_eject_state) return false;
+    return disc_.set_eject_state(open);
+}
+
+bool Session::insertDisc(unsigned index) const {
+    // Discs change with the tray open, as on the console; close it again if it was closed.
+    if (index >= discCount() || !disc_.set_image_index) return false;
+    const bool wasOpen = trayOpen();
+    if (!wasOpen && !setTrayOpen(true)) return false;
+    const bool ok = disc_.set_image_index(index);
+    if (!wasOpen) setTrayOpen(false);
+    return ok;
+}
+
+std::string Session::discLabel(unsigned index) const {
+    std::array<char, 256> text{};
+    if (disc_.get_image_label && disc_.get_image_label(index, text.data(), text.size()) &&
+        text[0] != 0) {
+        return text.data();
+    }
+    if (disc_.get_image_path && disc_.get_image_path(index, text.data(), text.size()) &&
+        text[0] != 0) {
+        return platform::pathToUtf8(platform::pathFromUtf8(text.data()).stem());
+    }
+    return std::format("DISC {}", index + 1);
+}
+
+std::uintptr_t Session::hwFramebuffer() { return gHwHost ? gHwHost->framebuffer() : 0; }
+
+retro_proc_address_t Session::hwProcAddress(const char* symbol) {
+    return gHwHost ? gHwHost->procAddress(symbol) : nullptr;
 }
 
 bool Session::supportsStates() const {
@@ -171,7 +273,9 @@ bool Session::supportsStates() const {
 std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
     if (!supportsStates()) return "The core doesn't support savestates";
     out.assign(core_->api().serialize_size(), 0);
-    if (!core_->api().serialize(out.data(), out.size())) return "The core couldn't save its state";
+    if (!inCoreContext([&] { return core_->api().serialize(out.data(), out.size()); })) {
+        return "The core couldn't save its state";
+    }
     return {};
 }
 
@@ -180,7 +284,7 @@ std::string Session::unserializeState(std::span<const std::uint8_t> data, bool k
     const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
     std::vector<std::uint8_t> kept;
     if (keepSram) kept.assign(sram.begin(), sram.end());
-    if (!core_->api().unserialize(data.data(), data.size())) {
+    if (!inCoreContext([&] { return core_->api().unserialize(data.data(), data.size()); })) {
         return "The core couldn't load the state";
     }
     if (keepSram && memory(RETRO_MEMORY_SAVE_RAM).size() == kept.size()) {
@@ -210,10 +314,11 @@ double Session::aspectRatio() const {
 }
 
 std::string Session::frameHash() const {
+    const video::Frame& f = frame();
     Fnv1a64 h;
-    h.updateValue(frame_.width);
-    h.updateValue(frame_.height);
-    h.update(frame_.pixels.data(), frame_.pixels.size() * sizeof(std::uint32_t));
+    h.updateValue(f.width);
+    h.updateValue(f.height);
+    h.update(f.pixels.data(), f.pixels.size() * sizeof(std::uint32_t));
     return h.hex();
 }
 
@@ -317,6 +422,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_GET_CAN_DUPE): *static_cast<bool*>(data) = true; return true;
     case envId(RETRO_ENVIRONMENT_SET_GEOMETRY): {
         const auto* g = static_cast<const retro_game_geometry*>(data);
+        if (hwActive_) hwHost_->resize(g->base_width, g->base_height);
         avInfo_.geometry.base_width = g->base_width;
         avInfo_.geometry.base_height = g->base_height;
         avInfo_.geometry.aspect_ratio = g->aspect_ratio;
@@ -326,13 +432,70 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
     case envId(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO):
         avInfo_ = *static_cast<const retro_system_av_info*>(data);
+        if (hwActive_) {
+            hwHost_->resize(std::max(avInfo_.geometry.max_width, avInfo_.geometry.base_width),
+                            std::max(avInfo_.geometry.max_height, avInfo_.geometry.base_height));
+        }
         log::info("Core changed timing: {:.4f} fps, {:.1f} Hz audio", avInfo_.timing.fps,
                   avInfo_.timing.sample_rate);
         if (onAvInfoChanged) onAvInfoChanged();
         return true;
-    case envId(RETRO_ENVIRONMENT_SET_HW_RENDER):
-        log::warn("Core requested hardware rendering, which retroZ supports from M7");
-        return false;
+    case envId(RETRO_ENVIRONMENT_SET_HW_RENDER): {
+        auto* request = static_cast<retro_hw_render_callback*>(data);
+        const bool gl = request->context_type == RETRO_HW_CONTEXT_OPENGL ||
+                        request->context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
+        if (!gl || !hwHost_ ||
+            !hwHost_->supports(request->context_type, request->version_major,
+                               request->version_minor)) {
+            log::warn("Core asked for hardware rendering (context type {}, {}.{}), which isn't "
+                      "available here",
+                      static_cast<int>(request->context_type), request->version_major,
+                      request->version_minor);
+            return false;
+        }
+        request->get_current_framebuffer = &Session::hwFramebuffer;
+        request->get_proc_address = &Session::hwProcAddress;
+        hwRequest_ = *request;
+        hwRequested_ = true;
+        gHwHost = hwHost_; // cores may ask for GL functions before the context exists
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER):
+        if (!hwHost_) return false;
+        *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGL_CORE;
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE): {
+        auto* rumble = static_cast<retro_rumble_interface*>(data);
+        rumble->set_rumble_state = [](unsigned port, retro_rumble_effect effect,
+                                      std::uint16_t strength) {
+            return gRumbleInput &&
+                   gRumbleInput->setRumble(port, effect == RETRO_RUMBLE_STRONG, strength);
+        };
+        gRumbleInput = input_;
+        return true;
+    }
+
+    // --- Discs ---
+    case envId(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION):
+        *static_cast<unsigned*>(data) = 1;
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE): {
+        const auto* cb = static_cast<const retro_disk_control_callback*>(data);
+        disc_ = {};
+        disc_.set_eject_state = cb->set_eject_state;
+        disc_.get_eject_state = cb->get_eject_state;
+        disc_.get_image_index = cb->get_image_index;
+        disc_.set_image_index = cb->set_image_index;
+        disc_.get_num_images = cb->get_num_images;
+        disc_.replace_image_index = cb->replace_image_index;
+        disc_.add_image_index = cb->add_image_index;
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE):
+        disc_ = *static_cast<const retro_disk_control_ext_callback*>(data);
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT):
+        return hwHost_ != nullptr; // the core always gets its own, shared context
 
     // --- Input ---
     case envId(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS):
@@ -397,8 +560,18 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
 }
 
 void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, std::size_t pitch) {
+    if (data == RETRO_HW_FRAME_BUFFER_VALID && hwActive_) {
+        hwHost_->frameReady(width, height);
+        hwWidth_ = width;
+        hwHeight_ = height;
+        hwFrame_ = true;
+        hwStale_ = true;
+        frameUpdated_ = true;
+        return;
+    }
     if (!data || data == RETRO_HW_FRAME_BUFFER_VALID) return; // dupe: keep the previous frame
     video::convertFrame(data, width, height, pitch, pixelFormat_, frame_);
+    hwFrame_ = false;
     frameUpdated_ = true;
 }
 

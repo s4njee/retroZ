@@ -64,6 +64,10 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+      - name: OpenGL sanitizer tests (Xvfb)
+        if: matrix.preset == 'linux-asan'
+        run: xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
+
       - name: Upload golden-image mismatches
         if: failure()
         uses: actions/upload-artifact@v4
@@ -76,6 +80,7 @@ jobs:
         if: matrix.smoke
         run: |
           B=./build/${{ matrix.preset }}
+          xvfb-run -a -s "-screen 0 1280x1024x24" $B/tests/retroz_gl_tests
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 60 --verbose
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 120 --verbose --hash --save-dir $B/smoke-saves --core $B/tests/cores/retroz_testcore.so tests/data/sample.rztest
 

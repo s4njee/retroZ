@@ -171,6 +171,26 @@ TEST_CASE("system input profiles override only changed fields and can be reset")
     CHECK(layered.input.players[0] == global.input.players[0]);
 }
 
+TEST_CASE("video settings preserve legacy fullscreen IDs and enable new filters") {
+    Settings settings;
+    using retroz::video::Filter;
+    using retroz::video::Scanlines;
+    const auto warnings = retroz::config::apply(
+        Ini::parse("[video]\nmode = 6\nscanlines = 1\nfilter = 6\ngamma = 12\nadaptive_sync = 0\n"),
+        settings);
+    CHECK(warnings.empty());
+    CHECK(retroz::config::kVideoModes[6].stretch);
+    CHECK(retroz::config::kVideoModes[6].scale == 0);
+    CHECK(settings.video.mode == 6);
+    CHECK(settings.video.effects.scanlines == Scanlines::Full);
+    CHECK(settings.video.effects.filter == Filter::Hq4x);
+    CHECK(settings.video.effects.gamma == 12);
+    CHECK_FALSE(settings.video.adaptiveSync);
+    const auto saved = retroz::config::toIni(settings);
+    CHECK(saved.get("video", "scanlines") == "1");
+    CHECK(saved.get("video", "gamma") == "12");
+}
+
 TEST_CASE("bindings serialize, parse and name themselves like ZSNES") {
     for (const Binding& b :
          {Binding{}, Binding::key(4), Binding::button(0, 0), Binding::button(3, 10),

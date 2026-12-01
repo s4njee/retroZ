@@ -1,5 +1,6 @@
 // Hotkeys, speed control, rewind and snapshots (M5).
 #include "TestUtil.h"
+#include "app/Pacing.h"
 #include "app/Speed.h"
 #include "emu/Rewind.h"
 #include "emu/Session.h"
@@ -9,6 +10,24 @@
 #include "util/Png.h"
 
 #include <doctest.h>
+
+TEST_CASE("presentation meter counts a missed interval separately from a repeated core frame") {
+    retroz::PresentMeter meter;
+    constexpr std::uint64_t second = 1'000'000'000;
+    CHECK_FALSE(meter.sample(1, 1.0, true));
+    CHECK_FALSE(meter.sample(2 * second + 1, 1.0, false));
+    for (std::uint64_t i = 3; i < 60; ++i) {
+        CHECK_FALSE(meter.sample(i * second + 1, 1.0, true));
+    }
+    const auto timing = meter.sample(60 * second + 1, 1.0, true);
+    REQUIRE(timing);
+    CHECK(timing->swaps == 59);
+    CHECK(timing->estimatedMisses == 1);
+    CHECK(timing->repeatedFrames == 1);
+    CHECK(timing->maxIntervalNs == 2 * second);
+    meter.reset();
+    CHECK_FALSE(meter.sample(100 * second, 1.0, true));
+}
 
 #include <set>
 

@@ -57,6 +57,10 @@ public:
     bool muted() const { return muted_; }
     bool paused() const { return paused_; }
 
+    // GAME > DISC: open or close the tray, or insert another disc, with a message.
+    void setTrayOpen(bool open);
+    void insertDisc(unsigned index);
+
     // GAME > SAVE STATE / OPEN STATE / PICK STATE.
     int slot() const { return slots_.current(); }
     void setSlot(int slot) { slots_.select(slot); }

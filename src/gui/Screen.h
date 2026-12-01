@@ -56,8 +56,10 @@ enum class WindowId : std::uint8_t {
     Speed,
     // retroZ additions, numbered after ZSNES's own.
     CoreOptions,
+    Bios,
+    Disc,
 };
-inline constexpr std::size_t kWindowCount = 23; // ids 1..22
+inline constexpr std::size_t kWindowCount = 25; // ids 1..24
 
 class Screen {
 public:

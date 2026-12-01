@@ -59,6 +59,7 @@ public:
     virtual void saveConfig() = 0; // MISC > SAVE CFG
     // A setting changed that the host applies (video, sound, speed...).
     virtual void settingsChanged() {}
+    virtual void videoModeChanged() { settingsChanged(); }
     virtual void openUrl(std::string_view) {} // the About window's buttons
     // The loaded core's options (CORE OPTIONS window); null without a core.
     virtual CoreOptions* coreOptions() { return nullptr; }
@@ -77,6 +78,13 @@ public:
     virtual std::span<const std::uint8_t> systemRam() { return {}; }
     // Whether RAM offsets are shown as SNES addresses ($7E0000 up).
     virtual bool snesAddresses() { return true; }
+    // GAME > DISC (retroZ): the game's discs; discCount() is 0 when the core can't change them.
+    virtual unsigned discCount() { return 0; }
+    virtual unsigned discIndex() { return 0; }
+    virtual bool trayOpen() { return false; }
+    virtual void setTrayOpen(bool) {}
+    virtual void insertDisc(unsigned) {}
+    virtual std::string discLabel(unsigned) { return {}; }
     virtual int stateSlot() { return 0; }
     virtual void setStateSlot(int) {}
     virtual void saveState() {}

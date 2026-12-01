@@ -15,18 +15,19 @@
 namespace retroz::gui {
 namespace {
 
-// GUIwinposxo, GUIwinposyo, GUIwinsizex, GUIwinsizey (index 0 unused). The last entry is
-// retroZ's core options window, sized like ZSNES's larger windows.
-constexpr std::array<int, kWindowCount> kPosX{0,  6,  65, 33, 42, 5,  34, 6, 64, 8,  5, 33,
-                                              56, 64, 56, 5,  3,  28, 48, 6, 28, 53, 6};
-constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30, 30, 20, 20,
-                                              60, 30, 60, 20, 20, 60, 60, 20, 30, 20, 20};
-constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188, 244,
-                                               128, 240, 245, 190, 144, 128, 144, 246,
-                                               250, 200, 160, 244, 200, 150, 244};
-constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191,
-                                               40,  170, 150, 190, 42,  40,  42,  190,
-                                               190, 120, 100, 190, 168, 180, 190};
+// GUIwinposxo, GUIwinposyo, GUIwinsizex, GUIwinsizey (index 0 unused). The last entries are
+// retroZ's core options window, sized like ZSNES's larger windows, and its BIOS and DISC
+// windows.
+constexpr std::array<int, kWindowCount> kPosX{0,  6,  65, 33, 42, 5,  34, 6,  64, 8, 5, 33, 56,
+                                              64, 56, 5,  3,  28, 48, 6,  28, 53, 6, 6, 28};
+constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30, 30, 20, 20, 60,
+                                              30, 60, 20, 20, 60, 60, 20, 30, 20, 20, 30, 40};
+constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188, 244, 128,
+                                               240, 245, 190, 144, 128, 144, 246, 250, 200,
+                                               160, 244, 200, 150, 244, 244, 200};
+constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191, 40,
+                                               170, 150, 190, 42,  40,  42,  190, 190, 120,
+                                               100, 190, 168, 180, 190, 145, 150};
 
 std::size_t index(WindowId id) { return static_cast<std::size_t>(id); }
 
@@ -83,6 +84,9 @@ void Gui::open(const video::Frame* game, bool gameLoaded,
                std::optional<video::ScaleMode> backdropMode) {
     gameLoaded_ = gameLoaded;
     menuBar_.setGameLoaded(gameLoaded);
+    // DISC (retroZ): only for a game whose core can change discs.
+    menuBar_.menu(MenuId::Game).items[7].state =
+        gameLoaded && host_.discCount() > 0 ? ItemState::Normal : ItemState::Disabled;
     const bool nonSnes =
         gameLoaded && gameInfo_.systemId && gameInfo_.systemId != systems::SystemId::SNES;
     menuBar_.menu(MenuId::Config).items[3].state =
@@ -398,7 +402,7 @@ void Gui::tryMenuItem() {
     case MenuId::Game:
         if (row_ == 0) {
             openWindow(WindowId::Load);
-        } else if (row_ == 8) {
+        } else if (row_ == 9) {
             host_.quit();
         } else if (gameLoaded_) {
             if (row_ == 1) {
@@ -410,16 +414,18 @@ void Gui::tryMenuItem() {
                 openWindow(WindowId::StateConfirm);
             } else if (row_ == 6) {
                 openWindow(WindowId::ChooseSave);
+            } else if (row_ == 7 && host_.discCount() > 0) {
+                openWindow(WindowId::Disc);
             }
         }
         break;
     case MenuId::Config: {
         // Row -> window, as GUICheckMenuItem; retroZ's CORE OPTS follows SPEED.
-        static constexpr std::array<WindowId, 13> kWindows{
-            WindowId::Input,      WindowId::None,    WindowId::AddOns, WindowId::ChipConfig,
-            WindowId::None,       WindowId::Options, WindowId::Video,  WindowId::Sound,
-            WindowId::Paths,      WindowId::Saves,   WindowId::Speed,  WindowId::None,
-            WindowId::CoreOptions};
+        static constexpr std::array<WindowId, 14> kWindows{
+            WindowId::Input,       WindowId::None,    WindowId::AddOns, WindowId::ChipConfig,
+            WindowId::None,        WindowId::Options, WindowId::Video,  WindowId::Sound,
+            WindowId::Paths,       WindowId::Saves,   WindowId::Speed,  WindowId::None,
+            WindowId::CoreOptions, WindowId::Bios};
         if (row_ < 0 || row_ >= static_cast<int>(kWindows.size())) break;
         if (menuBar_.menu(MenuId::Config).items[static_cast<std::size_t>(row_)].state ==
             ItemState::Disabled)
@@ -563,7 +569,9 @@ void Gui::menuKey(GuiKey key, char upper) {
                 {'F', 11},
                 {'L', 12}});
         break;
-    case MenuId::Game: select({{'L', 0}, {'E', 2}, {'S', 4}, {'O', 5}, {'P', 6}, {'Q', 8}}); break;
+    case MenuId::Game:
+        select({{'L', 0}, {'E', 2}, {'S', 4}, {'O', 5}, {'P', 6}, {'D', 7}, {'Q', 9}});
+        break;
     case MenuId::Config:
         select({{'I', 0},
                 {'D', 2},
@@ -574,7 +582,8 @@ void Gui::menuKey(GuiKey key, char upper) {
                 {'P', 8},
                 {'A', 9},
                 {'E', 10},
-                {'T', 12}});
+                {'T', 12},
+                {'B', 13}});
         break;
     case MenuId::Cheat: select({{'A', 0}, {'B', 1}, {'S', 2}}); break;
     case MenuId::Misc: select({{'K', 0}, {'U', 1}, {'O', 2}, {'E', 3}, {'S', 4}, {'A', 6}}); break;

@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace emu = retroz::emu;
 using retroz::test::bytes;
@@ -23,6 +25,11 @@ const std::filesystem::path kBadCore = RETROZ_BADCORE_PATH;
 struct FakeInput : emu::InputSource {
     std::uint16_t buttons = 0;
     int polls = 0;
+    std::vector<std::tuple<unsigned, bool, std::uint16_t>> rumbles;
+    bool setRumble(unsigned port, bool strong, std::uint16_t strength) override {
+        rumbles.emplace_back(port, strong, strength);
+        return port == 0;
+    }
     void poll() override { ++polls; }
     std::int16_t state(unsigned port, unsigned device, unsigned, unsigned id) const override {
         if (port != 0 || device != RETRO_DEVICE_JOYPAD) return 0;
@@ -297,4 +304,21 @@ TEST_CASE("only one core can be active at a time") {
     REQUIRE(a.load(kTestCore, fx.rom).empty());
     emu::Session b(fx.dirs());
     CHECK(b.load(kTestCore, fx.rom).find("already") != std::string::npos);
+}
+
+TEST_CASE("rumble from the core reaches the input source, and stops on unload") {
+    Fixture f;
+    FakeInput input;
+    emu::Session session(f.dirs());
+    session.setInput(&input);
+    REQUIRE(session.load(kTestCore, f.rom).empty());
+    retro_rumble_interface rumble{};
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble));
+    REQUIRE(rumble.set_rumble_state);
+    CHECK(rumble.set_rumble_state(0, RETRO_RUMBLE_STRONG, 40000));
+    CHECK_FALSE(rumble.set_rumble_state(1, RETRO_RUMBLE_WEAK, 100)); // no pad there
+    REQUIRE(input.rumbles.size() == 2);
+    CHECK(input.rumbles[0] == std::tuple{0u, true, std::uint16_t{40000}});
+    session.unload();
+    CHECK(std::get<2>(input.rumbles.back()) == 0); // everything stopped
 }

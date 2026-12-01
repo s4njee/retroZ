@@ -2,7 +2,7 @@
 
 A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
 
-> **Status:** retroZ plays NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games with sound, keyboard and gamepad input, and battery saves (M4). ZSNES's savestates, shortcuts, in-game messages, fast forward, rewind, snapshots and cheats work too (M5). Open a ROM from the command line or LOAD GAME. Esc opens the GUI over the paused game. Settings are kept in `retroz.cfg`. See [plan.md](plan.md) for upcoming milestones, including video filters, PlayStation and Nintendo 64.
+> **Status:** retroZ plays NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games with sound, keyboard and gamepad input, and battery saves (M4). It supports savestates, in-game shortcuts, rewind, snapshots and cheats (M5), plus video filters and native-size display presets (M6). Hardware-rendered PlayStation and Nintendo 64 cores run in their own OpenGL context, with BIOS checks, disc swapping, analog sticks and rumble (M7, in progress: not yet verified with the real cores). Esc opens the GUI over the paused game. [Project plan](plan.md)
 
 ## Building
 
@@ -83,6 +83,8 @@ retroz [options] [rom]
 You can also drag a ROM onto the window. retroZ recognizes common ROM headers when the filename has an ambiguous extension such as `.bin`. It opens the first recognized ROM inside a `.zip`.
 
 For NES, toggle **USE 4:3 RATIO** under CONFIG → VIDEO → FILTERS to switch between 4:3 and square-pixel integer scaling in ratio-preserving modes. The handheld systems default to centered integer scaling. Use CONFIG → CORE OPTIONS for Game Boy colorization in Gambatte. mGBA can use `gba_bios.bin` from the BIOS folder when present and its built-in BIOS emulation otherwise. [Gambatte options](https://docs.libretro.com/library/gambatte/#core-options), [mGBA BIOS options](https://docs.libretro.com/library/mgba/#bios)
+
+CONFIG → VIDEO offers native 1×–6× window sizes and filters including bilinear interpolation, 2xSaI, Super 2xSaI, Super Eagle, HQ2x–HQ4x, NTSC, and scanlines. Use **Alt+Enter** or **Control+Command+F** on macOS to toggle borderless fullscreen. [Video settings](docs/config.md#video)
 
 Started without a ROM, retroZ opens ZSNES's **LOAD GAME** window on the folder you last loaded from. Type the start of a name to jump to it, Enter or double-click to load; the arrow keys move, Left/Right switch between files and folders. The top-left arrow of the menu bar lists the last ten games.
 

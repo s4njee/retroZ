@@ -8,6 +8,7 @@ Everything in this directory is vendored unmodified. Each entry records where it
 | `doctest/` | doctest single-header test framework | https://github.com/doctest/doctest (`doctest/doctest.h`) | tag `v2.5.3` | MIT (`doctest/LICENSE.txt`) |
 | `miniz/` | miniz zip library (`miniz.c`/`miniz.h` from the release zip) | https://github.com/richgel999/miniz | release `3.1.2` | MIT (`miniz/LICENSE`) |
 | `glad/` | OpenGL 3.3 core function loader (generated) | glad2 generator, https://github.com/Dav1dde/glad | glad2 `2.0.8` | Generated code: public domain / CC0. `khrplatform.h`: MIT (Khronos) |
+| `snes-ntsc/` | Shay Green's SNES NTSC kernel generator | [ZSNES 1.51 source](https://github.com/xyproto/zsnes/tree/1da57809be7753d0344524841143ab4e9a18cbae/src/video/snes_ntsc) | `0.2.2` | LGPL-2.1-or-later ([license](snes-ntsc/COPYING.LGPL-2.1)) |
 
 ## Regenerating glad
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "emu/Content.h"
+#include "emu/HwRender.h"
 #include "emu/InputSource.h"
 #include "emu/Sram.h"
 #include "libretro/CoreHost.h"
@@ -53,7 +54,18 @@ public:
     void reset();
 
     // --- Output ---------------------------------------------------------------------------
-    const video::Frame& frame() const { return frame_; }
+    // The last frame. For a hardware-rendered core it is read back from the GPU on demand.
+    const video::Frame& frame() const;
+    // Whether the last frame came from the core's GL framebuffer (it's then in the
+    // HwRenderHost's texture, not frame()).
+    bool hardwareFrame() const { return hwFrame_; }
+    // The last frame's size, without reading a hardware frame back.
+    std::pair<unsigned, unsigned> frameSize() const {
+        return hwFrame_ ? std::pair{hwWidth_, hwHeight_} : std::pair{frame_.width, frame_.height};
+    }
+    bool hardwareRendered() const { return hwActive_; }
+    // Where hardware-rendering cores get their context; null runs software cores only.
+    void setHwRenderHost(HwRenderHost* host) { hwHost_ = host; }
     bool takeFrameUpdated() { return std::exchange(frameUpdated_, false); }
     video::PixelFormat pixelFormat() const { return pixelFormat_; }
     const retro_system_av_info& avInfo() const { return avInfo_; }
@@ -99,6 +111,15 @@ public:
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
     std::span<std::uint8_t> memory(unsigned id) const;
+    // Multi-disc games (SET_DISK_CONTROL_INTERFACE / _EXT). discCount() is 0 when the core
+    // offers no disc control.
+    unsigned discCount() const;
+    unsigned discIndex() const;
+    bool trayOpen() const;
+    bool setTrayOpen(bool open) const;
+    bool insertDisc(unsigned index) const;
+    // The disc's label or file name (the _EXT interface), or "DISC n".
+    std::string discLabel(unsigned index) const;
     // What GET_FASTFORWARDING reports.
     void setFastForwarding(bool on) { fastForwarding_ = on; }
     // A message the core wants shown (SET_MESSAGE), with how many frames to show it.
@@ -133,13 +154,37 @@ private:
 
     retro_system_av_info avInfo_{};
     video::PixelFormat pixelFormat_ = video::PixelFormat::RGB1555;
-    video::Frame frame_;
+    mutable video::Frame frame_;
     bool frameUpdated_ = false;
+
+    // SET_HW_RENDER.
+    HwRenderHost* hwHost_ = nullptr;
+    retro_hw_render_callback hwRequest_{};
+    bool hwRequested_ = false; // asked for during load
+    bool hwActive_ = false;    // context made and reset
+    bool hwFrame_ = false;     // the last frame is in the GL framebuffer
+    mutable bool hwStale_ = false;
+    unsigned hwWidth_ = 0, hwHeight_ = 0;
+    // Runs `f` with the core's GL context current, when it has one.
+    template <typename F>
+    decltype(auto) inCoreContext(F&& f) const {
+        if (hwActive_) hwHost_->makeCoreCurrent();
+        struct Restore {
+            const Session* s;
+            ~Restore() {
+                if (s->hwActive_) s->hwHost_->makeFrontendCurrent();
+            }
+        } restore{this};
+        return f();
+    }
+    static std::uintptr_t hwFramebuffer();
+    static retro_proc_address_t hwProcAddress(const char* symbol);
     std::uint64_t frameCount_ = 0;
     Fnv1a64 audioHash_;
 
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
+    retro_disk_control_ext_callback disc_{}; // the plain interface fills the common fields
     std::chrono::steady_clock::time_point lastAutosave_{};
     std::set<unsigned> reportedUnhandled_;
 };

@@ -68,7 +68,7 @@ TEST_CASE("arrow keys walk the menu, skipping separators and wrapping") {
     g.key(GuiKey::Up);
     g.key(GuiKey::Up);
     g.key(GuiKey::Up);
-    CHECK(g.menuRow() == 8); // from the top row Up wraps to QUIT
+    CHECK(g.menuRow() == 9); // from the top row Up wraps to QUIT (DISC is row 7)
     g.key(GuiKey::Down);
     CHECK(g.menuRow() == 0); // and Down from QUIT back to the top
 
@@ -89,7 +89,7 @@ TEST_CASE("hotkeys switch menus and select items") {
     const auto frame = grey();
     g.open(&frame, true);
     g.key(GuiKey::Character, 'q');
-    CHECK(g.menuRow() == 8);
+    CHECK(g.menuRow() == 9);
     g.key(GuiKey::Character, 'C');
     CHECK(g.openMenu() == MenuId::Config);
     g.key(GuiKey::Character, 'v');

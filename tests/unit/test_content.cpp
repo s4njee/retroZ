@@ -200,3 +200,28 @@ TEST_CASE("cores that accept zips get the zip itself") {
     CHECK_FALSE(c.fromArchive());
     CHECK(c.extension == "zip");
 }
+
+TEST_CASE("a disc's .bin opens through the .cue beside it, or a cue sheet made for it") {
+    TempDir dir;
+    REQUIRE(retroz::file::writeAtomic(dir / "Game (Track 1).bin", bytes("track")).empty());
+    CHECK(emu::preferCueSheet(dir / "Game (Track 1).bin") == dir / "Game (Track 1).bin");
+    REQUIRE(retroz::file::writeAtomic(dir / "Game (Track 1).cue", bytes("cue")).empty());
+    CHECK(emu::preferCueSheet(dir / "Game (Track 1).bin") == dir / "Game (Track 1).cue");
+    CHECK(emu::preferCueSheet(dir / "Game.sfc") == dir / "Game.sfc");
+
+    // A core that takes only cue sheets gets one pointing at the image.
+    REQUIRE(retroz::file::writeAtomic(dir / "Lone.bin", bytes("disc")).empty());
+    emu::Content content;
+    const auto accepts = [](std::string_view ext) { return ext == "cue" || ext == "chd"; };
+    REQUIRE(emu::openContent(dir / "Lone.bin", accepts, true, dir / "tmp", content).empty());
+    CHECK(content.extension == "cue");
+    CHECK(content.corePath.filename() == "Lone.cue");
+    const auto sheet = retroz::file::readAll(content.corePath);
+    REQUIRE(sheet);
+    const std::string text(sheet->begin(), sheet->end());
+    CHECK(text.find("BINARY") != std::string::npos);
+    CHECK(text.find("MODE2/2352") != std::string::npos);
+    CHECK(text.find("Lone.bin") != std::string::npos);
+    emu::releaseContent(content);
+    CHECK_FALSE(std::filesystem::exists(content.corePath));
+}

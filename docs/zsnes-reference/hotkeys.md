@@ -27,6 +27,13 @@ A shortcut fires once each time its key or button goes down. Keys held while the
 | Pause game | P | Pauses or resumes; sound off while paused | `pause` |
 | Incr frame | none | Pauses the game, then runs one frame per press | `frame_advance` |
 
+## Discs (GAME → DISC, retroZ)
+
+| Shortcut | Default | What it does | Message | Key |
+|---|---|---|---|---|
+| Open/close tray | none | Opens or closes the disc tray | DISC TRAY OPEN. | `disc_eject` |
+| Next / previous disc | none | Inserts the next or previous disc, opening and closing the tray around it if it was closed | DISC 2 OF 3 INSERTED. | `disc_next`, `disc_previous` |
+
 ## MISC KEYS
 
 | Shortcut | ZSNES default | What it does | Message | Key |
@@ -44,7 +51,8 @@ A shortcut fires once each time its key or button goes down. Keys held while the
 | Sound channels 1–8 | F5–F12 | Kept; nothing (the core does the sound) | | `channel1`–`channel8` |
 | New gfx engine, BG window, offset mode | 8, 9, 0 | Greyed out | | `new_gfx`, `bg_window`, `offset_mode` |
 | Chat, save SPC | T, none | Greyed out | | `chat`, `save_spc` |
-| Display battery, gamma up / down | none | Kept; nothing yet (gamma comes with M6) | | `battery`, `gamma_up`, `gamma_down` |
+| Display battery | none | Requires core support | | `battery` |
+| Gamma up / down | none | Adjusts the video image from level 0 through 15 | | `gamma_up`, `gamma_down` |
 
 ZSNES's F1 menu and the Esc GUI aren't shortcuts in this sense: Esc opens the GUI as before. F1 does nothing yet.
 

@@ -59,6 +59,16 @@ struct FakeHost final : gui::GuiHost {
     emu::CheatSearch* cheatSearch() override { return &search; }
     std::span<const std::uint8_t> systemRam() override { return ram; }
 
+    std::vector<std::string> discs;
+    unsigned disc = 0;
+    bool tray = false;
+    unsigned discCount() override { return static_cast<unsigned>(discs.size()); }
+    unsigned discIndex() override { return disc; }
+    bool trayOpen() override { return tray; }
+    void setTrayOpen(bool open) override { tray = open; }
+    void insertDisc(unsigned index) override { disc = index; }
+    std::string discLabel(unsigned index) override { return discs.at(index); }
+
     int slot = 0, stateSaves = 0, stateLoads = 0;
     int stateSlot() override { return slot; }
     void setStateSlot(int s) override { slot = s; }

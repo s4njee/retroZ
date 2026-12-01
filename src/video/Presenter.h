@@ -1,12 +1,12 @@
 #pragma once
 
 #include "video/Frame.h"
+#include "video/TextureView.h"
 #include "video/Viewport.h"
 
 namespace retroz::video {
 
-// Draws frames to the current GL context with nearest-neighbor scaling.
-// Requires a current GL 3.3 core (or 4.1 core on macOS) context for its whole lifetime.
+// Uploads and draws the game, GUI or OSD. Requires a current desktop GL core context.
 class Presenter {
 public:
     Presenter();
@@ -15,31 +15,29 @@ public:
     Presenter& operator=(const Presenter&) = delete;
 
     bool ok() const { return program_ != 0; }
+    TextureView texture() const { return image_; }
 
-    // Uploads a frame. The texture grows as needed and is reused across frames.
+    // The texture grows as needed and is reused across frames.
     void upload(const Frame& frame);
+    void clear() { image_.width = image_.height = 0; }
 
-    // Bilinear instead of nearest-neighbor scaling (VIDEO > BILINEAR FILTER).
-    void setSmooth(bool smooth) const;
-
-    // Clears the drawable to black and draws the last uploaded frame into `viewport`.
+    // Clears the drawable to black and draws the last uploaded frame or a filtered image.
     void draw(int drawableWidth, int drawableHeight, const Rect& viewport) const;
-    // Draws the last uploaded frame into `viewport` over what is already drawn, blended by
-    // its alpha (the on-screen messages).
+    void draw(int drawableWidth, int drawableHeight, const Rect& viewport, TextureView source,
+              bool linear) const;
+    // Blends the last uploaded frame into the image already drawn (the on-screen messages).
     void overlay(int drawableHeight, const Rect& viewport) const;
 
 private:
-    void drawQuad(int drawableHeight, const Rect& viewport, bool blend) const;
+    void drawQuad(int drawableHeight, const Rect& viewport, TextureView source, bool blend,
+                  bool linear) const;
 
     unsigned program_ = 0;
     unsigned vao_ = 0;
-    unsigned texture_ = 0;
     int uvScaleLocation_ = -1;
+    int uvBoundsLocation_ = -1;
     int blendLocation_ = -1;
-    unsigned textureWidth_ = 0;
-    unsigned textureHeight_ = 0;
-    unsigned frameWidth_ = 0;
-    unsigned frameHeight_ = 0;
+    TextureView image_{};
 };
 
 } // namespace retroz::video

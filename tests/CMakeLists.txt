@@ -1,8 +1,10 @@
 # --- Test cores --------------------------------------------------------------------------
 # Built as real shared libraries so the tests exercise the same loading path as real cores.
-foreach(core retroz_testcore retroz_badcore)
+foreach(core retroz_testcore retroz_badcore retroz_glcore)
     if(core STREQUAL "retroz_testcore")
         add_library(${core} MODULE testcore/testcore.c)
+    elseif(core STREQUAL "retroz_glcore")
+        add_library(${core} MODULE testcore/glcore.c)
     else()
         add_library(${core} MODULE testcore/badcore.c)
     endif()
@@ -19,6 +21,7 @@ endforeach()
 # --- Unit and integration tests -----------------------------------------------------------
 add_executable(retroz_tests
     unit/main.cpp
+    unit/test_bios.cpp
     unit/test_cheats.cpp
     unit/test_command_line.cpp
     unit/test_content.cpp
@@ -56,6 +59,27 @@ add_dependencies(retroz_tests retroz_testcore retroz_badcore)
 retroz_set_warnings(retroz_tests)
 
 add_test(NAME unit COMMAND retroz_tests)
+
+add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp)
+target_link_libraries(retroz_gl_tests PRIVATE retroz_lib retroz::doctest)
+target_include_directories(retroz_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_compile_definitions(retroz_gl_tests PRIVATE
+    RETROZ_GLCORE_PATH="$<TARGET_FILE:retroz_glcore>"
+    RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
+add_dependencies(retroz_gl_tests retroz_glcore retroz_testcore)
+retroz_set_warnings(retroz_gl_tests)
+add_test(NAME video_gl COMMAND retroz_gl_tests)
+set_tests_properties(video_gl PROPERTIES SKIP_RETURN_CODE 77)
+if(RETROZ_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # SDL's offscreen EGL context leaks a driver allocation even without a test case.
+    # Use X11 for the sanitizer's GL test so leak detection stays enabled.
+    set_tests_properties(video_gl PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=x11")
+endif()
+if(WIN32)
+    set_tests_properties(video_gl PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
+endif()
 
 # --- CLI checks (no window is ever opened) ------------------------------------------------
 add_test(NAME cli_version COMMAND retroz --version)

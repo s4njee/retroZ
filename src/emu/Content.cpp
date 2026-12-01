@@ -135,6 +135,18 @@ std::optional<std::vector<std::uint8_t>> extractZip(const std::vector<std::uint8
     return reader.extract(static_cast<mz_uint>(index));
 }
 
+fs::path preferCueSheet(const fs::path& path) {
+    const auto ext = file::extensionLower(path);
+    if (ext != "bin" && ext != "img") return path;
+    std::error_code ec;
+    for (const char* cue : {".cue", ".CUE", ".Cue"}) {
+        auto candidate = path;
+        candidate.replace_extension(cue);
+        if (fs::is_regular_file(candidate, ec)) return candidate;
+    }
+    return path;
+}
+
 std::string detectContent(const fs::path& path, ContentSelection& out) {
     out = {};
     const auto extension = file::extensionLower(path);
@@ -198,11 +210,27 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         if (out.extension.empty() || !accepts(out.extension)) {
             out.extension = acceptedExtension(original, accepts);
         }
+        // A PSX disc image without its cue sheet, for a core that only takes cue sheets:
+        // describe it with one (MODE2/2352, the usual raw PlayStation track).
+        if (out.extension.empty() && (original == "bin" || original == "img") && accepts("cue")) {
+            const std::string sheet =
+                std::format("FILE \"{}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
+                            platform::pathToUtf8(fs::absolute(path)));
+            auto name = path.filename();
+            name.replace_extension("cue");
+            out.extension = "cue";
+            const auto* bytes = reinterpret_cast<const std::uint8_t*>(sheet.data());
+            return stageContent(tempDir, name, std::span(bytes, sheet.size()), out);
+        }
         if (out.extension.empty()) {
             return std::format("This core can't open .{} files", original);
         }
         const bool renamed = out.extension != original;
         if (needFullpath && !renamed) return {};
+        std::error_code sizeEc;
+        if (needFullpath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
+            return std::format("This core can't open .{} files", original); // no 700 MB copies
+        }
         auto data = file::readAll(path);
         if (!data) return std::format("Could not read {}", pathUtf8);
         if (renamed) {

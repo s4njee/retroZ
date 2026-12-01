@@ -16,6 +16,11 @@ void visitInput(Input& in, V& v) {
     v.boolean("input", "allow_opposite", in.allowOpposite);
     v.boolean("input", "turbo_30hz", in.turbo30hz);
     v.boolean("input", "swap_12_and_34", in.swap12and34);
+    v.integer("input", "analog_deadzone", in.deadzone, 0, 90);
+    v.integer("input", "analog_sensitivity", in.sensitivity, 50, 200);
+    v.boolean("input", "keyboard_stick", in.keyboardStick);
+    v.binding("input", "walk", in.walk);
+    v.boolean("input", "rumble", in.rumble);
     for (std::size_t n = 0; n < kPlayers; ++n) {
         auto& player = in.players[n];
         const std::string section = std::format("player{}", n + 1);
@@ -86,6 +91,7 @@ void visit(S& s, V&& v) {
 
     auto& vi = s.video;
     v.boolean("video", "vsync", vi.vsync);
+    v.boolean("video", "adaptive_sync", vi.adaptiveSync);
     v.integer("video", "mode", vi.mode, 0, static_cast<int>(kVideoModes.size()) - 1);
     v.integer("video", "previous_windowed", vi.previousWindowed, 0,
               static_cast<int>(kVideoModes.size()) - 1);
@@ -93,9 +99,11 @@ void visit(S& s, V&& v) {
               static_cast<int>(kVideoModes.size()) - 1);
     v.boolean("video", "keep_4_3", vi.keep43);
     v.boolean("video", "integer_scale", vi.integerScale);
-    v.integer("video", "filter", vi.filter, 0, 31);
-    v.boolean("video", "scanlines", vi.scanlines);
-    v.boolean("video", "grayscale", vi.grayscale);
+    v.enumeration("video", "filter", vi.effects.filter, 0, static_cast<int>(video::Filter::Ntsc));
+    v.enumeration("video", "scanlines", vi.effects.scanlines, 0,
+                  static_cast<int>(video::Scanlines::Half));
+    v.integer("video", "gamma", vi.effects.gamma, 0, 15);
+    v.boolean("video", "grayscale", vi.effects.grayscale);
     v.boolean("video", "bilinear", vi.bilinear);
 
     auto& so = s.sound;
@@ -291,7 +299,10 @@ std::string_view hotkeyKey(Hotkey h) {
                                                                       "frame_rate_down",
                                                                       "reset_speed",
                                                                       "pause",
-                                                                      "frame_advance"};
+                                                                      "frame_advance",
+                                                                      "disc_eject",
+                                                                      "disc_next",
+                                                                      "disc_previous"};
     return kKeys[static_cast<std::size_t>(h)];
 }
 

@@ -22,6 +22,7 @@ option(RETROZ_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Dependencies)
+include(VideoShaders)
 
 if(RETROZ_SANITIZE)
     if(MSVC)
@@ -32,6 +33,14 @@ if(RETROZ_SANITIZE)
 endif()
 
 configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/Version.h" @ONLY)
+retroz_embed_video_shaders("${CMAKE_CURRENT_BINARY_DIR}/generated/video/Embedded.h")
+
+# ZSNES uses snes_ntsc 0.2.2. The C code makes the kernels the GLSL filter samples.
+add_library(retroz_ntsc STATIC third_party/snes-ntsc/snes_ntsc.c)
+target_include_directories(retroz_ntsc SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/snes-ntsc")
+if(UNIX)
+    target_link_libraries(retroz_ntsc PUBLIC m)
+endif()
 
 # ---------------------------------------------------------------------------
 # retroz_lib: everything except main(), shared by the executable and the tests.
@@ -76,11 +85,16 @@ add_library(retroz_lib STATIC
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
     src/platform/Platform.cpp
+    src/systems/Bios.cpp
     src/systems/Systems.cpp
     src/util/File.cpp
     src/util/Log.cpp
+    src/util/Md5.cpp
     src/util/Png.cpp
+    src/video/Filters.cpp
     src/video/Frame.cpp
+    src/video/GlProgram.cpp
+    src/video/HwRenderer.cpp
     src/video/Presenter.cpp
     src/video/Viewport.cpp
 )
@@ -89,6 +103,7 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
+target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
 retroz_set_warnings(retroz_lib)
 
 # ---------------------------------------------------------------------------

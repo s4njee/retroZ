@@ -138,3 +138,29 @@ TEST_CASE("a key tapped between two frames still counts for hotkeys until the ta
     input.handleEvent(down);
     CHECK_FALSE(input.heldOrTapped(f2));
 }
+
+TEST_CASE("sticks: a radial deadzone, rescaled, and sensitivity") {
+    using retroz::input::shapeStick;
+    CHECK(shapeStick({3000, -3000}, 15, 100) == std::array<std::int16_t, 2>{0, 0}); // inside
+    CHECK(shapeStick({32767, 0}, 15, 100) == std::array<std::int16_t, 2>{32767, 0});
+    // Halfway between the deadzone's edge and full tilt reads as half tilt.
+    const auto half = shapeStick({static_cast<std::int16_t>(32767 * 0.575), 0}, 15, 100);
+    CHECK(half[0] == doctest::Approx(16384).epsilon(0.01));
+    CHECK(shapeStick({static_cast<std::int16_t>(32767 * 0.575), 0}, 15, 200)[0] == 32767);
+    const auto diagonal = shapeStick({-32767, 32767}, 15, 100); // clamped to the circle
+    CHECK(diagonal[0] == doctest::Approx(-23170).epsilon(0.01));
+    CHECK(diagonal[1] == doctest::Approx(23170).epsilon(0.01));
+    CHECK(shapeStick({1000, 0}, 0, 100)[0] == 1000);
+}
+
+TEST_CASE("the keyboard stick: 8 directions, half tilt while walking") {
+    using retroz::input::keyboardStick;
+    CHECK(keyboardStick(false, false, false, false, false) == std::array<std::int16_t, 2>{0, 0});
+    CHECK(keyboardStick(true, false, false, false, false) ==
+          std::array<std::int16_t, 2>{0, -32767});
+    CHECK(keyboardStick(false, false, false, true, true) == std::array<std::int16_t, 2>{16384, 0});
+    const auto upLeft = keyboardStick(true, false, true, false, false);
+    CHECK(upLeft[0] == -23170);
+    CHECK(upLeft[1] == -23170);
+    CHECK(keyboardStick(true, true, false, false, false) == std::array<std::int16_t, 2>{0, 0});
+}

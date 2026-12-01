@@ -113,22 +113,43 @@ TEST_CASE("pause stops emulation; frame advance steps one frame") {
 
 TEST_CASE("fast forward runs FFRatio+2 frames per frame shown and tells the core") {
     Harness h;
+    std::vector<bool> mutedDuringAudio;
+    h.session.audioSink = [&](const std::int16_t*, std::size_t) {
+        mutedDuringAudio.push_back(h.game.muted());
+    };
     const int ff = h.settings.hotkeys[static_cast<std::size_t>(Hotkey::FastForward)].code;
     const auto at = h.session.frameCount();
     h.keys.insert(ff);
     h.step(3);
     CHECK(h.session.frameCount() == at + 30);
     CHECK(h.game.muted());
+    REQUIRE_FALSE(mutedDuringAudio.empty());
+    CHECK(mutedDuringAudio.front());
     h.keys.erase(ff);
     h.step(1);
     CHECK(h.session.frameCount() == at + 31);
     CHECK_FALSE(h.game.muted());
+    CHECK_FALSE(mutedDuringAudio.back());
 
     h.settings.speed.ffToggle = true; // TOGGLED FFWD/SLWDWN
     h.press(Hotkey::FastForward);
     const auto toggledAt = h.session.frameCount();
     h.step(2);
     CHECK(h.session.frameCount() == toggledAt + 20);
+}
+
+TEST_CASE("gamma hotkeys change the filter immediately and clamp at ZSNES's bounds") {
+    Harness h;
+    h.bind(Hotkey::GammaUp, 101);
+    h.bind(Hotkey::GammaDown, 102);
+    h.press(Hotkey::GammaDown);
+    CHECK(h.settings.video.effects.gamma == 0);
+    h.press(Hotkey::GammaUp);
+    CHECK(h.settings.video.effects.gamma == 1);
+    CHECK(h.game.osd().message() == "GAMMA LEVEL:  1");
+    h.settings.video.effects.gamma = 15;
+    h.press(Hotkey::GammaUp);
+    CHECK(h.settings.video.effects.gamma == 15);
 }
 
 TEST_CASE("the F3 picker pauses the game, moves through slots and closes on Enter") {
@@ -259,4 +280,28 @@ TEST_CASE("cheat search snapshots RAM when the game resumes after a search") {
     h.game.resumed();
     CHECK_FALSE(search.snapshotPending());
     CHECK(search.previous(0) == h.game.systemRam()[0]);
+}
+
+TEST_CASE("disc shortcuts open the tray and change discs, with messages") {
+    Harness h;
+    REQUIRE(h.session.discCount() == 3);
+    CHECK(h.session.discLabel(1) == "Disc Two");
+    h.bind(Hotkey::DiscEject, 50);
+    h.bind(Hotkey::DiscNext, 51);
+    h.bind(Hotkey::DiscPrevious, 52);
+    h.press(Hotkey::DiscNext); // the tray opens and closes around the change
+    CHECK(h.session.discIndex() == 1);
+    CHECK_FALSE(h.session.trayOpen());
+    CHECK(h.game.osd().message() == "DISC 2 OF 3 INSERTED.");
+    h.press(Hotkey::DiscPrevious);
+    h.press(Hotkey::DiscPrevious);
+    CHECK(h.session.discIndex() == 2); // wraps
+    h.press(Hotkey::DiscEject);
+    CHECK(h.session.trayOpen());
+    CHECK(h.game.osd().message() == "DISC TRAY OPEN.");
+    h.press(Hotkey::DiscNext);
+    CHECK(h.session.discIndex() == 0);
+    CHECK(h.session.trayOpen()); // left as it was
+    h.press(Hotkey::DiscEject);
+    CHECK(h.game.osd().message() == "DISC TRAY CLOSED.");
 }

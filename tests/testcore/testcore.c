@@ -237,7 +237,31 @@ RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
     system_ram[16 + i] = 0;
 }
 
+/* Three fake discs behind the disk control interface, for the DISC tests. */
+static bool tray_open;
+static unsigned disc_index;
+static bool set_eject_state(bool ejected) {
+    tray_open = ejected;
+    return true;
+}
+static bool get_eject_state(void) { return tray_open; }
+static unsigned get_image_index(void) { return disc_index; }
+static bool set_image_index(unsigned index) {
+    if (!tray_open || index >= 3) return false;
+    disc_index = index;
+    return true;
+}
+static unsigned get_num_images(void) { return 3; }
+static bool get_image_label(unsigned index, char *label, size_t len) {
+    static const char *labels[] = {"Disc One", "Disc Two", "Disc Three"};
+    if (index >= 3 || len == 0) return false;
+    strncpy(label, labels[index], len - 1);
+    label[len - 1] = 0;
+    return true;
+}
+
 RETRO_API bool retro_load_game(const struct retro_game_info *game) {
+    struct retro_disk_control_ext_callback discs;
     static const struct retro_input_descriptor descriptors[] = {
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Fire"},
         {1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Jump"},
@@ -248,6 +272,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     size_t i;
     if (!video_cb || !game || !game->data || game->size == 0) return false;
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)descriptors);
+    memset(&discs, 0, sizeof(discs));
+    discs.set_eject_state = set_eject_state;
+    discs.get_eject_state = get_eject_state;
+    discs.get_image_index = get_image_index;
+    discs.set_image_index = set_image_index;
+    discs.get_num_images = get_num_images;
+    discs.get_image_label = get_image_label;
+    tray_open = false;
+    disc_index = 0;
+    environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &discs);
 
     seed = 0;
     for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t *)game->data)[i];

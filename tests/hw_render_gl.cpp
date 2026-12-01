@@ -1,0 +1,104 @@
+// Hardware-rendering cores (M7): the in-tree GL test core through Session and HwRenderer.
+#include "GlTestEnv.h"
+#include "TestUtil.h"
+#include "emu/Session.h"
+#include "util/File.h"
+#include "video/Filters.h"
+#include "video/HwRenderer.h"
+#include "video/Presenter.h"
+
+#include <doctest.h>
+#include <glad/gl.h>
+
+namespace emu = retroz::emu;
+namespace video = retroz::video;
+using retroz::test::TempDir;
+
+namespace {
+
+constexpr std::uint32_t kRed = 0xFFFF0000u;
+constexpr std::uint32_t kGreen = 0xFF00FF00u;
+
+struct HwGame {
+    TempDir dir;
+    std::filesystem::path rom = dir / "scene.rzgl";
+    video::HwRenderer hw{retroz::test::gGlWindow, retroz::test::gGlContext};
+    emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
+    HwGame() {
+        REQUIRE(retroz::file::writeAtomic(rom, retroz::test::bytes("gl")).empty());
+        session.setHwRenderHost(&hw);
+    }
+    std::uint8_t ram(std::size_t i) const { return session.memory(RETRO_MEMORY_SYSTEM_RAM)[i]; }
+};
+
+} // namespace
+
+TEST_CASE("a GL core renders into retroZ's framebuffer, the right way up") {
+    HwGame g;
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    CHECK(g.session.hardwareRendered());
+    g.session.runFrame();
+    CHECK(g.ram(1) == 1); // context_reset ran once
+    REQUIRE(g.session.takeFrameUpdated());
+    CHECK(g.session.hardwareFrame());
+    const auto& frame = g.session.frame(); // read back from the GPU
+    REQUIRE(frame.width == 320);
+    REQUIRE(frame.height == 240);
+    CHECK(frame.at(10, 10) == kGreen); // top
+    CHECK(frame.at(10, 230) == kRed);  // bottom: the core drew it at its bottom-left origin
+    CHECK(frame.at(319, 119) == kGreen);
+    CHECK(frame.at(319, 120) == kRed);
+    CHECK(glGetError() == GL_NO_ERROR); // retroZ's own context is current and clean
+}
+
+TEST_CASE("retroZ drawing between frames doesn't disturb the core's GL state") {
+    HwGame g;
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    video::Presenter presenter;
+    video::FilterPipeline filters;
+    for (int i = 0; i < 4; ++i) {
+        g.session.runFrame();
+        // What App does each frame: filter the core's picture and draw it, then the GUI.
+        const auto filtered = filters.apply(g.hw.texture(), {.filter = video::Filter::Hq2x});
+        presenter.draw(64, 64, {0, 0, 64, 64}, filtered.image, true);
+        presenter.upload({2, 2, {0xFF123456u, 0xFF123456u, 0xFF123456u, 0xFF123456u}});
+        presenter.draw(64, 64, {0, 0, 64, 64});
+    }
+    // The core's clear color (green) survived retroZ clearing to black in its own context.
+    CHECK(g.session.frame().at(10, 10) == kGreen);
+    CHECK(g.session.frame().at(10, 230) == kRed);
+    const auto texture = g.hw.texture();
+    CHECK(texture.width == 320);
+    CHECK(texture.height == 240);
+}
+
+TEST_CASE("savestates and unloading run in the core's context") {
+    HwGame g;
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    g.session.runFrame();
+    std::vector<std::uint8_t> state;
+    REQUIRE(g.session.serializeState(state).empty());
+    g.session.runFrame();
+    g.session.runFrame();
+    REQUIRE(g.session.unserializeState(state, false).empty());
+    g.session.runFrame();
+    CHECK(g.ram(0) == 2); // the frame counter came back from the state
+    g.session.unload();
+    CHECK_FALSE(g.session.hardwareRendered());
+    // A software core loads afterwards in the same session, with retroZ's context current.
+    const auto soft = g.dir / "soft.rztest";
+    REQUIRE(retroz::file::writeAtomic(soft, retroz::test::bytes("x")).empty());
+    REQUIRE(g.session.load(RETROZ_TESTCORE_PATH, soft).empty());
+    CHECK_FALSE(g.session.hardwareRendered());
+    g.session.runFrame();
+    CHECK(g.session.frame().width > 0);
+}
+
+TEST_CASE("without a GL host, a GL-only core fails to load instead of crashing") {
+    TempDir dir;
+    const auto rom = dir / "scene.rzgl";
+    REQUIRE(retroz::file::writeAtomic(rom, retroz::test::bytes("gl")).empty());
+    emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
+    CHECK_FALSE(session.load(RETROZ_GLCORE_PATH, rom).empty());
+    CHECK_FALSE(session.loaded());
+}

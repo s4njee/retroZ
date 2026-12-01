@@ -1,17 +1,15 @@
 #include "video/Presenter.h"
 
-#include "util/Log.h"
+#include "video/GlProgram.h"
 
 #include <glad/gl.h>
 
 #include <algorithm>
-#include <string>
 
 namespace retroz::video {
 namespace {
 
-// A full-viewport quad generated from gl_VertexID, so no vertex buffer is needed.
-constexpr const char* kVertexShader = R"(#version 330 core
+constexpr char kVertexShader[] = R"(
 uniform vec2 uUvScale;
 out vec2 vUv;
 void main() {
@@ -22,85 +20,35 @@ void main() {
 }
 )";
 
-constexpr const char* kFragmentShader = R"(#version 330 core
+constexpr char kFragmentShader[] = R"(
 uniform sampler2D uTexture;
 uniform float uBlend;
+uniform vec4 uUvBounds;
 in vec2 vUv;
 out vec4 fragColor;
 void main() {
-    vec4 texel = texture(uTexture, vUv);
+    vec4 texel = texture(uTexture, clamp(vUv, uUvBounds.xy, uUvBounds.zw));
     fragColor = vec4(texel.rgb, mix(1.0, texel.a, uBlend));
 }
 )";
 
-GLuint compile(GLenum type, const char* source) {
-    const GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-    GLint ok = GL_FALSE;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char buffer[1024] = {};
-        glGetShaderInfoLog(shader, sizeof(buffer), nullptr, buffer);
-        log::error("Shader compile failed: {}", buffer);
-        glDeleteShader(shader);
-        return 0;
-    }
-    return shader;
-}
-
-GLuint link(GLuint vs, GLuint fs) {
-    const GLuint program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glLinkProgram(program);
-    GLint ok = GL_FALSE;
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char buffer[1024] = {};
-        glGetProgramInfoLog(program, sizeof(buffer), nullptr, buffer);
-        log::error("Shader link failed: {}", buffer);
-        glDeleteProgram(program);
-        return 0;
-    }
-    return program;
-}
-
 } // namespace
 
 Presenter::Presenter() {
-    const GLuint vs = compile(GL_VERTEX_SHADER, kVertexShader);
-    const GLuint fs = compile(GL_FRAGMENT_SHADER, kFragmentShader);
-    if (vs && fs) program_ = link(vs, fs);
-    if (vs) glDeleteShader(vs);
-    if (fs) glDeleteShader(fs);
+    program_ = buildProgram("Presenter", kVertexShader, kFragmentShader);
     if (!program_) return;
 
     uvScaleLocation_ = glGetUniformLocation(program_, "uUvScale");
+    uvBoundsLocation_ = glGetUniformLocation(program_, "uUvBounds");
     blendLocation_ = glGetUniformLocation(program_, "uBlend");
     glUseProgram(program_);
     glUniform1i(glGetUniformLocation(program_, "uTexture"), 0);
-
-    glGenVertexArrays(1, &vao_); // core profile requires a bound VAO to draw
-
-    glGenTextures(1, &texture_);
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
-
-void Presenter::setSmooth(bool smooth) const {
-    if (!ok()) return;
-    const GLint filter = smooth ? GL_LINEAR : GL_NEAREST;
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glGenVertexArrays(1, &vao_);
+    glGenTextures(1, &image_.id);
 }
 
 Presenter::~Presenter() {
-    if (texture_) glDeleteTextures(1, &texture_);
+    if (image_.id) glDeleteTextures(1, &image_.id);
     if (vao_) glDeleteVertexArrays(1, &vao_);
     if (program_) glDeleteProgram(program_);
 }
@@ -108,52 +56,69 @@ Presenter::~Presenter() {
 void Presenter::upload(const Frame& frame) {
     if (!ok() || frame.width == 0 || frame.height == 0) return;
 
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    if (frame.width > textureWidth_ || frame.height > textureHeight_) {
-        textureWidth_ = std::max(textureWidth_, frame.width);
-        textureHeight_ = std::max(textureHeight_, frame.height);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(textureWidth_),
-                     static_cast<GLsizei>(textureHeight_), 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV,
-                     nullptr);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, image_.id);
+    image_.width = static_cast<int>(frame.width);
+    image_.height = static_cast<int>(frame.height);
+    if (image_.width > image_.allocationWidth || image_.height > image_.allocationHeight) {
+        image_.allocationWidth = std::max(image_.allocationWidth, image_.width);
+        image_.allocationHeight = std::max(image_.allocationHeight, image_.height);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image_.allocationWidth, image_.allocationHeight, 0,
+                     GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(frame.width),
-                    static_cast<GLsizei>(frame.height), GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV,
-                    frame.pixels.data());
-    frameWidth_ = frame.width;
-    frameHeight_ = frame.height;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image_.width, image_.height, GL_BGRA,
+                    GL_UNSIGNED_INT_8_8_8_8_REV, frame.pixels.data());
+    ++image_.revision;
 }
 
 void Presenter::draw(int drawableWidth, int drawableHeight, const Rect& viewport) const {
+    draw(drawableWidth, drawableHeight, viewport, image_, false);
+}
+
+void Presenter::draw(int drawableWidth, int drawableHeight, const Rect& viewport,
+                     TextureView source, bool linear) const {
     glViewport(0, 0, drawableWidth, drawableHeight);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    drawQuad(drawableHeight, viewport, false);
+    drawQuad(drawableHeight, viewport, source, false, linear);
 }
 
 void Presenter::overlay(int drawableHeight, const Rect& viewport) const {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    drawQuad(drawableHeight, viewport, true);
+    drawQuad(drawableHeight, viewport, image_, true, false);
     glDisable(GL_BLEND);
 }
 
-void Presenter::drawQuad(int drawableHeight, const Rect& viewport, bool blend) const {
-    if (!ok() || frameWidth_ == 0) return;
-    // Viewport rects are top-left based; GL's origin is bottom-left.
+void Presenter::drawQuad(int drawableHeight, const Rect& viewport, TextureView source, bool blend,
+                         bool linear) const {
+    if (!ok() || !source.valid() || viewport.width <= 0 || viewport.height <= 0) return;
+
     glViewport(viewport.x, drawableHeight - viewport.y - viewport.height, viewport.width,
                viewport.height);
     glUseProgram(program_);
     glUniform1f(blendLocation_, blend ? 1.0f : 0.0f);
-    glUniform2f(uvScaleLocation_,
-                static_cast<float>(frameWidth_) / static_cast<float>(textureWidth_),
-                static_cast<float>(frameHeight_) / static_cast<float>(textureHeight_));
+    const float dx = 1.0f / static_cast<float>(source.allocationWidth);
+    const float dy = 1.0f / static_cast<float>(source.allocationHeight);
+    const float width = static_cast<float>(source.width);
+    const float height = static_cast<float>(source.height);
+    glUniform2f(uvScaleLocation_, width * dx, height * dy);
+    glUniform4f(uvBoundsLocation_, 0.5f * dx, 0.5f * dy, (width - 0.5f) * dx, (height - 0.5f) * dy);
+
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_);
+    glBindTexture(GL_TEXTURE_2D, source.id);
+    const GLint sampling = linear ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, sampling);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, sampling);
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);

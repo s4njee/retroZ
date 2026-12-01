@@ -367,13 +367,43 @@ TEST_CASE("VIDEO CONFIG: SET switches to the highlighted mode") {
     GuiHarness h;
     h.g.open(nullptr, false);
     h.g.openWindow(WindowId::Video);
-    clickIn(h.g, WindowId::Video, 20, 27 + 8 * 5 + 3); // FULLSCREEN DR F
+    clickIn(h.g, WindowId::Video, 20, 27 + 8 * 6 + 3); // FULLSCREEN DR F
     const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
     h.g.mouseMoved(wx + 140, wy + 35);
     h.g.mouseButton(true);
     h.g.mouseButton(false);
     CHECK(h.settings.video.mode == 5);
     CHECK(h.settings.video.previousFullscreen == 5);
+}
+
+TEST_CASE("video controls select filters, strengths and the native 6x preset") {
+    using retroz::video::Filter;
+    using retroz::video::Scanlines;
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    clickIn(h.g, WindowId::Video, 20, 27 + 8 * 5 + 3);
+    h.g.key(GuiKey::Enter);
+    CHECK(h.settings.video.mode == 7);
+    CHECK(h.settings.video.previousWindowed == 7);
+
+    h.g.key(GuiKey::Tab);
+    clickIn(h.g, WindowId::Video, 130, 59);
+    CHECK(h.settings.video.effects.filter == Filter::Hq2x);
+    clickIn(h.g, WindowId::Video, 190, 70);
+    CHECK(h.settings.video.effects.filter == Filter::Hq4x);
+    clickIn(h.g, WindowId::Video, 120, 89);
+    CHECK(h.settings.video.effects.scanlines == Scanlines::Half);
+    CHECK(h.settings.video.effects.filter == Filter::None);
+    clickIn(h.g, WindowId::Video, 20, 39);
+    CHECK(h.settings.video.bilinear);
+    CHECK(h.settings.video.effects.scanlines == Scanlines::Half);
+    clickIn(h.g, WindowId::Video, 130, 39);
+    CHECK(h.settings.video.effects.filter == Filter::Ntsc);
+    CHECK(h.settings.video.effects.scanlines == Scanlines::None);
+    CHECK_FALSE(h.settings.video.bilinear);
+    clickIn(h.g, WindowId::Video, 130, 179);
+    CHECK(h.settings.video.integerScale);
 }
 
 TEST_CASE("CORE OPTIONS: arrows step a value through the host") {
@@ -562,4 +592,40 @@ TEST_CASE("CHEAT > SEARCH: exact search, view and add a RAM cheat") {
     CHECK(h.host.cheatList[0].value == 99);
     CHECK(h.host.cheatList[0].description == "Max");
     CHECK(search.mode() == 2);
+}
+
+TEST_CASE("CONFIG > BIOS opens the BIOS window after CORE OPTS") {
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.mouseMoved(70, 5); // CONFIG
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    h.g.key(GuiKey::Character, 'b');
+    h.g.key(GuiKey::Enter);
+    CHECK(h.g.windows() == std::vector{WindowId::Bios});
+}
+
+TEST_CASE("GAME > DISC is there for games with discs: pick a disc, open the tray") {
+    GuiHarness h;
+    const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};
+    h.g.open(&game, true);
+    CHECK(h.g.menuBar().menu(MenuId::Game).items[7].state == gui::ItemState::Disabled);
+    h.host.discs = {"Disc One", "Disc Two"};
+    h.g.open(&game, true);
+    REQUIRE(h.g.menuBar().menu(MenuId::Game).items[7].state == gui::ItemState::Normal);
+    h.g.key(GuiKey::Character, 'd');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.windows() == std::vector{WindowId::Disc});
+    clickIn(h.g, WindowId::Disc, 14, 39); // the second disc's radio button
+    CHECK(h.host.disc == 1);
+    clickIn(h.g, WindowId::Disc, 150, 93); // OPEN TRAY
+    CHECK(h.host.tray);
+    h.g.key(GuiKey::Character, 'c');
+    CHECK_FALSE(h.host.tray);
+    // QUIT moved down a row and still answers to Q.
+    h.g.closeWindow(WindowId::Disc);
+    h.g.open(&game, true);
+    h.g.key(GuiKey::Character, 'q');
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.quits == 1);
 }

@@ -32,6 +32,9 @@ struct ContentSelection {
 };
 
 std::string detectContent(const std::filesystem::path& path, ContentSelection& out);
+// A disc image's .bin (or .img) opened directly: the .cue beside it when there is one, so the
+// core gets every track. Any other path is returned as it is.
+std::filesystem::path preferCueSheet(const std::filesystem::path& path);
 inline constexpr std::string_view kUnsupportedFile = "Unsupported file";
 
 // A game ready to hand to retro_load_game.

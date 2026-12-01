@@ -6,6 +6,7 @@
 #include <libretro.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace retroz::input {
@@ -205,6 +206,40 @@ bool InputManager::held(const Binding& b) const {
     return false;
 }
 
+std::array<std::int16_t, 2> shapeStick(std::array<std::int16_t, 2> raw, int deadzone,
+                                       int sensitivity) {
+    const double x = raw[0] / 32767.0;
+    const double y = raw[1] / 32767.0;
+    const double length = std::sqrt(x * x + y * y);
+    const double dead = std::clamp(deadzone, 0, 90) / 100.0;
+    if (length <= dead || length == 0.0) return {0, 0};
+    const double scaled =
+        std::min(1.0, (length - dead) / (1.0 - dead) * std::clamp(sensitivity, 50, 200) / 100.0);
+    const auto axis = [&](double v) {
+        return static_cast<std::int16_t>(
+            std::lround(std::clamp(v / length * scaled, -1.0, 1.0) * 32767.0));
+    };
+    return {axis(x), axis(y)};
+}
+
+std::array<std::int16_t, 2> keyboardStick(bool up, bool down, bool left, bool right, bool walk) {
+    const int dx = (right ? 1 : 0) - (left ? 1 : 0);
+    const int dy = (down ? 1 : 0) - (up ? 1 : 0);
+    if (dx == 0 && dy == 0) return {0, 0};
+    const double tilt = (walk ? 0.5 : 1.0) * (dx != 0 && dy != 0 ? 0.70710678 : 1.0) * 32767.0;
+    return {static_cast<std::int16_t>(std::lround(dx * tilt)),
+            static_cast<std::int16_t>(std::lround(dy * tilt))};
+}
+
+bool InputManager::setRumble(unsigned port, bool strong, std::uint16_t strength) {
+    if (port >= kMaxPorts || !input_.rumble) return false;
+    SDL_Gamepad* pad = gamepads_[port];
+    if (!pad) return false;
+    rumble_[port][strong ? 1 : 0] = strength;
+    // A long duration, renewed with every change; the core sets 0 to stop.
+    return SDL_RumbleGamepad(pad, rumble_[port][1], rumble_[port][0], 5000);
+}
+
 void InputManager::poll() {
     ports_.fill(PortState{});
     if (!enabled_) return;
@@ -231,16 +266,34 @@ void InputManager::poll() {
                 p.buttons |= bit(static_cast<unsigned>(id));
         }
 
-        p.sticks[RETRO_DEVICE_INDEX_ANALOG_LEFT] = {
-            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),
-            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)};
-        p.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT] = {
-            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
-            SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)};
+        p.sticks[RETRO_DEVICE_INDEX_ANALOG_LEFT] =
+            shapeStick({SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),
+                        SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)},
+                       input_.deadzone, input_.sensitivity);
+        p.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT] =
+            shapeStick({SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
+                        SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)},
+                       input_.deadzone, input_.sensitivity);
         p.triggers = {SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
                       SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)};
         if (p.triggers[0] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_L2);
         if (p.triggers[1] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_R2);
+    }
+
+    // The keyboard's D-pad keys tilt the left stick too, when no gamepad stick is moving it.
+    if (input_.keyboardStick) {
+        for (std::size_t port = 0; port < kMaxPorts; ++port) {
+            auto& stick = ports_[port].sticks[RETRO_DEVICE_INDEX_ANALOG_LEFT];
+            const auto& player = input_.players[port];
+            if (player.device == 0 || stick[0] != 0 || stick[1] != 0) continue;
+            const auto key = [&](config::Control c) {
+                const Binding& b = player[c];
+                return b.kind == Binding::Kind::Key && held(b);
+            };
+            using config::Control;
+            stick = keyboardStick(key(Control::Up), key(Control::Down), key(Control::Left),
+                                  key(Control::Right), !input_.walk.empty() && held(input_.walk));
+        }
     }
 
     for (std::size_t i = 0; i < ports_.size(); ++i) {

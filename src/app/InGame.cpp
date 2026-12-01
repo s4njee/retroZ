@@ -42,6 +42,7 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
                          (system ? system->dataSubdirectory() : fs::path{});
     slots_.attach(dir, rom, settings_.saves.startAtLatest); // zst_init
     paused_ = advanceFrame_ = ffLock_ = sdLock_ = false;
+    muted_ = false;
     pickerOpen_ = false;
     stepper_.reset();
     fpsOn_ = settings_.options.fpsAtStart; // FPSAtStart
@@ -165,13 +166,13 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
         run = stepper_.next(plan_);
     }
     // ZSNES only kept rewind states while a rewind key was bound (UpdateRewind).
+    muted_ = paused_ || !plan_.normal();
     const bool rewinding = !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
     for (int i = 0; i < run; ++i) {
         if (ramCheats_) emu::applyRamCheats(session_.memory(RETRO_MEMORY_SYSTEM_RAM), cheats_);
         session_.runFrame();
         if (rewinding) rewind_.frame(session_);
     }
-    muted_ = paused_ || !plan_.normal();
 
     // showfps: frames emulated in the last second.
     fpsCount_ += static_cast<unsigned>(run);
@@ -206,6 +207,11 @@ void InGame::handleHotkeys(std::int64_t now) {
         auto& volume = settings_.sound.volume;
         volume = std::clamp(volume + (pressed(Hotkey::VolumeUp) ? 1 : -1), 0, 100);
         osd_.show(std::format("VOLUME LEVEL : {}", volume));
+    }
+    if (pressed(Hotkey::GammaUp) || pressed(Hotkey::GammaDown)) {
+        auto& gamma = settings_.video.effects.gamma;
+        gamma = std::clamp(gamma + (pressed(Hotkey::GammaUp) ? 1 : -1), 0, 15);
+        osd_.show(std::format("GAMMA LEVEL: {:2}", gamma));
     }
     if (pressed(Hotkey::FrameRateUp) && speed.frameskip != 10) {
         fpsOn_ = false;
@@ -248,6 +254,12 @@ void InGame::handleHotkeys(std::int64_t now) {
     if (pressed(Hotkey::Rewind) && rewind_.rewind(session_)) {
         if (settings_.saves.pauseAfterRewind || paused_) paused_ = true; // PauseRewind
     }
+    // DISC: the tray, and the next or previous disc (opening and closing the tray around it).
+    if (const unsigned discs = session_.discCount(); discs > 0) {
+        if (pressed(Hotkey::DiscEject)) setTrayOpen(!session_.trayOpen());
+        if (pressed(Hotkey::DiscNext)) insertDisc((session_.discIndex() + 1) % discs);
+        if (pressed(Hotkey::DiscPrevious)) insertDisc((session_.discIndex() + discs - 1) % discs);
+    }
     if (pressed(Hotkey::SaveState)) saveState(now);
     if (pressed(Hotkey::LoadState)) loadState();
     if (pressed(Hotkey::PickState)) openPicker();
@@ -259,6 +271,22 @@ void InGame::handleHotkeys(std::int64_t now) {
 void InGame::selectSlot(int slot) {
     slots_.select(slot);
     osd_.show(std::format("STATE SLOT {:02} SELECTED", slots_.current())); // sselm
+}
+
+void InGame::setTrayOpen(bool open) {
+    if (!session_.setTrayOpen(open)) {
+        osd_.show("UNABLE TO CHANGE THE DISC TRAY.");
+        return;
+    }
+    osd_.show(open ? "DISC TRAY OPEN." : "DISC TRAY CLOSED.");
+}
+
+void InGame::insertDisc(unsigned index) {
+    if (!session_.insertDisc(index)) {
+        osd_.show("UNABLE TO CHANGE DISCS.");
+        return;
+    }
+    osd_.show(std::format("DISC {} OF {} INSERTED.", index + 1, session_.discCount()));
 }
 
 void InGame::saveState(std::int64_t now) {

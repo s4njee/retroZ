@@ -4,6 +4,7 @@
 
 #include "config/Ini.h"
 #include "input/Binding.h"
+#include "video/Filters.h"
 
 #include <array>
 #include <cstdint>
@@ -150,6 +151,10 @@ enum class Hotkey : std::uint8_t {
     ResetSpeed,
     Pause,
     FrameAdvance,
+    // DISC (retroZ): multi-disc games.
+    DiscEject,
+    DiscNext,
+    DiscPrevious,
     Count
 };
 inline constexpr std::size_t kHotkeyCount = static_cast<std::size_t>(Hotkey::Count);
@@ -159,17 +164,18 @@ std::array<input::Binding, kHotkeyCount> defaultHotkeys();
 // The video modes of retroZ's VIDEO window (ZSNES's GUIVideoModeNames, retroZ's own list).
 struct VideoMode {
     std::string_view name; // as the list shows it
-    int scale;             // window size as a multiple of 256x224; 0 = fullscreen
+    int scale;             // window size as a multiple of the native frame; 0 = fullscreen
     bool stretch;          // S: fill the screen; otherwise R: keep the aspect ratio
 };
-inline constexpr std::array<VideoMode, 7> kVideoModes{{
-    {"256x224       R W", 1, false},
-    {"512x448      DR W", 2, false},
-    {"768x672      DR W", 3, false},
-    {"1024x896     DR W", 4, false},
-    {"1280x1120    DR W", 5, false},
+inline constexpr std::array<VideoMode, 8> kVideoModes{{
+    {"1X NATIVE    DR W", 1, false},
+    {"2X NATIVE    DR W", 2, false},
+    {"3X NATIVE    DR W", 3, false},
+    {"4X NATIVE    DR W", 4, false},
+    {"5X NATIVE    DR W", 5, false},
     {"FULLSCREEN   DR F", 0, false},
     {"FULLSCREEN   DS F", 0, true},
+    {"6X NATIVE    DR W", 6, false}, // append to preserve saved fullscreen IDs
 }};
 
 struct Settings {
@@ -189,8 +195,8 @@ struct Settings {
         bool saveWindowPositions = false; // savewinpos
         // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
         // 0,0 = never moved).
-        std::array<int, 23> windowX{};
-        std::array<int, 23> windowY{};
+        std::array<int, 25> windowX{};
+        std::array<int, 25> windowY{};
     } gui;
 
     struct Load {
@@ -226,12 +232,11 @@ struct Settings {
         int previousWindowed = 2;   // PrevWinMode: what the fullscreen button returns to
         int previousFullscreen = 5; // PrevFSMode
         bool vsync = true;          // vsyncon (ZSNES: off; retroZ paces to the display when it can)
+        bool adaptiveSync = true;   // use SDL's adaptive swap interval in fullscreen when supported
         bool keep43 = true;         // Keep4_3Ratio
         bool integerScale = false;
-        int filter = 0; // M6
-        bool scanlines = false;
-        bool grayscale = false; // GrayscaleMode
-        bool bilinear = false;  // BilinearFilter
+        video::FilterOptions effects;
+        bool bilinear = false; // BilinearFilter
     } video;
 
     struct Sound {
@@ -270,6 +275,12 @@ struct Settings {
         bool allowOpposite = false; // AllowUDLR: let Up+Down and Left+Right through
         bool turbo30hz = true;      // Turbo30hz: turbo buttons toggle at 30 Hz, not 60
         bool swap12and34 = false;   // pl12s34
+        // retroZ additions for analog sticks (PSX, N64), set in retroz.cfg:
+        int deadzone = 15;         // percent of the stick's travel ignored around the center
+        int sensitivity = 100;     // percent; above 100 reaches full tilt sooner
+        bool keyboardStick = true; // the D-pad keys also tilt the left stick
+        input::Binding walk = input::Binding::key(225); // left Shift: half tilt from the keys
+        bool rumble = true;
     } input;
 
     std::array<input::Binding, kHotkeyCount> hotkeys = defaultHotkeys();

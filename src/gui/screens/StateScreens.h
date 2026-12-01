@@ -33,4 +33,15 @@ public:
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
 
+// retroZ's DISC window (GAME > DISC): the game's discs, the tray and the disc shortcuts.
+class DiscScreen final : public Screen {
+public:
+    DiscScreen() : Screen(WindowId::Disc) {}
+    std::string_view title() const override { return "DISC"; }
+    void draw(Gui& gui, WindowPainter& p) override;
+    void click(Gui& gui, int x, int y) override;
+    void buttonReleased(Gui& gui, int button) override;
+    void key(Gui& gui, GuiKey key, char character, char upper) override;
+};
+
 } // namespace retroz::gui

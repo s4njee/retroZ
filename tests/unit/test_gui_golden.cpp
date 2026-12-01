@@ -10,6 +10,7 @@
 #include "gui/Gui.h"
 #include "gui/Osd.h"
 #include "gui/Window.h"
+#include "util/File.h"
 #include "util/Png.h"
 #include "zsnes/ZsnesData.h"
 
@@ -582,4 +583,34 @@ TEST_CASE("golden: CHEAT and CHEAT SEARCH") {
         h.g.mouseMoved(250, 215);
         render(h.g, "window_cheat_search_view");
     }
+}
+
+TEST_CASE("golden: BIOS") {
+    retroz::test::TempDir dir;
+    // A bad dump of the US BIOS; everything else missing.
+    REQUIRE(retroz::file::writeAtomic(dir / "SCPH5501.BIN", retroz::test::bytes("x")).empty());
+    GuiHarness h;
+    h.settings.paths.bios = "/home/player/.local/share/retroZ/retroZ/system";
+    windowScene(h, WindowId::Bios, "window_bios_missing");
+    h.settings.paths.bios = dir.path().string();
+    h.g.screen(WindowId::Bios).opened(h.g);
+    // The folder differs between machines; only the status column matters here.
+    h.settings.paths.bios = "/tmp/bios";
+    render(h.g, "window_bios_bad");
+}
+
+TEST_CASE("golden: DISC") {
+    GuiHarness h;
+    h.host.discs = {"Final Fantasy VII (Disc 1)", "Final Fantasy VII (Disc 2)",
+                    "Final Fantasy VII (Disc 3)"};
+    h.host.disc = 1;
+    windowScene(h, WindowId::Disc, "window_disc");
+}
+
+TEST_CASE("golden: the GUI over a 640x480 3D frame keeps its 256x224 size and fills the backdrop") {
+    GuiHarness h;
+    const Frame game = fakeGame(640, 480);
+    h.g.open(&game, true); // PSX and N64 backdrops fill the GUI, as SNES ones do
+    h.g.mouseMoved(250, 215);
+    render(h.g, "gui_paused_n64");
 }

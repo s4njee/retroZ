@@ -14,6 +14,13 @@
 
 namespace retroz::input {
 
+// A stick reading after the deadzone (radial, rescaled so travel past it starts from zero) and
+// sensitivity, both in percent.
+std::array<std::int16_t, 2> shapeStick(std::array<std::int16_t, 2> raw, int deadzone,
+                                       int sensitivity);
+// The left stick from the D-pad keys: full tilt in 8 directions, half with `walk` held.
+std::array<std::int16_t, 2> keyboardStick(bool up, bool down, bool left, bool right, bool walk);
+
 // RetroPad button for a binding, including turbo aliases, or -1 for a diagonal.
 int retroButtonForControl(config::Control control);
 
@@ -77,6 +84,7 @@ public:
     void releaseAll() { suppressPending_ = true; }
 
     void poll() override;
+    bool setRumble(unsigned port, bool strong, std::uint16_t strength) override;
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const override;
 
     const PortState& port(unsigned index) const { return ports_[index]; }
@@ -92,6 +100,7 @@ private:
     std::array<std::uint16_t, kMaxPorts> suppressed_{};
     bool suppressPending_ = false;
     std::vector<Binding> taps_; // pressed since the last clearTaps()
+    std::array<std::array<std::uint16_t, 2>, kMaxPorts> rumble_{}; // [port][weak/strong]
     bool enabled_ = true;
 };
 

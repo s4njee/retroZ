@@ -15,16 +15,45 @@ namespace retroz::gui {
 namespace {
 
 using widgets::hitsCheckbox;
+using widgets::hitsRadio;
 using widgets::inArea;
 
 constexpr int kModeRows = 20;
 constexpr int kModeCount = static_cast<int>(config::kVideoModes.size());
+constexpr std::array kModeOrder{0, 1, 2, 3, 4, 7, 5, 6};
+using video::Filter;
+using video::Scanlines;
+
+constexpr std::array kHqModes{Filter::Hq2x, Filter::Hq3x, Filter::Hq4x};
+constexpr std::array kScanlines{Scanlines::None, Scanlines::Quarter, Scanlines::Half,
+                                Scanlines::Full};
+
+void selectFilter(config::Settings::Video& video, Filter filter) {
+    video.effects.filter = filter;
+    if (filter != Filter::None) {
+        video.effects.scanlines = Scanlines::None;
+    }
+    if (filter == Filter::Ntsc) video.bilinear = false;
+}
+
+void selectScanlines(config::Settings::Video& video, Scanlines strength) {
+    video.effects.scanlines = strength;
+    if (strength != Scanlines::None) video.effects.filter = Filter::None;
+}
+
+void toggleInterpolation(config::Settings::Video& video) {
+    video.bilinear = !video.bilinear;
+    if (video.bilinear && video.effects.filter == Filter::Ntsc) {
+        video.effects.filter = Filter::None;
+    }
+}
 
 } // namespace
 
 void VideoScreen::opened(Gui& gui) {
     // GUITryMenuItem: the cursor starts on the current mode.
-    cursor_ = gui.settings().video.mode;
+    const auto current = std::ranges::find(kModeOrder, gui.settings().video.mode);
+    cursor_ = static_cast<int>(current - kModeOrder.begin());
     view_ = kModeCount > kModeRows ? std::min(cursor_, kModeCount - kModeRows) : 0;
 }
 
@@ -49,33 +78,42 @@ void VideoScreen::draw(Gui& gui, WindowPainter& p) {
         for (int row = 0; row < kModeRows; ++row) {
             const int i = view_ + row;
             if (i >= kModeCount) break;
-            p.textGreen(11, 30 + 8 * row, config::kVideoModes[static_cast<std::size_t>(i)].name);
+            const auto id = static_cast<std::size_t>(kModeOrder[static_cast<std::size_t>(i)]);
+            p.textGreen(11, 30 + 8 * row, config::kVideoModes[id].name);
         }
         p.textYellow(7, 194, "CURRENT:");
         p.textYellow(91, 194, config::kVideoModes[static_cast<std::size_t>(v.mode)].name);
         return;
     }
 
-    // FILTERS. The filters themselves arrive with retroZ's shader pipeline (M6).
+    const auto f = v.effects.filter;
+    const bool hq = std::ranges::find(kHqModes, f) != kHqModes.end();
     p.textYellow(13, 30, "VIDEO FILTERS:");
     p.checkbox(18, 35, v.bilinear, "BILINEAR FILTER", 1);
-    p.checkbox(128, 35, false, "NTSC FILTER", 0, false);
-    p.checkbox(18, 45, false, "2XSAI ENGINE", 2, false);
-    p.checkbox(128, 45, false, "SUPER EAGLE", 6, false);
-    p.checkbox(18, 55, false, "SUPER 2XSAI", 2, false);
-    p.checkbox(128, 55, false, "HQ FILTER", 1, false);
+    p.checkbox(128, 35, f == Filter::Ntsc, "NTSC FILTER", 0);
+    p.checkbox(18, 45, f == Filter::Sai, "2XSAI ENGINE", 2);
+    p.checkbox(128, 45, f == Filter::SuperEagle, "SUPER EAGLE", 6);
+    p.checkbox(18, 55, f == Filter::SuperSai, "SUPER 2XSAI", 2);
+    p.checkbox(128, 55, hq, "HQ FILTER", 1);
+    constexpr std::array<std::string_view, 3> kHqLabels{"2X", "3X", "4X"};
+    for (std::size_t i = 0; i < kHqModes.size(); ++i) {
+        p.radio(128 + 30 * static_cast<int>(i), 68, f == kHqModes[i], kHqLabels[i], -1, hq);
+    }
     p.textYellow(13, 80, "SCANLINES:");
-    p.radio(18, 87, !v.scanlines, "NONE", 1, false);
-    p.radio(68, 87, false, "25%", 0, false);
-    p.radio(118, 87, false, "50%", 0, false);
-    p.radio(168, 87, v.scanlines, "FULL", 0, false);
+    constexpr std::array<std::string_view, 4> kLineLabels{"NONE", "25%", "50%", "FULL"};
+    for (std::size_t i = 0; i < kScanlines.size(); ++i) {
+        p.radio(18 + 50 * static_cast<int>(i), 87, v.effects.scanlines == kScanlines[i],
+                kLineLabels[i], -1);
+    }
     p.textYellow(13, 110, "MISC FILTERS:");
-    p.checkbox(18, 115, v.grayscale, "GRAYSCALE MODE", 0, false);
+    p.checkbox(18, 115, v.effects.grayscale, "GRAYSCALE MODE", 0);
     // ZSNES's SDL build had no VSync switch; its Windows build did, and retroZ has one.
     p.textYellow(13, 140, "MONITOR SYNC:");
     p.checkbox(18, 145, v.vsync, "VSYNC", 0);
+    p.checkbox(128, 145, v.adaptiveSync, "ADAPTIVE SYNC", 0, v.vsync);
     p.textYellow(13, 170, "DISPLAY OPTIONS:");
     p.checkbox(18, 175, v.keep43, "USE 4:3 RATIO", 8);
+    p.checkbox(128, 175, v.integerScale, "INTEGER SCALE", 0);
 }
 
 void VideoScreen::click(Gui& gui, int x, int y) {
@@ -94,9 +132,31 @@ void VideoScreen::click(Gui& gui, int x, int y) {
         if (inArea(x, y, 130, 31, 166, 41)) gui.holdButton(130, 31, 166, 41, 4);
         return;
     }
-    if (hitsCheckbox(x, y, 18, 35)) v.bilinear = !v.bilinear;
+    const auto toggle = [&](Filter filter) {
+        selectFilter(v, v.effects.filter == filter ? Filter::None : filter);
+    };
+    if (hitsCheckbox(x, y, 18, 35)) toggleInterpolation(v);
+    if (hitsCheckbox(x, y, 128, 35)) toggle(Filter::Ntsc);
+    if (hitsCheckbox(x, y, 18, 45)) toggle(Filter::Sai);
+    if (hitsCheckbox(x, y, 128, 45)) toggle(Filter::SuperEagle);
+    if (hitsCheckbox(x, y, 18, 55)) toggle(Filter::SuperSai);
+    const bool hq = std::ranges::find(kHqModes, v.effects.filter) != kHqModes.end();
+    if (hitsCheckbox(x, y, 128, 55)) {
+        selectFilter(v, hq ? Filter::None : Filter::Hq2x);
+    }
+    if (hq) {
+        for (std::size_t i = 0; i < kHqModes.size(); ++i) {
+            if (hitsRadio(x, y, 128 + 30 * static_cast<int>(i), 68)) selectFilter(v, kHqModes[i]);
+        }
+    }
+    for (std::size_t i = 0; i < kScanlines.size(); ++i) {
+        if (hitsRadio(x, y, 18 + 50 * static_cast<int>(i), 87)) selectScanlines(v, kScanlines[i]);
+    }
+    if (hitsCheckbox(x, y, 18, 115)) v.effects.grayscale = !v.effects.grayscale;
     if (hitsCheckbox(x, y, 18, 145)) v.vsync = !v.vsync;
+    if (v.vsync && hitsCheckbox(x, y, 128, 145)) v.adaptiveSync = !v.adaptiveSync;
     if (hitsCheckbox(x, y, 18, 175)) v.keep43 = !v.keep43;
+    if (hitsCheckbox(x, y, 128, 175)) v.integerScale = !v.integerScale;
     gui.host().settingsChanged();
 }
 
@@ -106,13 +166,13 @@ void VideoScreen::buttonReleased(Gui& gui, int button) {
     if (button != 4) return;
     // GUIProcVideo: switch to the highlighted mode.
     auto& v = gui.settings().video;
-    v.mode = cursor_;
+    v.mode = kModeOrder[static_cast<std::size_t>(cursor_)];
     if (config::kVideoModes[static_cast<std::size_t>(v.mode)].scale == 0) {
         v.previousFullscreen = v.mode;
     } else {
         v.previousWindowed = v.mode;
     }
-    gui.host().settingsChanged();
+    gui.host().videoModeChanged();
 }
 
 void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
@@ -128,9 +188,13 @@ void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     }
     auto& v = gui.settings().video;
     switch (upper) {
-    case 'I': v.bilinear = !v.bilinear; break;
+    case 'I': toggleInterpolation(v); break;
     case 'V': v.vsync = !v.vsync; break;
     case '4': v.keep43 = !v.keep43; break;
+    case 'N':
+        selectFilter(v, v.effects.filter == Filter::Ntsc ? Filter::None : Filter::Ntsc);
+        break;
+    case 'G': v.effects.grayscale = !v.effects.grayscale; break;
     default: return;
     }
     gui.host().settingsChanged();

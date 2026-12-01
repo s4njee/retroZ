@@ -4,6 +4,9 @@
 #pragma once
 
 #include "gui/Screen.h"
+#include "systems/Bios.h"
+
+#include <vector>
 
 namespace retroz::gui {
 
@@ -44,6 +47,19 @@ public:
 
 private:
     int palette_ = 0; // CurPalSelect: 0 = background, 1 = title, 2 = window
+};
+
+// retroZ's BIOS window (CONFIG > BIOS), in ZSNES's style: the BIOS folder and each BIOS file
+// the default cores use, found, missing or a bad dump.
+class BiosScreen final : public Screen {
+public:
+    BiosScreen() : Screen(WindowId::Bios) {}
+    std::string_view title() const override { return "BIOS"; }
+    void opened(Gui& gui) override;
+    void draw(Gui& gui, WindowPainter& p) override;
+
+private:
+    std::vector<systems::BiosStatus> status_;
 };
 
 } // namespace retroz::gui

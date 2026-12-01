@@ -1,0 +1,14 @@
+#pragma once
+#include <cstdint>
+
+namespace retroz::video::shaders {
+inline constexpr char source[] = R"GLSL(@source_glsl@)GLSL";
+inline constexpr char adjust[] = R"GLSL(@adjust_glsl@)GLSL";
+inline constexpr char sai[] = R"GLSL(@sai_glsl@)GLSL";
+inline constexpr char hqxPattern[] = R"GLSL(@hqx_pattern_glsl@)GLSL";
+inline constexpr char hqxResolve[] = R"GLSL(@hqx_resolve_glsl@)GLSL";
+inline constexpr char ntsc[] = R"GLSL(@ntsc_glsl@)GLSL";
+inline constexpr std::uint8_t hq2[]{@hq2_png@};
+inline constexpr std::uint8_t hq3[]{@hq3_png@};
+inline constexpr std::uint8_t hq4[]{@hq4_png@};
+} // namespace retroz::video::shaders

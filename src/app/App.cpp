@@ -12,8 +12,11 @@
 #include "input/InputManager.h"
 #include "libretro/CoreOptions.h"
 #include "platform/Platform.h"
+#include "systems/Bios.h"
 #include "systems/Systems.h"
 #include "util/Log.h"
+#include "video/Filters.h"
+#include "video/HwRenderer.h"
 #include "video/Presenter.h"
 #include "video/Viewport.h"
 
@@ -105,7 +108,20 @@ void logStartupInfo() {
 
 double displayRefreshRate(SDL_Window* window) {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-    return mode ? mode->refresh_rate : 0.0;
+    if (!mode) return 0.0;
+    if (mode->refresh_rate_numerator > 0 && mode->refresh_rate_denominator > 0) {
+        return static_cast<double>(mode->refresh_rate_numerator) / mode->refresh_rate_denominator;
+    }
+    return mode->refresh_rate;
+}
+
+bool fullscreenShortcut(const SDL_KeyboardEvent& key) {
+    if constexpr (platform::currentOs() == platform::Os::MacOS) {
+        return key.scancode == SDL_SCANCODE_F && (key.mod & SDL_KMOD_GUI) &&
+               (key.mod & SDL_KMOD_CTRL) && !(key.mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT));
+    }
+    return (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER) &&
+           (key.mod & SDL_KMOD_ALT) && !(key.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_SHIFT));
 }
 
 // Measures the real emulation speed over a window of time. Time spent paused (in the GUI)
@@ -157,7 +173,7 @@ struct SpeedMeter {
 // Forwards the GUI's requests to the main loop.
 struct GuiActions final : gui::GuiHost {
     std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize, onSaveConfig,
-        onSettingsChanged;
+        onSettingsChanged, onVideoModeChanged;
     std::function<bool(const fs::path&)> onLoad;
     std::function<CoreOptions*()> coreOptionsFn;
     std::function<std::string()> coreNameFn;
@@ -178,6 +194,19 @@ struct GuiActions final : gui::GuiHost {
         return game ? game->systemRam() : std::span<const std::uint8_t>{};
     }
     bool snesAddresses() override { return !game || game->snesAddresses(); }
+    emu::Session* session = nullptr; // discs
+    unsigned discCount() override { return session ? session->discCount() : 0; }
+    unsigned discIndex() override { return session ? session->discIndex() : 0; }
+    bool trayOpen() override { return session && session->trayOpen(); }
+    void setTrayOpen(bool open) override {
+        if (game) game->setTrayOpen(open);
+    }
+    void insertDisc(unsigned index) override {
+        if (game) game->insertDisc(index);
+    }
+    std::string discLabel(unsigned index) override {
+        return session ? session->discLabel(index) : std::string{};
+    }
     int stateSlot() override { return stateSlotFn ? stateSlotFn() : 0; }
     void setStateSlot(int slot) override {
         if (setStateSlotFn) setStateSlotFn(slot);
@@ -204,6 +233,7 @@ struct GuiActions final : gui::GuiHost {
     bool loadGame(const fs::path& path) override { return onLoad(path); }
     void saveConfig() override { onSaveConfig(); }
     void settingsChanged() override { onSettingsChanged(); }
+    void videoModeChanged() override { onVideoModeChanged(); }
     void openUrl(std::string_view url) override {
         if (!SDL_OpenURL(std::string(url).c_str())) log::warn("Could not open {}", url);
     }
@@ -535,22 +565,19 @@ int App::runWindowed() {
         showError(options_, "Could not set up the video renderer");
         return 1;
     }
+    video::FilterPipeline filters;
+    // Hardware-rendering cores (PSX, N64) draw in a GL context of their own (video/HwRenderer).
+    // Declared before the session, so the session unloads its core first.
+    video::HwRenderer hw(sdl.window, sdl.glContext);
     audio::AudioOutput audio;
     input::InputManager input;
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
     session.setInput(&input);
+    session.setHwRenderHost(&hw);
     session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
     input.configure(settings.input);
     session.setSramWritable(!settings.saves.noSaveSram);
-    presenter.setSmooth(settings.video.bilinear);
     std::vector<std::int16_t> soundBuffer;
-    bool soundMuted = false; // paused, fast forward or slow motion
-    session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
-        if (soundMuted) return;
-        soundBuffer.assign(data, data + 2 * frames);
-        applySoundSettings(settings.sound, soundBuffer.data(), frames);
-        audio.push(soundBuffer.data(), frames);
-    };
 
     Lifecycle life;
     bool running = true;
@@ -563,6 +590,9 @@ int App::runWindowed() {
 
     bool vsync = false;
     double frameSeconds = 1.0 / 60.0;
+    double presentHz = 60.0;
+    std::string_view syncMode = "timer";
+    PresentMeter presentMeter;
     std::uint64_t nextFrameNs = 0;
 
     // Chooses VSync or timer pacing for the current core and display.
@@ -570,14 +600,33 @@ int App::runWindowed() {
         const double coreFps = session.loaded() ? session.avInfo().timing.fps : 60.0;
         const double displayHz = displayRefreshRate(sdl.window);
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
-        vsync = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
-        if (!SDL_GL_SetSwapInterval(vsync ? 1 : 0)) {
+        const bool match = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
+        const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;
+        const bool adaptive = settings.video.vsync && fullscreen && settings.video.adaptiveSync &&
+                              (match || displayHz >= coreFps) && SDL_GL_SetSwapInterval(-1);
+        vsync = match && (adaptive || SDL_GL_SetSwapInterval(1));
+        if (!vsync && !adaptive && !SDL_GL_SetSwapInterval(0)) {
             log::warn("Could not set swap interval: {}", SDL_GetError());
-            vsync = false;
         }
+        syncMode = adaptive ? (vsync ? "adaptive VSync" : "adaptive VSync + timer")
+                            : (vsync ? "VSync" : "timer");
         nextFrameNs = SDL_GetTicksNS();
-        log::info("Pacing: {} (display {:.2f} Hz, core {:.4f} fps)", vsync ? "VSync" : "timer",
-                  displayHz, coreFps);
+        presentHz = vsync ? displayHz : 1.0 / frameSeconds;
+        presentMeter.reset();
+        log::info("Pacing: {} (display {:.3f} Hz, core {:.4f} fps)", syncMode, displayHz, coreFps);
+    };
+
+    auto setWindowedSize = [&](int scale) {
+        const auto& geometry = session.avInfo().geometry;
+        const int width = session.loaded() && geometry.base_width > 0
+                              ? static_cast<int>(geometry.base_width)
+                              : kBaseWidth;
+        const int height = session.loaded() && geometry.base_height > 0
+                               ? static_cast<int>(geometry.base_height)
+                               : kBaseHeight;
+        if (!SDL_SetWindowSize(sdl.window, width * scale, height * scale)) {
+            log::warn("Could not resize the window: {}", SDL_GetError());
+        }
     };
 
     auto configureAudio = [&] {
@@ -598,7 +647,10 @@ int App::runWindowed() {
             if (auto err = session.saveSram(); !err.empty()) log::warn("{}", err);
         }
         std::optional<video::ScaleMode> backdropMode;
-        if (loadedSystem && loadedSystem->id != systems::SystemId::SNES) {
+        // PSX and N64 pictures are 4:3 like the SNES's, so their backdrop fills the GUI too.
+        const bool fills = loadedSystem && (loadedSystem->id == systems::SystemId::PSX ||
+                                            loadedSystem->id == systems::SystemId::N64);
+        if (loadedSystem && loadedSystem->id != systems::SystemId::SNES && !fills) {
             backdropMode =
                 loadedSystem->handheld() ? video::ScaleMode::Integer : video::ScaleMode::AspectFit;
         }
@@ -619,6 +671,12 @@ int App::runWindowed() {
                            running = false;
                        },
                    .inputChanged = [&] { input.configure(settings.input); }});
+    session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
+        if (inGame.muted() || inGame.pickerOpen()) return;
+        soundBuffer.assign(data, data + 2 * frames);
+        applySoundSettings(settings.sound, soundBuffer.data(), frames);
+        audio.push(soundBuffer.data(), frames);
+    };
     session.onMessage = [&](std::string_view text, unsigned frames) {
         inGame.osd().show(std::string(text), frames);
     };
@@ -653,7 +711,7 @@ int App::runWindowed() {
     // Loads a game, replacing the current one. Returns false (after reporting) on failure.
     auto loadGame = [&](const fs::path& requested) {
         std::error_code ec;
-        const fs::path rom = fs::absolute(requested, ec).lexically_normal();
+        const fs::path rom = emu::preferCueSheet(fs::absolute(requested, ec).lexically_normal());
         const auto reportError = [&](const std::string& error) {
             if (error == emu::kUnsupportedFile) {
                 log::error("{}: {}", error, platform::pathToUtf8(requested));
@@ -673,12 +731,32 @@ int App::runWindowed() {
             reportError(err);
             return false;
         }
+        // A PlayStation game won't start without a BIOS; say which, and show where it goes.
+        if (selection.system && !options_.corePath &&
+            !systems::hasRequiredBios(platform::pathFromUtf8(settings.paths.bios),
+                                      selection.system->id)) {
+            log::error("{} BIOS not found. {}", selection.system->name,
+                       systems::missingBiosMessage(platform::pathFromUtf8(settings.paths.bios),
+                                                   selection.system->id));
+            if (life.state() == AppState::Running) {
+                life.transition(AppState::PausedGUI, "missing BIOS");
+                showGui();
+            }
+            gui.openWindow(gui::WindowId::Bios);
+            std::string key(selection.system->key);
+            std::ranges::transform(key, key.begin(), [](unsigned char c) {
+                return static_cast<char>(std::toupper(c));
+            });
+            gui.showMessage(key + " BIOS NOT FOUND.");
+            return false;
+        }
 
         life.transition(AppState::Loading, "load " + platform::pathToUtf8(rom.filename()));
         storeInput();
         inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
         audio.close();
         session.unload();
+        presenter.clear();
         // A game's own input settings replace the global ones while it is loaded.
         settings.input = globalInput;
         editingGameInput = false;
@@ -728,6 +806,8 @@ int App::runWindowed() {
             input.configure(settings.input);
         }
         configureAudio();
+        const int scale = config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].scale;
+        if (scale > 0) setWindowedSize(scale);
         configurePacing();
         inGame.gameLoaded(rom, loadedSystem);
         life.transition(AppState::Running, "loaded");
@@ -751,20 +831,31 @@ int App::runWindowed() {
     auto applyVideoMode = [&] {
         const config::VideoMode& m =
             config::kVideoModes[static_cast<std::size_t>(settings.video.mode)];
-        if (m.scale == 0) {
-            SDL_SetWindowFullscreen(sdl.window, true);
-        } else {
-            SDL_SetWindowFullscreen(sdl.window, false);
-            SDL_SetWindowSize(sdl.window, kBaseWidth * m.scale, kBaseHeight * m.scale);
+        const bool fullscreen = m.scale == 0;
+        if ((fullscreen && !SDL_SetWindowFullscreenMode(sdl.window, nullptr)) ||
+            !SDL_SetWindowFullscreen(sdl.window, fullscreen)) {
+            log::warn("Could not apply video mode {}: {}", m.name, SDL_GetError());
+            settings.video.mode = appliedMode;
+            if (life.guiVisible())
+                gui.showMessage("COULD NOT SET VIDEO MODE.");
+            else
+                inGame.osd().show("COULD NOT SET VIDEO MODE.");
+            return;
         }
+        if (!fullscreen) setWindowedSize(m.scale);
         appliedMode = settings.video.mode;
         log::info("Video mode: {}", m.name);
+        configurePacing();
     };
+    actions.onVideoModeChanged = applyVideoMode;
     // SwitchFullScreen: back and forth between the last windowed and fullscreen modes.
     actions.onFullscreen = [&] {
         auto& v = settings.video;
         const bool fullscreen = config::kVideoModes[static_cast<std::size_t>(v.mode)].scale == 0;
-        v.mode = fullscreen ? v.previousWindowed : v.previousFullscreen;
+        const int candidate = fullscreen ? v.previousWindowed : v.previousFullscreen;
+        const bool candidateFullscreen =
+            config::kVideoModes[static_cast<std::size_t>(candidate)].scale == 0;
+        v.mode = candidateFullscreen == fullscreen ? (fullscreen ? 2 : 5) : candidate;
         applyVideoMode();
     };
     actions.onMinimize = [&] { SDL_MinimizeWindow(sdl.window); };
@@ -772,6 +863,7 @@ int App::runWindowed() {
     actions.onSaveConfig = saveSettings;
     // Settings that take effect immediately.
     bool appliedVsync = settings.video.vsync;
+    bool appliedAdaptive = settings.video.adaptiveSync;
     auto applyScreenSaver = [&] {
         if (settings.options.disableScreenSaver) {
             SDL_DisableScreenSaver();
@@ -782,12 +874,12 @@ int App::runWindowed() {
     actions.onSettingsChanged = [&] {
         inGame.settingsChanged();
         if (settings.options.disableScreenSaver == SDL_ScreenSaverEnabled()) applyScreenSaver();
-        if (settings.video.vsync != appliedVsync) {
+        if (settings.video.vsync != appliedVsync ||
+            settings.video.adaptiveSync != appliedAdaptive) {
             appliedVsync = settings.video.vsync;
+            appliedAdaptive = settings.video.adaptiveSync;
             configurePacing();
         }
-        if (settings.video.mode != appliedMode) applyVideoMode();
-        presenter.setSmooth(settings.video.bilinear);
         if (loadedSystem) {
             if (editingGameInput && !settings.input.gameSpecific) settings.input = systemInput;
             editingGameInput = settings.input.gameSpecific;
@@ -804,6 +896,7 @@ int App::runWindowed() {
         return info ? info->name : std::string{};
     };
     actions.game = &inGame;
+    actions.session = &session;
     actions.stateSlotFn = [&] { return inGame.slot(); };
     actions.setStateSlotFn = [&](int slot) { inGame.setSlot(slot); };
     actions.onSaveState = [&] { inGame.saveState(wallClock()); };
@@ -824,7 +917,7 @@ int App::runWindowed() {
             rememberGame(fs::absolute(*options_.romPath));
         } else if (options_.frames > 0) {
             return 1;
-        } else {
+        } else if (!gui.isOpen(gui::WindowId::Bios)) {
             gui.openWindow(gui::WindowId::Load);
         }
     } else {
@@ -976,6 +1069,26 @@ int App::runWindowed() {
         }
     };
     video::Frame osdFrame;
+    bool filterWarning = false;
+    const auto drawFiltered = [&](const video::Presenter& layer, int width, int height,
+                                  const video::Rect& viewport) {
+        // A hardware-rendered frame is in the HwRenderer's texture, not the presenter's.
+        const bool hwFrame = &layer == &presenter && session.hardwareFrame();
+        const auto filtered =
+            filters.apply(hwFrame ? hw.texture() : layer.texture(), settings.video.effects);
+        if (filtered.failed && !filterWarning) {
+            log::warn("Video filter unavailable; using nearest-neighbor scaling");
+            if (life.guiVisible()) {
+                gui.showMessage("VIDEO FILTER FAILED.");
+            } else {
+                inGame.osd().show("VIDEO FILTER FAILED.");
+            }
+        }
+        filterWarning = filtered.failed;
+        const bool linear = settings.video.bilinear && !filtered.failed &&
+                            settings.video.effects.filter != video::Filter::Ntsc;
+        layer.draw(width, height, viewport, filtered.image, linear);
+    };
     std::uint64_t pickerClockNs = SDL_GetTicksNS();
 
     while (running) {
@@ -984,6 +1097,13 @@ int App::runWindowed() {
         if (minimized && SDL_WaitEvent(&event)) SDL_PushEvent(&event);
 
         while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_KEY_DOWN && fullscreenShortcut(event.key)) {
+                if (!event.key.repeat) {
+                    actions.onFullscreen();
+                    input.releaseAll();
+                }
+                continue;
+            }
             input.handleEvent(event);
             const bool guiWasVisible = life.guiVisible();
             if (guiWasVisible) {
@@ -1054,6 +1174,8 @@ int App::runWindowed() {
                 }
                 break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: configurePacing(); break;
             default: break;
             }
@@ -1078,35 +1200,41 @@ int App::runWindowed() {
         int drawableWidth = 0;
         int drawableHeight = 0;
         SDL_GetWindowSizeInPixels(sdl.window, &drawableWidth, &drawableHeight);
-        const auto& frame = session.frame();
+        const auto [frameWidth, frameHeight] = session.frameSize();
         // R modes keep the system's aspect; S modes explicitly stretch the game.
         const bool stretch =
             config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].stretch;
         const bool nes = loadedSystem && loadedSystem->id == systems::SystemId::NES;
+        const bool snes = loadedSystem && loadedSystem->id == systems::SystemId::SNES;
         const bool handheld = loadedSystem && loadedSystem->handheld();
-        const bool legacyGui = !loadedSystem || loadedSystem->id == systems::SystemId::SNES;
+        const bool legacyGui = !loadedSystem || snes;
         auto scaleMode = video::ScaleMode::AspectFit;
         if (stretch)
             scaleMode = video::ScaleMode::Stretch;
-        else if (handheld || (nes && !settings.video.keep43))
+        else if (settings.video.integerScale || handheld || (nes && !settings.video.keep43))
             scaleMode = video::ScaleMode::Integer;
         const auto gameViewport = [&] {
             double aspect = 0.0;
             if (settings.video.keep43 && !handheld) {
-                aspect = nes ? 4.0 / 3.0 : session.aspectRatio();
+                aspect = (nes || snes) ? 4.0 / 3.0 : session.aspectRatio();
             }
             return video::computeViewport(drawableWidth, drawableHeight,
-                                          static_cast<int>(frame.width),
-                                          static_cast<int>(frame.height), aspect, scaleMode);
+                                          static_cast<int>(frameWidth),
+                                          static_cast<int>(frameHeight), aspect, scaleMode);
         };
-        // The GUI covers the game exactly when the game is 256x224; otherwise it fits the
-        // window with square pixels.
-        guiViewport =
-            legacyGui && session.loaded() && frame.width == 256 && frame.height == 224
-                ? gameViewport()
-                : video::computeViewport(drawableWidth, drawableHeight, gui::kGuiWidth,
-                                         gui::kGuiHeight, 0.0, video::ScaleMode::AspectFit);
+        // The GUI covers the game exactly when the game is 256x224. Over PSX and N64 games it
+        // takes the same 4:3 area the SNES GUI does (with USE 4:3 RATIO on), whatever their
+        // resolution; otherwise it fits the window with square pixels.
+        const bool threeD = loadedSystem && (loadedSystem->id == systems::SystemId::PSX ||
+                                             loadedSystem->id == systems::SystemId::N64);
+        guiViewport = legacyGui && session.loaded() && frameWidth == 256 && frameHeight == 224
+                          ? gameViewport()
+                          : video::computeViewport(
+                                drawableWidth, drawableHeight, gui::kGuiWidth, gui::kGuiHeight,
+                                threeD && settings.video.keep43 ? 4.0 / 3.0 : 0.0,
+                                video::ScaleMode::AspectFit);
 
+        bool newGameFrame = false;
         if (life.guiVisible()) {
             const std::uint64_t now = SDL_GetTicksNS();
             const std::uint64_t ticks = (now - guiClockNs) * 36 / 1'000'000'000;
@@ -1114,7 +1242,11 @@ int App::runWindowed() {
             gui.advanceTicks(static_cast<unsigned>(ticks));
             gui.render();
             guiPresenter.upload(gui.frame());
-            guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
+            if (settings.gui.filteredGui) {
+                drawFiltered(guiPresenter, drawableWidth, drawableHeight, guiViewport);
+            } else {
+                guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
+            }
         } else {
             guiClockNs = SDL_GetTicksNS();
             const std::uint64_t nowNs = SDL_GetTicksNS();
@@ -1124,14 +1256,14 @@ int App::runWindowed() {
             if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
                 inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
                              wallClock());
-                soundMuted = inGame.muted() || inGame.pickerOpen();
-                if (session.takeFrameUpdated()) presenter.upload(session.frame());
+                newGameFrame = session.takeFrameUpdated();
+                if (newGameFrame && !session.hardwareFrame()) presenter.upload(session.frame());
                 audio.update();
                 // SRAM CHECK+SAVE (SRAMSave5Sec) saves every 5 seconds instead of 30.
                 session.autosave(std::chrono::steady_clock::now(),
                                  std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
-            presenter.draw(drawableWidth, drawableHeight, gameViewport());
+            drawFiltered(presenter, drawableWidth, drawableHeight, gameViewport());
             if (session.loaded()) {
                 const std::tm local = platform::localTime(std::time(nullptr));
                 if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {
@@ -1151,7 +1283,19 @@ int App::runWindowed() {
                 nextFrameNs = now; // fell far behind (e.g. a stall); don't try to catch up
             }
         }
-        SDL_GL_SwapWindow(sdl.window);
+        const bool swapped = SDL_GL_SwapWindow(sdl.window);
+        if (options_.verbose && swapped && life.state() == AppState::Running && session.loaded() &&
+            !backgroundPaused && !inGame.muted() && !inGame.pickerOpen()) {
+            if (const auto timing =
+                    presentMeter.sample(SDL_GetTicksNS(), presentHz, newGameFrame)) {
+                log::debug("Present timing ({}): {} swaps, {} estimated missed intervals, "
+                           "{} repeated core frames, max interval {:.2f} ms",
+                           syncMode, timing->swaps, timing->estimatedMisses, timing->repeatedFrames,
+                           static_cast<double>(timing->maxIntervalNs) / 1e6);
+            }
+        } else {
+            presentMeter.reset();
+        }
 
         if (life.state() == AppState::Running) speed.frame();
         if (auto fps = speed.sample(std::chrono::seconds(10));

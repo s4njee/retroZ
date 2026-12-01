@@ -96,8 +96,9 @@ MenuBar::MenuBar() {
                  19,
                  22,
                  30,
-                 8,
-                 {3, 1, 1, 0, 1, 1, 1, 0, 2},
+                 9,
+                 // retroZ adds DISC after PICK STATE, so QUIT moves down a row.
+                 {3, 1, 1, 0, 1, 1, 1, 1, 0, 2},
                  {{"LOAD        ", N},
                   {"RUN  [ESC]  ", N},
                   {"RESET       ", N},
@@ -105,6 +106,7 @@ MenuBar::MenuBar() {
                   {"SAVE STATE  ", N},
                   {"OPEN STATE  ", N},
                   {"PICK STATE  ", N},
+                  {"DISC        ", N},
                   separator(),
                   {"QUIT        ", N}}};
 
@@ -114,9 +116,9 @@ MenuBar::MenuBar() {
                  54,
                  57,
                  42,
-                 12,
-                 // retroZ adds CORE OPTS below a separator, so the list ends at row 12.
-                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 2},
+                 13,
+                 // retroZ adds CORE OPTS and BIOS below a separator, so the list ends at row 13.
+                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 2},
                  {{"INPUT       ", N},
                   separator(),
                   {"DEVICES     ", N},
@@ -129,7 +131,8 @@ MenuBar::MenuBar() {
                   {"SAVES       ", N},
                   {"SPEED       ", N},
                   separator(),
-                  {"CORE OPTS   ", N}}};
+                  {"CORE OPTS   ", N},
+                  {"BIOS        ", N}}};
 
     menus_[3] = {MenuId::Cheat,
                  99,

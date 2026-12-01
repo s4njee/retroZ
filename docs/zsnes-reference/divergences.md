@@ -4,15 +4,16 @@ retroZ copies ZSNES 1.51's GUI from its source code. ZSNES was a SNES emulator w
 
 A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (its label in the darker shadow color) and not clickable. ZSNES itself had no greyed-out window controls; it hid options instead. Showing them greyed keeps every window's layout as in ZSNES.
 
-Some settings are kept and editable now but take effect in a later milestone; the table marks them **M6**.
 
 ## Menus
 
 | Item | retroZ |
 |---|---|
 | GAME → SAVE STATE, OPEN STATE, PICK STATE | As in ZSNES: STATE CONFIRM asks first, STATE SELECT picks the slot |
+| GAME → DISC | retroZ addition, after PICK STATE (QUIT moves down a row): the DISC window lists a multi-disc game's discs, opens and closes the tray, and holds the disc shortcuts. Greyed out for games whose core can't change discs |
 | CONFIG → DEVICES, CHIP CFG | Say "isn't available yet". ZSNES's SNES mouse, Super Scope and NSS DIP switches need core support retroZ doesn't have yet. CHIP CFG is disabled while a known non-SNES system is loaded. |
 | CONFIG → CORE OPTS | retroZ addition, after SPEED and a separator: the loaded core's own options |
+| CONFIG → BIOS | retroZ addition, after CORE OPTS: the BIOS folder and each BIOS file the default cores use (found, missing or a bad dump, by MD5). It opens by itself when a PlayStation game is opened without a BIOS |
 | CHEAT → ADD CODE, BROWSE, SEARCH | As in ZSNES; see CHEAT and CHEAT SEARCH below |
 | NETPLAY → INTERNET | Greyed out, as in ZSNES 1.51 |
 | MISC → MOVIE OPT, KEY COMB. | Say "isn't available yet" |
@@ -56,11 +57,11 @@ Some settings are kept and editable now but take effect in a later milestone; th
 
 | Control | retroZ |
 |---|---|
-| MODES list | retroZ's own: windows of 1× to 5× the GUI's 256×224, and fullscreen keeping the aspect ratio (R) or stretching (S). The window stays resizable in every mode. ZSNES's CUSTOM resolution boxes are left out |
-| R (keep ratio) | Keeps the core's 4:3 with USE 4:3 RATIO on, square pixels with it off |
-| FILTERS tab | BILINEAR FILTER (ZSNES's OpenGL builds) smooths the scaling. VSYNC (ZSNES's Windows build) is shown on every OS. 2xSaI, Super Eagle, HQ, NTSC, scanlines and grayscale are greyed out until retroZ's shader pipeline (M6) |
-| NTSC tabs | Not shown until the NTSC filter exists (M6) |
-| Menu bar's fullscreen button | Switches between the last windowed and last fullscreen modes, as ZSNES's SwitchFullScreen did |
+| MODES list | Native window sizes from 1× to 6×. Borderless fullscreen keeps the aspect ratio (R) or stretches (S) |
+| R (keep ratio) | USE 4:3 RATIO selects 4:3 for SNES and NES. Clear it for square pixels. INTEGER SCALE uses whole multiples of the source height when the image fits |
+| FILTERS tab | Supports bilinear interpolation, the SaI family, HQ2x–HQ4x, NTSC, the three scanline strengths and grayscale. [Video filter reference](video-filters.md) |
+| NTSC | Uses the composite preset. The original 1.51 NTSC basic and advanced tuning panels are outside the current video screen |
+| Fullscreen | The menu-bar button and Alt+Enter (Control+Command+F on macOS) switch between the last windowed and borderless fullscreen modes |
 
 ## SOUND CONFIG
 
@@ -97,7 +98,7 @@ retroZ draws every frame the core makes, so AUTO FRAME RATE, FRAME RATE and MAX 
 
 ## MISC KEYS
 
-The shortcuts work as in ZSNES (see [hotkeys.md](hotkeys.md)). CHAT (netplay), SAVE SPC, NEW GFX ENG, BG WINDOW and OFFSET MODE are greyed out: they belonged to ZSNES's own netplay, sound engine and renderer. The BG1–4 and OBJ layer and sound channel shortcuts, DISPLAY BATTERY and GAMMA are kept but do nothing: the core does the rendering and sound (gamma comes with M6's filters).
+CHAT, SAVE SPC, NEW GFX ENG, BG WINDOW and OFFSET MODE are greyed out. The BG1–4 and OBJ layer, sound channel and DISPLAY BATTERY shortcuts require support from the core. M6 applies the GAMMA shortcuts to the final game image with ZSNES's 0–15 levels. [Hotkey reference](hotkeys.md)
 
 A retroZ addition, set in `retroz.cfg` only: `[hotkeys] enable_button`. While it is bound, shortcuts bound to a gamepad work only with that button held, so pad buttons can be both game controls and shortcuts. Keyboard shortcuts always work.
 
@@ -141,7 +142,7 @@ ZSNES's four steps (size and search type, search, results, add) work as in ZSNES
 | MICE WRAP GUI WIN | Greyed out: the pointer follows the system cursor, which can't wrap around the window |
 | USE CUSTOM FONT | Greyed out (ZSNES read it from a file retroZ doesn't have) |
 | CTRL GUI W/GPAD1 | On by default (ZSNES: off) |
-| FILTERED GUI | Kept; matters once filters exist (M6) |
+| FILTERED GUI | Applies the active video effects to the pause menu. In-game messages and the slot picker remain separate overlays |
 | Windows-only switches | ZSNES's Windows build added TRAP MOUSE CURSOR, WHEEL MICE SCROLL and three MAIN WINDOW OPTIONS; retroZ shows the SDL build's layout on every OS. The mouse wheel always scrolls lists |
 
 ## ABOUT

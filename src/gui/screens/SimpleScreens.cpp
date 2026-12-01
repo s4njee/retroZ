@@ -10,6 +10,7 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 namespace retroz::gui {
@@ -253,6 +254,41 @@ void GuiOptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
     default: return;
     }
     gui.host().settingsChanged();
+}
+
+// --- BIOS (retroZ) -----------------------------------------------------------------------------
+
+void BiosScreen::opened(Gui& gui) {
+    const auto dir = platform::pathFromUtf8(gui.settings().paths.bios);
+    status_.clear();
+    for (const auto& bios : systems::biosManifest())
+        status_.push_back(systems::checkBios(dir, bios));
+}
+
+void BiosScreen::draw(Gui& gui, WindowPainter& p) {
+    p.textYellow(6, 16, "BIOS FOLDER:");
+    p.sunkenBox(6, 26, 232, 33);
+    p.fieldText(8, 28, toGuiText(gui.settings().paths.bios), 37, false);
+    p.textYellow(6, 42, "SYS FILE          REGION    STATUS");
+    const auto manifest = systems::biosManifest();
+    for (std::size_t i = 0; i < manifest.size() && i < status_.size(); ++i) {
+        const auto& bios = manifest[i];
+        const int y = 54 + 10 * static_cast<int>(i);
+        p.text(11, y, bios.system == systems::SystemId::PSX ? "PSX" : "GBA");
+        std::string file(bios.file);
+        for (char& c : file) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        p.text(35, y, file);
+        p.text(119, y, bios.region);
+        const auto status = systems::biosStatusName(status_[i]);
+        if (status_[i] == systems::BiosStatus::Found) {
+            p.textGreen(179, y, status);
+        } else if (status_[i] == systems::BiosStatus::BadHash) {
+            p.textYellow(179, y, status);
+        } else {
+            p.textDisabled(179, y, status);
+        }
+    }
+    p.text(6, 130, "CHANGE THE FOLDER IN CONFIG > PATHS.");
 }
 
 } // namespace retroz::gui

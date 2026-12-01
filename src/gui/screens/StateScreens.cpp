@@ -3,7 +3,11 @@
 #include "gui/screens/StateScreens.h"
 
 #include "gui/Gui.h"
+#include "gui/screens/ConfigScreens.h"
 #include "gui/screens/Screens.h"
+
+#include <array>
+#include <cctype>
 
 #include <string>
 
@@ -136,6 +140,73 @@ void StateSelectScreen::key(Gui& gui, GuiKey key, char character, char) {
     default: return;
     }
     gui.host().setStateSlot(slot / 10 * 10 + digit);
+}
+
+// --- DISC (retroZ) ----------------------------------------------------------------------------
+
+namespace {
+
+constexpr unsigned kDiscRows = 6;
+constexpr std::array<std::pair<int, config::Hotkey>, 3> kDiscKeys{{
+    {117, config::Hotkey::DiscEject},
+    {127, config::Hotkey::DiscNext},
+    {137, config::Hotkey::DiscPrevious},
+}};
+
+} // namespace
+
+void DiscScreen::draw(Gui& gui, WindowPainter& p) {
+    auto& host = gui.host();
+    const unsigned count = host.discCount();
+    p.textYellow(6, 16, "SELECT DISC:");
+    for (unsigned i = 0; i < count && i < kDiscRows; ++i) {
+        std::string label = toGuiText(host.discLabel(i));
+        for (char& c : label) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (label.size() > 27) label = label.substr(0, 24) + "...";
+        p.radio(11, 26 + 10 * static_cast<int>(i), host.discIndex() == i, label);
+    }
+    const bool open = host.trayOpen();
+    p.textYellow(6, 92, "TRAY:");
+    p.text(42, 92, open ? "OPEN" : "CLOSED");
+    const std::uint8_t base = p.front() ? 217 : 211;
+    p.button(110, 88, 190, 99, open ? "CLOSE TRAY" : "OPEN TRAY", gui.pressedButton() == 90, base);
+    p.textYellow(6, 107, "SHORTCUTS:");
+    static constexpr std::array<std::string_view, 3> kLabels{"OPEN/CLOSE TRAY", "NEXT DISC",
+                                                             "PREVIOUS DISC"};
+    for (std::size_t i = 0; i < kDiscKeys.size(); ++i) {
+        const auto [y, hotkey] = kDiscKeys[i];
+        p.keyField(10, y, gui.settings().hotkeys[static_cast<std::size_t>(hotkey)].shortName());
+        p.text(40, y + 2, kLabels[i]);
+    }
+}
+
+void DiscScreen::click(Gui& gui, int x, int y) {
+    auto& host = gui.host();
+    for (unsigned i = 0; i < host.discCount() && i < kDiscRows; ++i) {
+        if (hitsRadio(x, y, 11, 26 + 10 * static_cast<int>(i)) && host.discIndex() != i) {
+            host.insertDisc(i);
+        }
+    }
+    if (inArea(x, y, 110, 88, 190, 99)) gui.holdButton(110, 88, 190, 99, 90);
+    for (const auto& [boxY, hotkey] : kDiscKeys) {
+        if (inArea(x, y, 11, boxY + 1, 30, boxY + 7)) {
+            promptHotkey(gui, hotkey);
+            return;
+        }
+    }
+}
+
+void DiscScreen::buttonReleased(Gui& gui, int button) {
+    if (button == 90) gui.host().setTrayOpen(!gui.host().trayOpen());
+}
+
+void DiscScreen::key(Gui& gui, GuiKey key, char character, char upper) {
+    auto& host = gui.host();
+    if (upper == 'O' || upper == 'C') host.setTrayOpen(!host.trayOpen());
+    if (key == GuiKey::Character && character >= '1' && character <= '9') {
+        const auto index = static_cast<unsigned>(character - '1');
+        if (index < host.discCount()) host.insertDisc(index);
+    }
 }
 
 } // namespace retroz::gui

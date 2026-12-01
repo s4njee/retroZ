@@ -29,6 +29,8 @@ std::unique_ptr<Screen> createScreen(WindowId id) {
     case WindowId::StateConfirm: return std::make_unique<StateConfirmScreen>();
     case WindowId::ChooseSave: return std::make_unique<StateSelectScreen>();
     case WindowId::Cheat: return std::make_unique<CheatScreen>();
+    case WindowId::Bios: return std::make_unique<BiosScreen>();
+    case WindowId::Disc: return std::make_unique<DiscScreen>();
     case WindowId::CheatSearch: return std::make_unique<CheatSearchScreen>();
     default: return nullptr;
     }

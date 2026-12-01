@@ -1,0 +1,40 @@
+// BIOS manifest and checks (M7), and the MD5 they use.
+#include "TestUtil.h"
+#include "systems/Bios.h"
+#include "util/File.h"
+#include "util/Md5.h"
+
+#include <doctest.h>
+
+namespace sys = retroz::systems;
+using retroz::test::bytes;
+using retroz::test::TempDir;
+
+TEST_CASE("MD5 matches RFC 1321's test suite") {
+    CHECK(retroz::md5Hex(bytes("")) == "d41d8cd98f00b204e9800998ecf8427e");
+    CHECK(retroz::md5Hex(bytes("abc")) == "900150983cd24fb0d6963f7d28e17f72");
+    CHECK(retroz::md5Hex(bytes("message digest")) == "f96b697d7cb7938d525a2f31aaf161d0");
+    CHECK(retroz::md5Hex(bytes("12345678901234567890123456789012345678901234567890123456789012345"
+                               "678901234567890")) == "57edf4a22be3c955ac49da2e2107b67a");
+    // 56 bytes: the length no longer fits the first padding block.
+    CHECK(retroz::md5Hex(bytes(std::string(56, 'a'))) == "3b0c8ac703f828b04c6c197006d17218");
+}
+
+TEST_CASE("PSX needs one of its BIOS files; the check ignores case and reports bad dumps") {
+    TempDir dir;
+    CHECK_FALSE(sys::hasRequiredBios(dir.path(), sys::SystemId::PSX));
+    CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::SNES)); // needs none
+    CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::GBA));  // its BIOS is optional
+    const auto message = sys::missingBiosMessage(dir.path(), sys::SystemId::PSX);
+    CHECK(message.find("SCPH5501.BIN (USA)") != std::string::npos);
+    CHECK(message.find(dir.path().string()) != std::string::npos);
+
+    REQUIRE(retroz::file::writeAtomic(dir / "SCPH5501.BIN", bytes("not a bios")).empty());
+    CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::PSX));
+    const auto& usa = sys::biosManifest()[1];
+    REQUIRE(usa.file == "scph5501.bin");
+    CHECK(sys::findBiosFile(dir.path(), usa.file) == dir / "SCPH5501.BIN");
+    CHECK(sys::checkBios(dir.path(), usa) == sys::BiosStatus::BadHash);
+    CHECK(sys::checkBios(dir.path(), sys::biosManifest()[0]) == sys::BiosStatus::Missing);
+    CHECK(sys::biosStatusName(sys::BiosStatus::BadHash) == "BAD DUMP");
+}

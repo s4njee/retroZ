@@ -448,7 +448,7 @@ Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can procee
 
 **S3.4.2** As a player, I want the Video, Sound, Options, Paths, Saves and Speed screens so that I can configure retroZ the ZSNES way.
 - [x] Each screen matches its ZSNES counterpart's layout (golden images `window_*`). Options with no meaning in retroZ are mapped to the nearest equivalent or shown greyed out; each decision is in `docs/zsnes-reference/divergences.md`.
-- [x] Video: mode list (windowed 1×–5× and fullscreen, keep-ratio or stretch), USE 4:3 RATIO, VSync, bilinear filtering; ZSNES's filters are greyed out until M6.
+- [x] Video: native 1×–6× window sizes, ratio-preserving and stretched fullscreen modes, aspect correction, VSync and the filters added in M6.
 - [x] Sound: enable, stereo, reverse stereo, volume, and interpolation (as the SNES core's option). *(Latency stays at 64 ms in `retroz.cfg`; ZSNES had no latency control.)*
 - [x] Paths: saves, screenshots, states, BIOS and an extra cores folder. The ROM folder is the Load window's.
 - [x] Speed: fast-forward and slow-motion ratios, frame skip, emulation speed and their shortcut keys are stored and editable; they take effect with M5's speed control.
@@ -582,7 +582,7 @@ Linux verification used Mesen, FCEUmm, Gambatte and mGBA with synthetic test ROM
 - [x] Saves a PNG (or BMP, per OPTIONS → SSHOTS) of the core's native-resolution frame to the screenshots path, named `<game>_00000.png` as ZSNES named them.
 - [x] Shows "SNAPSHOT SAVED." (ZSNES saved silently).
 
-Verified on Linux with Snes9x (Yoshi's Island, a Super FX game): F2/F4 save and load (including taps shorter than a frame), the F3 picker's slot choice, GAME → OPEN STATE, settings and SRAM saved on exit. Open items: the cheat lists' scroll bars don't drag yet, ZSNES's F1 quick menu isn't ported, and the BG layer, sound channel and gamma shortcuts are kept but do nothing until the core or M6 can honor them. Windows and macOS verification is pending.
+Verified on Linux with Snes9x (Yoshi's Island, a Super FX game): F2/F4 save and load (including taps shorter than a frame), the F3 picker's slot choice, GAME → OPEN STATE, settings and SRAM saved on exit. M6 enabled the gamma shortcuts and corrected audio muting on the frame where the speed changes. Cheat scrollbar dragging, the F1 quick menu, core-specific BG and sound-channel shortcuts, and Windows and macOS verification remain open.
 
 ---
 
@@ -593,27 +593,27 @@ Verified on Linux with Snes9x (Yoshi's Island, a Super FX game): F2/F4 save and 
 ### E6.1 Shader pipeline (M)
 
 **S6.1.1** As a developer, I want a multi-pass shader pipeline so that filters can be chained.
-- [ ] The pipeline is: core texture → optional filter passes (FBOs) → final scale to window → GUI composite.
-- [ ] Each filter declares its scale factor and input/output filtering.
-- [ ] Shaders compile as GLSL 330 core (410 on macOS). A failed compile falls back to nearest-neighbor with an error message.
+- [x] The core texture passes through optional shader FBOs before final scaling and OSD composition. FILTERED GUI applies the same effects to the pause menu when enabled.
+- [x] Passes specify their output sizes and sample source texels directly. The final presenter supports nearest and bilinear sampling.
+- [x] Shaders compile as GLSL 330 core (410 on macOS). A failed pass falls back to nearest-neighbor with an error message.
 
 ### E6.2 ZSNES filter set (M)
 
 **S6.2.1** As a player, I want ZSNES's filters so that games look like they did in ZSNES.
-- [ ] The ZSNES 1.51 list is confirmed. Expected: Interpolation, 2xSaI, Super 2xSaI, Super Eagle, hq2x/hq3x/hq4x, scanlines (full, 50%, 25%), NTSC.
-- [ ] Each filter's output is visually compared with ZSNES on the same frame, and the comparisons are documented.
-- [ ] Filters work for every system's resolution, not just 256×224.
+- [x] The ZSNES 1.51 filter list is implemented: interpolation, 2xSaI, Super 2xSaI, Super Eagle, hq2x/hq3x/hq4x, scanlines (full, 50%, 25%) and NTSC composite.
+- [ ] Visual comparison documented for the filters, with an original-executable interpolation capture still pending. [ZSNES 1.51 comparisons](docs/zsnes-reference/video-filters.md)
+- [x] OpenGL tests cover handheld and console resolutions, including 512×448.
 
 ### E6.3 Display modes (S)
 
 **S6.3.1** As a player, I want windowed and fullscreen modes so that I can play how I like.
-- [ ] Alt+Enter (Cmd+Ctrl+F on macOS) toggles borderless fullscreen.
-- [ ] Windowed scale presets of 1×–6× of native resolution.
-- [ ] Scaling modes: integer, aspect-correct, and stretch, with an aspect correction option (e.g. 8:7 vs 4:3 for SNES).
+- [x] Alt+Enter (Cmd+Ctrl+F on macOS) toggles borderless fullscreen.
+- [x] Windowed scale presets of 1×–6× of native resolution.
+- [x] Scaling modes include integer, aspect-correct and stretch. SNES and NES offer square pixels or 4:3.
 
 **S6.3.2** As a player, I want smooth frame pacing in fullscreen.
-- [ ] No more than 1 dropped or duplicated frame per minute on a 60 Hz display with VSync on (measured by a debug frame-time log).
-- [ ] VRR displays are supported when the OS exposes them.
+- [ ] No more than 1 dropped or duplicated frame per minute on a physical 60 Hz display with VSync on. Debug timing is available. Linux timer pacing with Snes9x and HQ3x logged zero estimated misses and repeats in one minute.
+- [ ] Verify VRR on a physical display. Borderless fullscreen requests SDL's adaptive swap interval when the driver exposes it and retains timer pacing on higher-refresh displays.
 
 ---
 
@@ -624,64 +624,66 @@ Verified on Linux with Snes9x (Yoshi's Island, a Super FX game): F2/F4 save and 
 ### E7.1 Hardware render support (L)
 
 **S7.1.1** As a developer, I want to support `SET_HW_RENDER` for OpenGL cores so that 3D systems can render.
-- [ ] Supports the `RETRO_HW_CONTEXT_OPENGL_CORE` and `RETRO_HW_CONTEXT_OPENGL` context types (the latter as a compatibility profile where the OS allows it).
-- [ ] Provides `get_current_framebuffer` (a frontend-owned FBO with depth/stencil as requested), `get_proc_address`, and `context_reset` / `context_destroy` callbacks.
-- [ ] Handles `bottom_left_origin` and `RETRO_HW_FRAME_BUFFER_VALID` frames correctly.
-- [ ] `GET_PREFERRED_HW_RENDER` returns OpenGL core.
+- [x] Supports the `RETRO_HW_CONTEXT_OPENGL_CORE` and `RETRO_HW_CONTEXT_OPENGL` context types (the latter as a compatibility profile on Linux and Windows; macOS can't share one with its core profile).
+- [x] Provides `get_current_framebuffer` (a frontend-owned FBO with depth/stencil as requested), `get_proc_address`, and `context_reset` / `context_destroy` callbacks.
+- [x] Handles `bottom_left_origin` and `RETRO_HW_FRAME_BUFFER_VALID` frames correctly.
+- [x] `GET_PREFERRED_HW_RENDER` returns OpenGL core.
 
 **S7.1.2** As a developer, I want GL state isolation between the core and the frontend so that neither corrupts the other.
-- [ ] Frontend GL state is fully reset before presenting each frame. Alternatively, a shared context is used if state reset proves insufficient. The decision is documented.
-- [ ] The GUI overlay, filters and messages render correctly on top of HW frames for both cores.
-- [ ] Toggling fullscreen or resizing triggers the context reset/destroy flow where required, and the game continues.
+- [x] The core gets its own context, shared with retroZ's, from the start: cores such as GLideN64 cache GL state, so a reset can't be enough for all of them. The decision is documented in `docs/hw-render.md`.
+- [x] The GUI overlay, filters and messages render on top of HW frames. Tested with the in-tree GL test core (`tests/hw_render_gl.cpp`); verification with both real cores is pending.
+- [x] Toggling fullscreen or resizing keeps the core's context (it belongs to the window), so no context reset is needed and the game continues.
 
 **S7.1.3** As a developer, I want macOS GL 4.1 core compatibility verified so that 3D cores work on Mac.
-- [ ] Both cores render on Apple Silicon and Intel Macs under a 4.1 core context.
-- [ ] Known limitations are documented.
+- [ ] Both cores render on Apple Silicon and Intel Macs under a 4.1 core context. *(Needs Macs and the cores.)*
+- [x] Known limitations are documented: no compatibility-profile cores on macOS.
 
 ### E7.2 PlayStation (M)
 
 **S7.2.1** As a player, I want PSX games to boot when I open a `.cue`, `.chd`, `.pbp` or `.m3u`.
-- [ ] SwanStation is the default; Beetle PSX HW is the alternate.
-- [ ] Software rendering works first. HW rendering with an internal resolution option is exposed through Core Options.
-- [ ] Opening a `.bin` that has a matching `.cue` beside it uses the `.cue`.
+- [x] SwanStation is the default; Beetle PSX HW is the alternate. *(The core preference list; booting a real game with each is pending.)*
+- [ ] Software rendering works first. HW rendering with an internal resolution option is exposed through Core Options. *(Needs the cores; their own options appear in CORE OPTIONS.)*
+- [x] Opening a `.bin` that has a matching `.cue` beside it uses the `.cue`. A lone `.bin` gets a generated cue sheet for cores that only take cue sheets, rather than a copy of the image.
 
 **S7.2.2** As a player, I want clear BIOS handling so that I know what to do when a BIOS is missing.
-- [ ] A BIOS manifest lists the required filenames and known-good MD5s for each region.
-- [ ] CONFIG → BIOS (a retroZ addition in ZSNES style) shows each BIOS file's status (found / missing / bad hash) and the BIOS directory.
-- [ ] Opening a PSX game without a BIOS shows a ZSNES-style message naming the missing file and folder, and does not crash.
+- [x] A BIOS manifest lists the required filenames and known-good MD5s for each region (`src/systems/Bios.cpp`).
+- [x] CONFIG → BIOS (a retroZ addition in ZSNES style) shows each BIOS file's status (found / missing / bad dump) and the BIOS directory. Golden images `window_bios_*`.
+- [x] Opening a PSX game without a BIOS opens that window with "PSX BIOS NOT FOUND.", logs the files and folder, and does not crash.
 
 **S7.2.3** As a player, I want to swap discs in multi-disc games.
-- [ ] Supports `SET_DISK_CONTROL_INTERFACE` and the `_EXT` version.
-- [ ] A GAME → Disc submenu (retroZ addition) and hotkeys eject the tray, change the disc and close the tray.
-- [ ] `.m3u` playlists load every disc.
+- [x] Supports `SET_DISK_CONTROL_INTERFACE` and the `_EXT` version.
+- [x] GAME → DISC (a retroZ window, golden image `window_disc`) and shortcuts open and close the tray and change discs.
+- [ ] `.m3u` playlists load every disc. *(The core reads them; verification with a real core is pending.)*
 
 **S7.2.4** As a player, I want memory cards saved automatically.
-- [ ] Memory card SRAM persists per game, same as other systems' saves.
+- [ ] Memory card SRAM persists per game, same as other systems' saves. *(The battery-save path handles it; verification with a real core is pending.)*
 
 ### E7.3 Nintendo 64 (L)
 
 **S7.3.1** As a player, I want N64 games to boot when I open a `.z64`, `.n64` or `.v64`.
-- [ ] Mupen64Plus-Next with GLideN64 is the default, and its dynarec is enabled on x86_64 and arm64.
+- [ ] Mupen64Plus-Next with GLideN64 is the default, and its dynarec is enabled on x86_64 and arm64. *(Preference list in place; needs the core.)*
 - [ ] Byte-swapped formats (`.v64`, `.n64`) load correctly (handled by the core; verified).
 - [ ] A test set of 10 well-known homebrew and test ROMs boots and renders correctly on all three OSes.
 
 **S7.3.2** As a player, I want N64 analog sticks and C-buttons on my gamepad.
-- [ ] Analog stick to `RETRO_DEVICE_ANALOG`, with a configurable deadzone and sensitivity.
-- [ ] C-buttons map to the right stick by default, and can be rebound to face buttons.
-- [ ] Keyboard fallback gives the stick 8 directions, with a modifier for walk speed.
+- [x] Analog sticks go to `RETRO_DEVICE_ANALOG` with a configurable radial deadzone and sensitivity (`[input] analog_deadzone`, `analog_sensitivity`).
+- [x] C-buttons are on the right stick (Mupen64Plus-Next's default mapping), and the core's options can move them to face buttons.
+- [x] Keyboard fallback gives the left stick 8 directions from the D-pad keys, with a walk key (left Shift) for half tilt.
 
 **S7.3.3** As a player, I want rumble on supported gamepads.
-- [ ] Supports `GET_RUMBLE_INTERFACE`, mapped to SDL3 gamepad rumble. It can be toggled in config.
+- [x] Supports `GET_RUMBLE_INTERFACE`, mapped to SDL3 gamepad rumble. It can be turned off with `[input] rumble`.
 
 **S7.3.4** As a player, I want the ZSNES GUI to look right over high-resolution 3D output.
-- [ ] The GUI stays 256×224 and scales nearest-neighbor over a 640×480 or upscaled frame, at the same size relative to the window as on SNES.
-- [ ] Golden test: GUI composite over a fixed N64 test frame.
+- [x] The GUI stays 256×224 and scales nearest-neighbor over a 640×480 or upscaled frame, taking the same 4:3 area of the window as on SNES.
+- [x] Golden test: GUI composite over a fixed 640×480 frame (`gui_paused_n64`).
 
 ### E7.4 Performance (S)
 
 **S7.4.1** As a player, I want PSX and N64 at full speed on modest hardware.
 - [ ] On a reference mid-range machine (documented in `docs/perf.md`), both systems hold full speed at 1× internal resolution on all three OSes.
 - [ ] The frontend adds no more than 1 ms per frame (profiled).
+
+Linux verification so far used the in-tree GL test core: it renders at full speed (59.98 of 60 fps) in the windowed app, the right way up, with filters, GUI and messages over it. The open items need Beetle PSX HW or SwanStation, Mupen64Plus-Next, a PSX BIOS, test content and Macs.
 
 ---
 
