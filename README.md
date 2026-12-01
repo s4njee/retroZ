@@ -1,25 +1,333 @@
+<div align="center">
+
+<img src="packaging/linux/retroz.svg" width="96" alt="retroZ icon">
+
 # retroZ
 
-A cross-platform libretro frontend that looks and behaves like ZSNES, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
+**A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64, all behind the blue ZSNES GUI.
 
-> **Status:** retroZ plays NES, SNES, Game Boy, Game Boy Color and Game Boy Advance games with sound, keyboard and gamepad input, and battery saves (M4). It supports savestates, in-game shortcuts, rewind, snapshots and cheats (M5), plus video filters and native-size display presets (M6). Hardware-rendered PlayStation and Nintendo 64 cores run in their own OpenGL context, with BIOS checks, disc swapping, analog sticks and rumble (M7, in progress: not yet verified with the real cores). Esc opens the GUI over the paused game. [Project plan](plan.md)
+[![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
+[![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
+[![Download](https://img.shields.io/badge/download-Linux%20AppImage-2c3c8c)](https://github.com/s4njee/retroZ/releases/tag/continuous)
+[![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-## Download
+<img src="docs/screenshots/gui-game-menu.png" width="768" alt="The ZSNES GAME menu over Chrono Trigger, paused">
 
-**Linux:** a single-file AppImage with the default cores built in. The latest development build is the [continuous prerelease](https://github.com/s4njee/retroZ/releases/tag/continuous):
+</div>
+
+retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation is done by [libretro](https://www.libretro.com/) cores, so the same interface plays seven systems. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
+
+> **Status:** NES, SNES, Game Boy, Game Boy Color and Game Boy Advance are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble, but have not yet been verified with the real cores. A Linux AppImage is built by CI; Windows and macOS packages are next. See the [roadmap](#roadmap).
+
+## Contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Systems and cores](#systems-and-cores)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Keyboard and gamepad](#keyboard-and-gamepad)
+- [Video filters and display](#video-filters-and-display)
+- [Savestates, rewind and cheats](#savestates-rewind-and-cheats)
+- [Files and folders](#files-and-folders)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [Building from source](#building-from-source)
+- [Testing and development](#testing-and-development)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+- [Credits and license](#credits-and-license)
+
+## Screenshots
+
+These were captured from the running app (the Linux AppImage with its bundled Snes9x core) playing Chrono Trigger.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/load-game.png" width="400" alt="LOAD GAME window"><br>**LOAD GAME.** Started without a ROM, retroZ opens ZSNES's file loader. Typing jumps to the first matching name; this folder has 11,337 files. | <img src="docs/screenshots/title.png" width="400" alt="Chrono Trigger title screen"><br>**In game.** The game fills a 4:3 viewport; Esc pauses it and opens the GUI. |
+| <img src="docs/screenshots/gui-config-menu.png" width="400" alt="CONFIG menu"><br>**CONFIG menu.** Every ZSNES menu, plus retroZ's CORE OPTS and BIOS. Mouse, keyboard letters and the gamepad all work. | <img src="docs/screenshots/video-modes.png" width="400" alt="VIDEO CONFIG modes tab"><br>**VIDEO → MODES.** Native 1×–6× windows and two fullscreen modes, with ZSNES's legend. |
+| <img src="docs/screenshots/video-filters.png" width="400" alt="VIDEO CONFIG filters tab"><br>**VIDEO → FILTERS.** 2xSaI, Super Eagle, Super 2xSaI, HQ2x–4x, NTSC, scanlines, grayscale, bilinear. | <img src="docs/screenshots/ntsc.png" width="400" alt="NTSC filter in game"><br>**NTSC filter.** Shay Green's snes_ntsc, as in ZSNES, running as a GLSL shader. |
+| <img src="docs/screenshots/input.png" width="400" alt="INPUT DEVICE window"><br>**INPUT.** Five players, keyboard or gamepad, turbo and diagonal keys, per-game bindings. | <img src="docs/screenshots/core-options.png" width="400" alt="CORE OPTIONS window"><br>**CORE OPTIONS.** The core's own settings, with descriptions, in ZSNES style. |
+| <img src="docs/screenshots/cheat-search.png" width="400" alt="CHEAT SEARCH window"><br>**CHEAT SEARCH.** ZSNES's exact and comparative RAM search; results become cheats. | <img src="docs/screenshots/slot-picker.png" width="400" alt="Savestate slot picker"><br>**F3 slot picker.** 100 savestate slots with thumbnails, drawn in ZSNES's 8×8 game font. |
+| <img src="docs/screenshots/reset-confirm.png" width="400" alt="RESET GAME confirmation"><br>**Dialogs.** RESET, state confirmation and the rest behave like ZSNES, keyboard shortcuts included. | <img src="docs/screenshots/about.png" width="400" alt="ABOUT window"><br>**ABOUT.** Shows the version, the running core and its license. |
+
+<p align="center"><img src="docs/screenshots/state-saved.png" width="384" alt="STATE 0 SAVED message"><br><em>On-screen messages use ZSNES's font, position and timing: F2 shows "STATE 0 SAVED."</em></p>
+
+## Features
+
+**The ZSNES GUI, rebuilt**
+- All five menus (GAME, CONFIG, CHEAT, NETPLAY, MISC), the recent-games list and every window, drawn into a 256×224 indexed canvas with ZSNES's palette, font, icons, shadows and window chrome.
+- ZSNES's backgrounds and effects: the snow, water, smoke and burn effects, custom GUI colors, and the transparent overlay over the paused game.
+- Mouse, keyboard (arrows, Enter, Esc and the underlined letters) and gamepad navigation, as in ZSNES.
+- 54 golden images (menus, windows, widgets, effects, fonts) are compared pixel for pixel in CI, so the GUI can't drift.
+
+**Playing**
+- Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` files.
+- Accurate pacing to the core's frame rate, dynamic audio rate control, vsync and adaptive sync.
+- Battery saves per system, per-game input bindings, a 10-game recent list, drag and drop.
+- Five players with keyboard or gamepad; hot-plugged controllers; turbo and diagonal keys.
+
+**ZSNES conveniences**
+- 100 savestate slots (`.zst`, `.zs1`–`.z99`) with thumbnails and the F3 picker; auto-save state.
+- Rewind, fast-forward, slow motion, frame advance and ZSNES's emulation-speed steps.
+- On-screen messages, FPS counter and clock, in ZSNES's fonts and positions.
+- Cheats: RetroArch `.cht` files, ZSNES binary cheat files, Game Genie/PAR codes through the core, and ZSNES's RAM cheat search.
+- Snapshots to PNG or BMP.
+
+**Video**
+- ZSNES's filter set as GLSL shaders: 2xSaI, Super Eagle, Super 2xSaI, HQ2x/3x/4x, NTSC, scanlines (25%, 50%, full), grayscale, gamma, bilinear.
+- Native 1×–6× window sizes, ratio-preserving or stretched fullscreen, 4:3 aspect correction and integer scaling.
+
+**Hardware-rendered systems**
+- PlayStation and Nintendo 64 cores render through their own shared OpenGL context and framebuffer.
+- BIOS manifest with MD5 checks, multi-disc games with tray control, generated cue sheets for bare `.bin` images.
+- Analog sticks with deadzone and sensitivity, a keyboard stick with a walk key, and rumble.
+
+## Systems and cores
+
+retroZ picks a core for each system from the list below, in order, using the first one it finds. The **Linux AppImage bundles the first core of every system**, so it plays out of the box.
+
+| System | File types | Bundled core | Also supported | BIOS |
+|---|---|---|---|---|
+| Super Nintendo | `.sfc` `.smc` `.swc` `.fig` `.bs` `.st` | **snes9x** (Snes9x 1.63) | `bsnes` | none |
+| NES / Famicom | `.nes` `.fds` `.unf` `.unif` | **mesen** (Mesen 0.9.9) | `fceumm` | `disksys.rom` for FDS |
+| Game Boy | `.gb` | **gambatte** | `sameboy` | none |
+| Game Boy Color | `.gbc` `.cgb` | **gambatte** | `sameboy` | none |
+| Game Boy Advance | `.gba` | **mgba** (mGBA 0.11) | | optional `gba_bios.bin` |
+| PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
+| Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
+
+Any of these can also be in a `.zip`. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
+
+### Bundled cores and licenses
+
+The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them.
+
+| Core | License | Source |
+|---|---|---|
+| snes9x | Snes9x license (non-commercial) | [libretro/snes9x](https://github.com/libretro/snes9x) |
+| mesen | GPL-3.0 | [libretro/Mesen](https://github.com/libretro/Mesen) |
+| gambatte | GPL-2.0 | [libretro/gambatte-libretro](https://github.com/libretro/gambatte-libretro) |
+| mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |
+| swanstation | GPL-3.0 | [libretro/swanstation](https://github.com/libretro/swanstation) |
+| mupen64plus_next | GPL-2.0 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
+
+### Where retroZ looks for cores
+
+1. The CORES folder from CONFIG → PATHS (default `<data folder>/cores/`).
+2. `<data folder>/cores/`, if the configured folder is different.
+3. Bundled cores: `cores/` next to the executable, `../lib/retroz/cores/` when the executable is in a `bin/` folder (the AppImage), or `retroZ.app/Contents/PlugIns/cores/` on macOS.
+4. On Linux, the system libretro folders: `/usr/lib/libretro`, `/usr/lib64/libretro`, `/usr/lib/x86_64-linux-gnu/libretro`, `/usr/local/lib/libretro` and the aarch64 equivalent.
+
+So a core you install yourself always wins over a bundled one. `--core NAME|PATH` overrides the choice for one run.
+
+## Installation
+
+### Linux (AppImage)
+
+One file, with the six cores above built in. It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch/CachyOS (CI runs it on each of them), and needs no installation and no `libfuse2`.
 
 ```bash
+curl -LO https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage
 chmod +x retroZ-continuous-x86_64.AppImage
 ./retroZ-continuous-x86_64.AppImage
 ```
 
-It runs on Ubuntu 22.04+, Debian 12, Fedora and Arch. See [docs/packaging.md](docs/packaging.md). Windows and macOS packages are planned (M8).
+To check the download, compare it with the `.sha256` file published next to it:
 
-## Building
+```bash
+curl -LO https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage.sha256
+sha256sum -c retroZ-continuous-x86_64.AppImage.sha256
+```
 
-You need a C++20 compiler (GCC 13+, Clang 17+, MSVC 2022, or Xcode 15+), CMake 3.25+, Ninja and git.
+- `continuous` is rebuilt from `main` on every push. Tagged releases (`vX.Y.Z`) will appear on the [releases page](https://github.com/s4njee/retroZ/releases).
+- For a menu entry and file associations, use an AppImage integration tool such as [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher. The image contains a `.desktop` file with MIME types for ROM files.
+- Without FUSE (some containers and sandboxes), run it with `--appimage-extract-and-run`.
+- More cores: put any `*_libretro.so` in `~/.local/share/retroZ/retroZ/cores/`, or install your distribution's packages (on Arch: `libretro-snes9x`, `libretro-mesen`, `libretro-beetle-psx-hw`, …).
 
-SDL3 is taken from your system if CMake can find it (e.g. `pacman -S sdl3`, `brew install sdl3`). Otherwise it is downloaded and built automatically.
+### Windows and macOS
+
+Packages are planned (a portable Windows `.zip` and a signed, notarized macOS `.dmg`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
+
+## Getting started
+
+```bash
+retroz                       # opens LOAD GAME
+retroz "Chrono Trigger.sfc"  # boots straight into the game
+```
+
+1. **Load a game.** Started without a ROM, retroZ opens **LOAD GAME** in the folder you last used. Type the start of a name to jump to it and press Enter, or double-click. Left and Right switch between the file and folder lists; typing a path such as `/roms/snes/` and Enter opens that folder. You can also drop a ROM onto the window, or pick one of the last ten games from the arrow at the left of the menu bar.
+2. **Play.** Player 1's default keys are ZSNES's: arrows, Enter (Start), Right Shift (Select), X/Z/S/A for A/B/X/Y, D/C for L/R. Gamepads work immediately. Alt+Enter (Ctrl+Cmd+F on macOS) toggles fullscreen.
+3. **Esc** pauses the game and opens the GUI with the GAME menu. Esc again, or GAME → RUN, resumes.
+4. **Configure** under CONFIG: INPUT for bindings, VIDEO for size and filters, SOUND, PATHS for folders, CORE OPTS for the running core's options, BIOS for PlayStation and GBA BIOS files.
+
+### Command line
+
+```text
+retroz [options] [rom]
+
+  -h, --help            Show help and exit
+      --version         Show the version and exit
+  -v, --verbose         Enable debug logging
+      --core NAME|PATH  Use this libretro core instead of choosing one
+      --save-dir DIR    Store battery saves in DIR
+      --frames N        Run N frames, then exit
+      --headless        Run without a window or sound (needs a ROM and --frames)
+      --hash            Print hashes of the last frame and the audio on exit
+```
+
+`--headless --frames N --hash` makes runs scriptable: CI uses it to check that cores load and that output is deterministic.
+
+## Keyboard and gamepad
+
+### In the GUI
+
+| Key | Action |
+|---|---|
+| Esc | In game: open the GUI. In the GUI: close the front window, or resume when none is open |
+| Arrows | Move through menus and lists; Left/Right switch menus |
+| Enter | Choose the highlighted item |
+| G, C, H, N, M, R | Open GAME, CONFIG, CHEAT, NETPLAY, MISC or the recent-games list (while a menu is open) |
+| Underlined letters | Toggle that setting, as in ZSNES |
+| Tab | Next tab (INPUT's players, VIDEO's MODES/FILTERS) |
+| Gamepad | D-pad moves, A chooses, B goes back, L/R page up and down |
+
+### In game (ZSNES defaults)
+
+| Key | Action |
+|---|---|
+| F2 / F4 | Save / load the current state slot |
+| F3 | Pick a state slot (1–0, arrows, Up/Down for the slot level) |
+| ` (backquote) | Fast-forward while held |
+| P | Pause |
+| 6 | Panic: back to normal speed |
+| Alt+Enter | Fullscreen |
+
+Rewind, slow motion, frame advance, snapshots, the FPS counter, the clock, volume, gamma and disc control can all be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS. Every shortcut and its message is listed in [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md); default bindings for each system are in [docs/input.md](docs/input.md).
+
+## Video filters and display
+
+<img src="docs/screenshots/filters.png" alt="The same frame of Chrono Trigger with no filter, 2xSaI, HQ4x, NTSC and 50% scanlines">
+
+All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) that run on the native game image before it is scaled to the window:
+
+| Filter | Notes |
+|---|---|
+| 2xSaI, Super 2xSaI, Super Eagle | Derek Liauw Kie Fa's decision trees at 2×, checked against a scalar reference |
+| HQ2x, HQ3x, HQ4x | Maxim Stepin's rule tables, using ZSNES's RGB565 color comparison |
+| NTSC | Shay Green's snes_ntsc 0.2.2 kernels (the same library ZSNES used), sampled in a shader |
+| Scanlines | 25%, 50% or full, as in ZSNES's blitter |
+| Grayscale, gamma | Levels 0–15, with shortcuts |
+| Bilinear | Smooth final scaling |
+
+Display modes are 1×–6× native windows and ratio-preserving or stretched fullscreen. SNES and NES use 4:3 aspect correction (toggle **USE 4:3 RATIO**); handhelds use square pixels with integer scaling by default. Filters can apply to the GUI as well (FILTERED GUI), the way ZSNES drew it. Details: [docs/config.md](docs/config.md#video) and [docs/zsnes-reference/video-filters.md](docs/zsnes-reference/video-filters.md).
+
+## Savestates, rewind and cheats
+
+- **Savestates.** F2 saves and F4 loads the current slot; F3 opens the picker with thumbnails. There are 100 slots per game, in ten levels of ten, named as in ZSNES (`.zst`, `.zs1`…`.zs9`, `.z10`…`.z99`), plus an automatic state (`.zss`) when AUTO STATE SAVE/LOAD is on. GAME → SAVE STATE, OPEN STATE and PICK STATE do the same from the GUI. States carry a thumbnail, a timestamp and the core version.
+- **Rewind.** Bind a rewind key under CONFIG → SAVES; retroZ then keeps a state every few frames (ZSNES's REWIND interval) and steps back one per press.
+- **Speed.** Fast-forward and slow motion (held or toggled, with ZSNES's ratios), ZSNES's 59 emulation speeds, pause and frame advance.
+- **Cheats.** CHEAT → ADD CODE takes Game Genie, Pro Action Replay and other codes the core understands. CHEAT → SEARCH is ZSNES's RAM search (exact value or comparative, 1–4 bytes, decimal or hex); found addresses become cheats. Cheats are saved per game as RetroArch-format `.cht` files, and ZSNES's binary cheat files load too.
+
+## Files and folders
+
+Everything retroZ writes goes in one per-user data folder:
+
+| OS | Data folder |
+|---|---|
+| Linux | `~/.local/share/retroZ/retroZ/` |
+| Windows | `%APPDATA%\retroZ\retroZ\` |
+| macOS | `~/Library/Application Support/retroZ/retroZ/` |
+
+| Path | Contents |
+|---|---|
+| `retroz.cfg` | Settings (written on exit and by MISC → SAVE CFG) |
+| `retroz.log` | Log of the last run |
+| `saves/` | Battery saves, savestates and cheats; NES and handheld battery saves in `nes/`, `gb/`, `gbc/`, `gba/` subfolders |
+| `games/` | Per-game input bindings |
+| `system/` | BIOS files |
+| `cores/` | Cores you installed |
+| `screenshots/` | Snapshots |
+
+CONFIG → PATHS moves the saves, states, snapshots, BIOS and cores folders. Every setting is documented in [docs/config.md](docs/config.md).
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language | C++20 (GCC 13+, Clang 17+, MSVC 2022, Xcode 15+), about 12,000 lines in `src/` |
+| Window, input, audio | [SDL3](https://libsdl.org/) 3.4: windowing, keyboard, gamepads (with rumble), audio streams |
+| Graphics | OpenGL 3.3 core (4.1 core on macOS), loaded with a generated [glad2](https://github.com/Dav1dde/glad) loader; GLSL shaders embedded into the binary at build time |
+| Emulation | The [libretro API](https://github.com/libretro/libretro-common) (`libretro.h`), cores loaded with `dlopen`/`LoadLibrary`, including hardware-render, disc-control, rumble, core-options v2 and message interfaces |
+| GUI | ZSNES 1.51's GUI ported to C++: a 256×224 8-bit indexed canvas, ZSNES's palette and data tables (extracted from its source by [`tools/extract-zsnes-assets.py`](tools/extract-zsnes-assets.py)), uploaded as a texture each frame |
+| Archives | [miniz](https://github.com/richgel999/miniz) 3.1 for `.zip` ROMs and PNG output |
+| NTSC filter | [snes_ntsc](https://github.com/xyproto/zsnes/tree/1da57809be7753d0344524841143ab4e9a18cbae/src/video/snes_ntsc) 0.2.2 by Shay Green |
+| Build | CMake 3.25+ presets with Ninja; universal (arm64 + x86_64) binaries on macOS |
+| Tests | [doctest](https://github.com/doctest/doctest) (254 test cases), golden-image GUI tests, OpenGL tests under Xvfb with Mesa llvmpipe, and a small deterministic libretro test core |
+| Code quality | clang-format 23 and clang-tidy in CI; AddressSanitizer and UBSan builds |
+| CI | GitHub Actions: Linux (GCC, Clang, ASan+UBSan), Windows (MSVC) and macOS (universal) on every push |
+| Packaging | AppImage (type 2 static runtime, zstd squashfs), built in an Ubuntu 22.04 container with SDL3 and libstdc++ linked statically; cores pinned by SHA-256 |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph app["app/"]
+        App["App<br/>main loop, pacing"]
+        InGame["InGame<br/>hotkeys, states, speed"]
+    end
+    subgraph emu["emu/ + libretro/"]
+        Session["Session<br/>libretro callbacks"]
+        CoreHost["CoreHost<br/>dlopen, symbols"]
+        Core[("libretro core<br/>.so / .dll / .dylib")]
+    end
+    subgraph video["video/"]
+        HwRenderer["HwRenderer<br/>core GL context + FBO"]
+        Filters["FilterPipeline<br/>SaI, HQx, NTSC, scanlines"]
+        Presenter["Presenter<br/>viewport, overlay"]
+    end
+    subgraph gui["gui/"]
+        Gui["Gui + screens<br/>ZSNES windows, menus"]
+        Canvas["Canvas<br/>256×224 indexed"]
+        Osd["Osd<br/>messages, slot picker"]
+    end
+    Input["input/<br/>InputManager, Hotkeys"]
+    Audio["audio/<br/>AudioOutput, rate control"]
+
+    App --> Session --> CoreHost --> Core
+    Core -- "software frame" --> Session
+    Core -- "GL frame" --> HwRenderer
+    Session --> Filters --> Presenter
+    HwRenderer --> Filters
+    Core -- samples --> Audio
+    Input --> Session
+    Input --> InGame
+    App --> Gui --> Canvas --> Presenter
+    InGame --> Osd --> Presenter
+```
+
+| Folder | Responsibility |
+|---|---|
+| `src/app/` | Startup, the main loop and frame pacing, command line, and in-game behavior (hotkeys, slots, rewind, speed, cheats, discs) |
+| `src/libretro/` | Loading a core, resolving its symbols, core options |
+| `src/emu/` | A running game: the libretro callbacks, content loading (zip, cue sheets), battery saves, savestates, rewind, snapshots, cheats |
+| `src/video/` | Software and hardware frames, the shader filter pipeline, viewport math and presentation |
+| `src/gui/` | The ZSNES GUI: canvas, palette, effects, menus, windows (`screens/`) and on-screen messages |
+| `src/input/` | Keyboard and gamepad bindings, analog shaping, rumble, hotkeys |
+| `src/audio/` | SDL audio output with dynamic rate control |
+| `src/config/` | `retroz.cfg` reading and writing |
+| `src/systems/` | The system table, ROM header detection, the BIOS manifest |
+| `src/platform/` | Everything OS-specific: folders, library extensions, core search paths |
+| `src/util/` | Files, logging, PNG, MD5, hashing |
+| `shaders/` | GLSL filter shaders and HQx tables, embedded into the executable |
+| `assets/zsnes/` | Data tables extracted from ZSNES 1.51 (font, icons, pointer, snow) |
+
+Hardware-rendered cores get their own OpenGL context, shared with the frontend's, and render into a framebuffer with depth and stencil. Each frame is copied into a texture (flipped if the core draws bottom-up) and goes through the same filter pipeline as software frames. [docs/hw-render.md](docs/hw-render.md) describes the details.
+
+## Building from source
+
+You need a C++20 compiler (GCC 13+, Clang 17+, MSVC 2022 or Xcode 15+), CMake 3.25+, Ninja and git. SDL3 is used from your system if CMake finds it (`pacman -S sdl3`, `brew install sdl3`); otherwise it is downloaded and built automatically.
 
 ### Linux
 
@@ -30,11 +338,15 @@ ctest --preset linux-debug
 ./build/linux-debug/retroz
 ```
 
-Other presets: `linux-release`, `linux-clang-debug`, `linux-asan`, and `linux-package` (the AppImage build; see [docs/packaging.md](docs/packaging.md)).
+Building SDL3 from source needs its development packages. On Debian or Ubuntu:
+
+```bash
+sudo apt install ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
+```
 
 ### Windows
 
-Run these from a "Developer PowerShell for VS 2022" or "x64 Native Tools" prompt, so `cl` is on the PATH:
+From a "Developer PowerShell for VS 2022" or "x64 Native Tools" prompt, so `cl` is on the PATH:
 
 ```powershell
 cmake --preset windows-debug
@@ -53,80 +365,80 @@ ctest --preset macos-debug
 ./build/macos-debug/retroz
 ```
 
-macOS presets build a universal (arm64 + x86_64) binary.
+### Presets
 
-## Getting a core
-
-retroZ runs games through libretro cores. Install a core for each system you want to play.
-
-| System | ROM extensions | Cores in preference order |
-|---|---|---|
-| NES | `.nes`, `.fds`, `.unf`, `.unif` | `mesen`, `fceumm` |
-| SNES | `.sfc`, `.smc`, `.fig`, `.swc`, `.bs`, `.st` | `snes9x`, `bsnes` |
-| Game Boy | `.gb` | `gambatte`, `sameboy` |
-| Game Boy Color | `.gbc`, `.cgb` | `gambatte`, `sameboy` |
-| Game Boy Advance | `.gba` | `mgba` |
-
-Within each folder, retroZ tries core names in the order shown above. It searches these folders in order.
-
-1. The directory set under CONFIG → PATHS → CORES, which defaults to `<user data>/cores/`.
-2. `<user data>/cores/` if the configured directory is different.
-3. The `cores/` folder next to the executable or the macOS app’s bundled cores.
-4. Standard Linux libretro folders such as `/usr/lib/libretro`.
-
-On Arch/CachyOS, the packages are `libretro-mesen`, `libretro-snes9x`, `libretro-gambatte` and `libretro-mgba`. To install a downloaded core, extract the `*_libretro` library for your OS and CPU into one of the folders above. [Libretro buildbot](https://buildbot.libretro.com/nightly/)
-
-## Usage
-
-```
-retroz [options] [rom]
-
-  -h, --help            Show help and exit
-      --version         Show the version and exit
-  -v, --verbose         Enable debug logging
-      --core NAME|PATH  Use this libretro core instead of choosing one
-      --save-dir DIR    Store battery saves in DIR
-      --frames N        Run N frames, then exit
-      --headless        Run without a window or sound (needs a ROM and --frames)
-      --hash            Print hashes of the last frame and the audio on exit
-```
-
-You can also drag a ROM onto the window. retroZ recognizes common ROM headers when the filename has an ambiguous extension such as `.bin`. It opens the first recognized ROM inside a `.zip`.
-
-For NES, toggle **USE 4:3 RATIO** under CONFIG → VIDEO → FILTERS to switch between 4:3 and square-pixel integer scaling in ratio-preserving modes. The handheld systems default to centered integer scaling. Use CONFIG → CORE OPTIONS for Game Boy colorization in Gambatte. mGBA can use `gba_bios.bin` from the BIOS folder when present and its built-in BIOS emulation otherwise. [Gambatte options](https://docs.libretro.com/library/gambatte/#core-options), [mGBA BIOS options](https://docs.libretro.com/library/mgba/#bios)
-
-CONFIG → VIDEO offers native 1×–6× window sizes and filters including bilinear interpolation, 2xSaI, Super 2xSaI, Super Eagle, HQ2x–HQ4x, NTSC, and scanlines. Use **Alt+Enter** or **Control+Command+F** on macOS to toggle borderless fullscreen. [Video settings](docs/config.md#video)
-
-Started without a ROM, retroZ opens ZSNES's **LOAD GAME** window on the folder you last loaded from. Type the start of a name to jump to it, Enter or double-click to load; the arrow keys move, Left/Right switch between files and folders. The top-left arrow of the menu bar lists the last ten games.
-
-**Esc** pauses the game and opens the ZSNES GUI with the GAME menu open; Esc again (or GAME → RUN) resumes. Use the mouse, or the arrow keys, Enter and ZSNES's letter hotkeys; a gamepad's d-pad, A and B work too. See [docs/zsnes-reference/input.md](docs/zsnes-reference/input.md) for every key, and [docs/zsnes-reference/divergences.md](docs/zsnes-reference/divergences.md) for where retroZ's windows differ from ZSNES's.
-
-ZSNES's shortcuts work in game: F2 saves a state, F4 loads it, F3 picks the slot, ` fast-forwards and P pauses. The rest can be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS; see [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md). Savestates go to the STATES folder as `<game>.zst`, `.zs1` and so on, snapshots to the SNAPSHOTS folder, and cheats to `<game>.cht` next to the battery save.
-
-Change bindings under CONFIG → INPUT. Gamepads are assigned in the order they connect. [Default controls by system](docs/input.md)
-
-Settings (`retroz.cfg`, written on exit and by MISC → SAVE CFG), logs, battery saves (`saves/`), BIOS files (`system/`), per-game input (`games/`) and user-installed cores (`cores/`) live in the per-user data directory. CONFIG → PATHS moves the saves, screenshots, BIOS and cores folders.
-
-NES and handheld saves and per-game bindings use the `nes/`, `gb/`, `gbc/` and `gba/` subfolders inside `saves/` and `games/`. For example, a GBA game named `Demo.gba` writes `saves/gba/Demo.srm`. SNES saves and bindings use the root of `saves/` and `games/`.
-
-If you played an NES or handheld game with `--core` before M4, move its existing `.srm` and per-game `.cfg` into the appropriate system folders to keep using them.
-
-| OS | Location |
+| Preset | What it builds |
 |---|---|
-| Linux | `~/.local/share/retroZ/retroZ/` |
-| Windows | `%APPDATA%\retroZ\retroZ\` |
-| macOS | `~/Library/Application Support/retroZ/retroZ/` |
+| `linux-debug`, `linux-release` | GCC debug / release-with-debug-info |
+| `linux-clang-debug` | Clang debug; also produces `compile_commands.json` for clang-tidy |
+| `linux-asan` | Clang with AddressSanitizer and UBSan |
+| `linux-package` | The AppImage build: Release, SDL3 built in, static libstdc++ |
+| `windows-debug`, `windows-release` | MSVC |
+| `macos-debug`, `macos-release` | Universal arm64 + x86_64 |
 
-## Development
+### The AppImage
 
-- Formatting: `clang-format` 23.1.4 (`pipx install clang-format==23.1.4`). CI rejects unformatted code.
-- Static analysis: `clang-tidy -p build/linux-clang-debug src/**/*.cpp`, using the baseline in `.clang-tidy`.
-- Everything OS-specific lives in `src/platform/`.
-- `tests/testcore/` is a tiny deterministic libretro core, so tests exercise real core loading without needing emulators installed.
-- Third-party code and its provenance: [third_party/README.md](third_party/README.md).
-- `src/gui/` is a port of the ZSNES 1.51 GUI; [docs/zsnes-reference/gui.md](docs/zsnes-reference/gui.md) explains how it maps to the original. Its data tables are generated by `tools/extract-zsnes-assets.py` ([provenance](assets/zsnes/PROVENANCE.md)).
-- GUI rendering is covered by golden images in `tests/golden/`. After an intended visual change, regenerate them with `RETROZ_UPDATE_GOLDEN=1 ./build/linux-debug/tests/retroz_tests -tc='golden*'` and review the PNGs.
+CI builds the AppImage in a clean Ubuntu 22.04 container. The same script runs locally with Docker:
 
-## License
+```bash
+docker run --init --rm -v "$PWD:/src:ro" -v "$PWD/build/appimage:/out" -e HOST_UID=$(id -u) ubuntu:22.04 /src/packaging/linux/build-in-container.sh /out
+```
 
-retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES itself, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE) and [assets/zsnes/PROVENANCE.md](assets/zsnes/PROVENANCE.md).
+It builds and tests the `linux-package` preset, fetches and verifies the cores, assembles the image and smoke-tests it with tiny self-made ROMs. See [docs/packaging.md](docs/packaging.md).
+
+## Testing and development
+
+```bash
+ctest --preset linux-debug                                   # everything
+./build/linux-debug/tests/retroz_tests -tc='golden*'          # GUI golden images only
+RETROZ_UPDATE_GOLDEN=1 ./build/linux-debug/tests/retroz_tests -tc='golden*'   # accept intended changes
+```
+
+- **Unit tests** (doctest) cover the GUI screens, configuration, input, savestates, cheats, content loading, BIOS checks, viewport math and more.
+- **Golden images** in [`tests/golden/`](tests/golden) cover menus, windows, widgets, effects and fonts (54 images), compared pixel for pixel. Mismatches are written to `build/<preset>/tests/golden-actual/` and uploaded by CI.
+- **OpenGL tests** (`retroz_gl_tests`) run the filters and hardware rendering on a real GL context, using Mesa llvmpipe under Xvfb in CI. They skip with code 77 where no GL 3.3 driver exists.
+- **[`tests/testcore/`](tests/testcore)** is a small deterministic libretro core (plus a GL variant), so core loading, savestates, cheats, discs and hardware rendering are tested without real emulators.
+- **Formatting and lint:** `clang-format` 23.1.4 (`pipx install clang-format==23.1.4`) is enforced in CI; `clang-tidy -p build/linux-clang-debug` uses the baseline in `.clang-tidy`.
+- OS-specific code lives only in `src/platform/`. Third-party code and its provenance: [third_party/README.md](third_party/README.md).
+
+## Roadmap
+
+| | Milestone | State |
+|---|---|---|
+| M0 | Foundation: CMake, CI on three OSes, SDL3 window | Done |
+| M1 | First light: SNES with video, audio, input, battery saves | Done |
+| M2 | ZSNES GUI engine: canvas, font, palette, widgets, pointer | Done |
+| M3 | ZSNES menus and the LOAD GAME window | Done |
+| M4 | NES, Game Boy, Game Boy Color and GBA | Done |
+| M5 | Savestates, hotkeys, messages, rewind, cheats | Done |
+| M6 | Video filters and display modes | Done |
+| M7 | PlayStation and Nintendo 64: hardware rendering, BIOS, discs, analog, rumble | Built; verification with real cores open |
+| M8 | Packaging: Linux AppImage, Windows zip, signed macOS app, release automation | Linux done; Windows and macOS next |
+| M9 | Fidelity audit against ZSNES, performance, v1.0 | Planned |
+
+The full plan, with every story and its acceptance criteria, is in [plan.md](plan.md).
+
+## Documentation
+
+| Document | Topic |
+|---|---|
+| [docs/config.md](docs/config.md) | Every `retroz.cfg` setting |
+| [docs/input.md](docs/input.md) | Default controls for each system |
+| [docs/hw-render.md](docs/hw-render.md) | How hardware-rendered cores are hosted |
+| [docs/packaging.md](docs/packaging.md) | The AppImage, bundled cores, CI and releases |
+| [docs/zsnes-reference/gui.md](docs/zsnes-reference/gui.md) | How the GUI port maps to ZSNES's source |
+| [docs/zsnes-reference/input.md](docs/zsnes-reference/input.md) | ZSNES's default keys and GUI navigation |
+| [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md) | Every in-game shortcut |
+| [docs/zsnes-reference/video-filters.md](docs/zsnes-reference/video-filters.md) | Filter implementation and verification |
+| [docs/zsnes-reference/divergences.md](docs/zsnes-reference/divergences.md) | Where retroZ differs from ZSNES, and why |
+| [shaders/README.md](shaders/README.md) | Shader sources and references |
+
+## Credits and license
+
+- **ZSNES 1.51** by the ZSNES Team (zsKnight, _Demo_, pagefault, Nach and contributors). retroZ's GUI is a port of its code and data. [Provenance](assets/zsnes/PROVENANCE.md).
+- **libretro** and the authors of every core, who do the actual emulation.
+- **SDL**, **miniz**, **glad**, **doctest**, **snes_ntsc** (Shay Green), the **2xSaI** (Derek Liauw Kie Fa) and **HQx** (Maxim Stepin) algorithms.
+
+retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
+
+retroZ does not include or download any games. Screenshots show Chrono Trigger (© 1995 Square) for illustration.
