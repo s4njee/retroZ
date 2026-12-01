@@ -125,15 +125,15 @@ The FPS counter shows the frames the game ran in the last second and the rate it
 
 | Control | retroZ |
 |---|---|
-| Codes | Go to the core (`retro_cheat_set`), which accepts its system's formats: Game Genie, Pro Action Replay and Gold Finger for SNES as in ZSNES, and the usual ones for other systems |
-| List | Shows CODE, TGL and DESCRIPTION. ZSNES showed each code as an address and value; retroZ shows the code as typed, and RAM cheats from CHEAT SEARCH as address=value |
+| Codes | Go to the core (`retro_cheat_set`), which accepts its system's formats: Game Genie and Pro Action Replay for SNES, and the usual ones for other systems (see [cheats.md](../cheats.md)). Snes9x no longer reads Gold Finger codes, so the help line names Game Genie and PAR only, and on other systems names their formats. retroZ checks a code before adding it and shows "INVALID CODE." for one the core couldn't read. The code box takes 64 characters (ZSNES: 14), for multi-line codes; without a description, the code's type is used |
+| List | Shows CODE, TGL and DESCRIPTION. ZSNES showed each code as an address and value; retroZ shows the code as typed (shortened with ".." when it doesn't fit; the selected one is shown in full under the list), and RAM cheats from CHEAT SEARCH as address=value |
 | FIX | Not possible: the core owns the game's memory. It says so |
 | SAVE / LOAD | The game's `.cht` file, next to its battery save as ZSNES kept it. retroZ writes RetroArch's text format, so RetroArch's cheat files work too, and reads ZSNES's binary `.cht` files (as PAR codes) |
 | Scroll bar | The arrows and clicks scroll; the thumb can't be dragged yet |
 
 ## CHEAT SEARCH
 
-ZSNES's four steps (size and search type, search, results, add) work as in ZSNES over the core's system RAM (`RETRO_MEMORY_SYSTEM_RAM`), including the exact search's match of one less than the value. Addresses show as SNES addresses (`7E0000` up) for SNES games and as RAM offsets for other systems. The cheats it adds are written into that RAM before every frame, as ZSNES did. PAR CODE EQUIVALENT is shown for SNES games only. As in the CHEAT window, the result list's scroll bar can't be dragged yet.
+ZSNES's four steps (size and search type, search, results, add) work as in ZSNES, including the exact search's match of one less than the value, over the game's RAM on every system: SNES WRAM, NES internal and cartridge RAM, Game Boy WRAM and HRAM, GBA EWRAM and IWRAM, PlayStation and N64 main RAM ([cheats.md](../cheats.md)). Addresses show as the system's own (`7E0000` up for SNES, `02000000` for GBA, `80000000` for PlayStation and N64); the result columns move right for 8-digit addresses. The cheats it adds are written into that RAM before every frame, as ZSNES did. PAR CODE EQUIVALENT is shown for SNES; other systems show CODE EQUIVALENT in their usual RAM-write format, in a wider box for 8+4-digit codes. N64 values are big-endian. For a core that exposes no RAM, CHEAT → SEARCH says "CHEAT SEARCH ISN'T AVAILABLE FOR THIS CORE." As in the CHEAT window, the result list's scroll bar can't be dragged yet.
 
 ## GUI OPTIONS
 

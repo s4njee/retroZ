@@ -553,6 +553,24 @@ TEST_CASE("CHEAT > ADD CODE: type a code and description, Enter adds it; the lis
     CHECK(h.settings.cheats.autoLoad);
     clickIn(h.g, WindowId::Cheat, 20, 118); // REMOVE
     CHECK(h.host.cheatList.empty());
+
+    // retroZ: codes are checked for the running system; a bad one isn't added.
+    h.g.setGameInfo({"Mupen64Plus-Next", "", "", "Nintendo 64", retroz::systems::SystemId::N64});
+    clickIn(h.g, WindowId::Cheat, 100, 133); // the code box
+    REQUIRE(cheat.focus() == 1);
+    type(h.g, "C2A6-D4DD");
+    h.g.key(GuiKey::Enter);
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.cheatList.empty());
+    CHECK(h.g.message() == "INVALID CODE.");
+    CHECK(cheat.focus() == 1);
+    for (int i = 0; i < 9; ++i) h.g.key(GuiKey::Backspace);
+    type(h.g, "8033b21e 0064+8033B21F 0064"); // longer than ZSNES's 14 characters
+    h.g.key(GuiKey::Enter);
+    h.g.key(GuiKey::Enter); // no description: the code's type
+    REQUIRE(h.host.cheatList.size() == 1);
+    CHECK(h.host.cheatList[0].code == "8033B21E 0064+8033B21F 0064");
+    CHECK(h.host.cheatList[0].description == "GAMESHARK");
 }
 
 TEST_CASE("CHEAT > SEARCH: exact search, view and add a RAM cheat") {
@@ -588,7 +606,7 @@ TEST_CASE("CHEAT > SEARCH: exact search, view and add a RAM cheat") {
     h.g.key(GuiKey::Enter);
     REQUIRE(h.host.cheatList.size() == 1);
     CHECK(h.host.cheatList[0].ram);
-    CHECK(h.host.cheatList[0].address == 4);
+    CHECK(h.host.cheatList[0].address == 0x7E0004);
     CHECK(h.host.cheatList[0].value == 99);
     CHECK(h.host.cheatList[0].description == "Max");
     CHECK(search.mode() == 2);

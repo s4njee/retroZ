@@ -73,11 +73,9 @@ public:
     // CHEAT > SAVE / LOAD: the game's .cht file. Return whether it worked.
     virtual bool saveCheatFile() { return false; }
     virtual bool loadCheatFile() { return false; }
-    // CHEAT > SEARCH: the search and the RAM it looks at (RETRO_MEMORY_SYSTEM_RAM).
+    // CHEAT > SEARCH: the search and the game RAM it looks at, with the system's addresses.
     virtual emu::CheatSearch* cheatSearch() { return nullptr; }
-    virtual std::span<const std::uint8_t> systemRam() { return {}; }
-    // Whether RAM offsets are shown as SNES addresses ($7E0000 up).
-    virtual bool snesAddresses() { return true; }
+    virtual emu::CheatMemory cheatMemory() { return {}; }
     // GAME > DISC (retroZ): the game's discs; discCount() is 0 when the core can't change them.
     virtual unsigned discCount() { return 0; }
     virtual unsigned discIndex() { return 0; }

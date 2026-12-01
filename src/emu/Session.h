@@ -1,5 +1,6 @@
 #pragma once
 
+#include "emu/CheatMemory.h"
 #include "emu/Content.h"
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
@@ -111,6 +112,10 @@ public:
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
     std::span<std::uint8_t> memory(unsigned id) const;
+    // The core's memory map (SET_MEMORY_MAPS), empty if it gave none.
+    const std::vector<MemoryDescriptor>& memoryMaps() const { return memoryMaps_; }
+    // The RAM CHEAT SEARCH and RAM cheats use; empty without a game.
+    CheatMemory cheatMemory() const;
     // Multi-disc games (SET_DISK_CONTROL_INTERFACE / _EXT). discCount() is 0 when the core
     // offers no disc control.
     unsigned discCount() const;
@@ -184,6 +189,7 @@ private:
 
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
+    std::vector<MemoryDescriptor> memoryMaps_;
     retro_disk_control_ext_callback disc_{}; // the plain interface fills the common fields
     std::chrono::steady_clock::time_point lastAutosave_{};
     std::set<unsigned> reportedUnhandled_;

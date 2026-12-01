@@ -51,13 +51,18 @@ struct FakeHost final : gui::GuiHost {
     std::vector<emu::Cheat> cheatList;
     emu::CheatSearch search;
     std::vector<std::uint8_t> ram;
+    std::optional<retroz::systems::SystemId> ramSystem = retroz::systems::SystemId::SNES;
+    std::uint32_t ramAddress = 0x7E0000;
     int cheatChanges = 0, cheatSaves = 0, cheatLoads = 0;
     std::vector<emu::Cheat>* cheats() override { return &cheatList; }
     void cheatsChanged() override { ++cheatChanges; }
     bool saveCheatFile() override { return ++cheatSaves, true; }
     bool loadCheatFile() override { return ++cheatLoads, true; }
     emu::CheatSearch* cheatSearch() override { return &search; }
-    std::span<const std::uint8_t> systemRam() override { return ram; }
+    emu::CheatMemory cheatMemory() override {
+        if (ram.empty()) return emu::CheatMemory(ramSystem, {});
+        return emu::CheatMemory(ramSystem, {{ramAddress, ram}});
+    }
 
     std::vector<std::string> discs;
     unsigned disc = 0;

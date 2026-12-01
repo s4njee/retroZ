@@ -446,7 +446,11 @@ void Gui::tryMenuItem() {
             if (isOpen(WindowId::Cheat)) screen(WindowId::Cheat).opened(*this);
             openWindow(WindowId::Cheat);
         } else if (row_ == 2) {
-            openWindow(WindowId::CheatSearch);
+            // retroZ: a core that shows no RAM can't be searched.
+            if (host_.cheatMemory().empty())
+                showMessage("CHEAT SEARCH ISN'T AVAILABLE FOR THIS CORE.");
+            else
+                openWindow(WindowId::CheatSearch);
         }
         break;
     case MenuId::NetPlay: break; // greyed out, as in ZSNES 1.51

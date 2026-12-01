@@ -62,6 +62,8 @@ add_library(retroz_lib STATIC
     src/audio/AudioOutput.cpp
     src/config/Ini.cpp
     src/config/Settings.cpp
+    src/emu/CheatCodes.cpp
+    src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
     src/emu/Rewind.cpp

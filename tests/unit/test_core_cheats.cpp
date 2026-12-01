@@ -1,0 +1,309 @@
+// Cheats against the real bundled cores (Q1 / SQ1.3).
+//
+// Runs only when RETROZ_CORES_DIR names a folder with the cores, as the packaging build does
+// after tools/fetch-cores.py:
+//
+//   RETROZ_CORES_DIR=out/cores retroz_tests -tc='bundled cores*'
+//
+// Each system gets a tiny ROM, written here, that loops forever copying bytes, so that the
+// test sees what the game itself reads:
+//
+//   A  <- a ROM byte (0x11)   a Game Genie code that patches the ROM byte shows up in A
+//   B' <- B, B2' <- B2        a RAM-write code (PAR, GameShark, CodeBreaker, Mesen's AAAA:VV)
+//                             for B or B2 shows up in B' / B2'
+//   D  <- C                   a retroZ RAM cheat on C shows up in D
+//
+// PlayStation and N64 need a BIOS or boot code that can't be written here; docs/cheats.md has
+// their manual checklist.
+#include "TestUtil.h"
+#include "emu/CheatCodes.h"
+#include "emu/Cheats.h"
+#include "emu/Session.h"
+#include "util/File.h"
+
+#include <doctest.h>
+
+#include <SDL3/SDL_stdinc.h>
+#include <array>
+#include <filesystem>
+#include <format>
+#include <string>
+#include <vector>
+
+namespace emu = retroz::emu;
+namespace fs = std::filesystem;
+using retroz::systems::SystemId;
+using retroz::test::TempDir;
+
+namespace {
+
+// --- Game Genie encoders (the cores decode; these are the inverse of their decoders) ------
+
+// SNES: snes9x's S9xGameGenieToRaw swaps the hex digits through "DF4709156BC8A23E", then
+// shuffles the address bits. Here the shuffle is run backwards bit by bit.
+std::uint32_t snesShuffle(std::uint32_t a) {
+    return ((a & 0x003C00u) << 10) + ((a & 0x00003Cu) << 14) + ((a & 0xF00000u) >> 8) +
+           ((a & 0x000003u) << 10) + ((a & 0x00C000u) >> 6) + ((a & 0x0F0000u) >> 12) +
+           ((a & 0x0003C0u) >> 6);
+}
+
+std::string snesGameGenie(std::uint32_t address, std::uint8_t value) {
+    std::uint32_t raw = 0;
+    for (unsigned bit = 0; bit < 24; ++bit) {
+        if (address & snesShuffle(1u << bit)) raw |= 1u << bit;
+    }
+    const std::string hex = std::format("{:02X}{:06X}", value, raw);
+    constexpr std::string_view kReal = "0123456789ABCDEF", kGenie = "DF4709156BC8A23E";
+    std::string out;
+    for (std::size_t i = 0; i < hex.size(); ++i) {
+        if (i == 4) out += '-';
+        out += kGenie[kReal.find(hex[i])];
+    }
+    return out;
+}
+
+// NES: the six-letter code (nesdev wiki "Game Genie").
+std::string nesGameGenie(std::uint16_t address, std::uint8_t value) {
+    const unsigned a = address, d = value;
+    const std::array<unsigned, 6> n{
+        (d & 7u) | ((d >> 4u) & 8u),  (d >> 4u & 7u) | (a >> 4u & 8u), (a >> 4u) & 7u,
+        ((a >> 12u) & 7u) | (a & 8u), (a & 7u) | ((a >> 8u) & 8u),     ((a >> 8u) & 7u) | (d & 8u),
+    };
+    constexpr std::string_view kLetters = "APZLGITYEOXUKSVN";
+    std::string out;
+    for (const unsigned x : n) out += kLetters[x];
+    return out;
+}
+
+// Game Boy: "ABC-DEF": AB the value, address = F^F . C . D . E (gambatte's setGameGenie).
+std::string gbGameGenie(std::uint16_t address, std::uint8_t value) {
+    return std::format("{:02X}{:X}-{:X}{:X}{:X}", value, (address >> 8u) & 0xFu,
+                       (address >> 4u) & 0xFu, address & 0xFu, ((address >> 12u) & 0xFu) ^ 0xFu);
+}
+
+// --- Test ROMs ----------------------------------------------------------------------------
+
+std::vector<std::uint8_t> snesRom() {
+    std::vector<std::uint8_t> rom(32 * 1024);
+    // $8000 (emulation mode, data bank 0, so $00xx is WRAM $7E00xx):
+    const std::vector<std::uint8_t> code{
+        0xAD, 0x00, 0x81, 0x8D, 0x10, 0x00, // LDA $8100 : STA $0010   A  <- ROM
+        0xAD, 0x20, 0x00, 0x8D, 0x21, 0x00, // LDA $0020 : STA $0021   D  <- C
+        0xAD, 0x30, 0x00, 0x8D, 0x31, 0x00, // LDA $0030 : STA $0031   B' <- B
+        0xAD, 0x32, 0x00, 0x8D, 0x33, 0x00, // LDA $0032 : STA $0033   B2'<- B2
+        0x80, 0xE6,                         // BRA $8000
+    };
+    std::ranges::copy(code, rom.begin());
+    rom[0x100] = 0x11; // $8100
+    const std::string_view title = "RETROZ CHEAT TEST    ";
+    std::ranges::copy(title, rom.begin() + 0x7FC0);
+    rom[0x7FD5] = 0x20; // LoROM
+    rom[0x7FD7] = 0x08;
+    rom[0x7FD9] = 0x01;
+    rom[0x7FFC] = 0x00; // RESET $8000
+    rom[0x7FFD] = 0x80;
+    return rom;
+}
+
+std::vector<std::uint8_t> nesRom() {
+    // Mapper 0 with battery-backed work RAM at $6000.
+    std::vector<std::uint8_t> rom{'N', 'E', 'S', 0x1A, 1, 1, 0x02, 0};
+    rom.resize(16);
+    std::vector<std::uint8_t> prg(16 * 1024);
+    const std::vector<std::uint8_t> code{
+        0xAD, 0x00, 0xC1, 0x85, 0x10, // LDA $C100 : STA $10      A  <- ROM
+        0xAD, 0x10, 0x60, 0x85, 0x21, // LDA $6010 : STA $21      D  <- C (cartridge RAM)
+        0xA5, 0x30, 0x85, 0x31,       // LDA $30 : STA $31        B' <- B
+        0xA5, 0x32, 0x85, 0x33,       // LDA $32 : STA $33        B2'<- B2
+        0x4C, 0x00, 0xC0,             // JMP $C000
+    };
+    std::ranges::copy(code, prg.begin());
+    prg[0x100] = 0x11; // $C100
+    for (const std::size_t vector : {0x3FFAu, 0x3FFCu, 0x3FFEu}) {
+        prg[vector] = 0x00;
+        prg[vector + 1] = 0xC0;
+    }
+    rom.insert(rom.end(), prg.begin(), prg.end());
+    rom.resize(rom.size() + 8 * 1024); // CHR
+    return rom;
+}
+
+std::vector<std::uint8_t> gbRom() {
+    std::vector<std::uint8_t> rom(32 * 1024);
+    const std::array<std::uint8_t, 4> entry{0x00, 0xC3, 0x50, 0x01}; // NOP : JP $0150
+    std::ranges::copy(entry, rom.begin() + 0x100);
+    const std::string_view title = "RZCHEATTEST";
+    std::ranges::copy(title, rom.begin() + 0x134);
+    int sum = 0;
+    for (std::size_t i = 0x134; i < 0x14D; ++i) sum += rom[i];
+    rom[0x14D] = static_cast<std::uint8_t>((-sum - 25) & 0xFF);
+    rom[0x40] = 0xD9; // the VBlank handler: RETI
+    // GameShark codes take effect in the VBlank interrupt, as on the real device: enable it.
+    const std::vector<std::uint8_t> code{
+        0x3E, 0x01, 0xE0, 0xFF, 0xFB,       // LD A,1 : LDH (IE),A : EI
+        0xFA, 0x00, 0x02, 0xEA, 0x10, 0xC0, // LD A,($0200) : LD ($C010),A   A  <- ROM
+        0xFA, 0x20, 0xC0, 0xEA, 0x21, 0xC0, // LD A,($C020) : LD ($C021),A   D  <- C
+        0xFA, 0x30, 0xC0, 0xEA, 0x31, 0xC0, // LD A,($C030) : LD ($C031),A   B' <- B
+        0xFA, 0x32, 0xC0, 0xEA, 0x33, 0xC0, // LD A,($C032) : LD ($C033),A   B2'<- B2
+        0xC3, 0x55, 0x01,                   // JP $0155
+    };
+    std::ranges::copy(code, rom.begin() + 0x150);
+    rom[0x200] = 0x11;
+    return rom;
+}
+
+std::vector<std::uint8_t> gbaRom() {
+    // Bigger than EWRAM: mGBA runs smaller files as multiboot images, from RAM.
+    std::vector<std::uint8_t> rom(512 * 1024);
+    const auto put = [&](std::size_t at, std::uint32_t word) {
+        for (unsigned b = 0; b < 4; ++b) rom[at + b] = static_cast<std::uint8_t>(word >> (8u * b));
+    };
+    put(0x00, 0xEA00002E); // B 0x080000C0
+    const std::string_view title = "RZCHEATTEST";
+    std::ranges::copy(title, rom.begin() + 0xA0);
+    rom[0xB2] = 0x96;
+    int sum = 0;
+    for (std::size_t i = 0xA0; i < 0xBD; ++i) sum += rom[i];
+    rom[0xBD] = static_cast<std::uint8_t>((-sum - 0x19) & 0xFF);
+    // 0xC0: load eight addresses from the literal pool at 0x140, then copy bytes forever.
+    const std::array<std::uint32_t, 8> pool{
+        0x08000200, 0x02000010, // ROM byte -> A (EWRAM)
+        0x03000020, 0x02000021, // C (IWRAM) -> D
+        0x02000030, 0x02000031, // B -> B'
+        0x03000032, 0x03000033, // B2 (IWRAM) -> B2'
+    };
+    std::size_t pc = 0xC0;
+    for (unsigned r = 0; r < 8; ++r, pc += 4) // LDR r, [PC, #off]
+        put(pc, 0xE59F0000u | (r << 12u) | static_cast<std::uint32_t>(0x140 + 4 * r - (pc + 8)));
+    const std::size_t loop = pc;
+    for (unsigned r = 0; r < 8; r += 2) {
+        put(pc, 0xE5D08000u | (r << 16u));           // LDRB r8, [r]
+        put(pc + 4, 0xE5C08000u | ((r + 1) << 16u)); // STRB r8, [r+1]
+        pc += 8;
+    }
+    put(pc, 0xEA000000u | (static_cast<std::uint32_t>(
+                               (static_cast<long>(loop) - static_cast<long>(pc + 8)) / 4) &
+                           0xFFFFFFu));
+    for (unsigned i = 0; i < 8; ++i) put(0x140 + 4 * i, pool[i]);
+    rom[0x200] = 0x11;
+    return rom;
+}
+
+// --- The test -----------------------------------------------------------------------------
+
+struct Case {
+    SystemId system;
+    std::string core;
+    std::string file;
+    std::vector<std::uint8_t> rom;
+    std::uint32_t a, b, b2, c, d; // the addresses above; B' = B + 1, B2' = B2 + 1
+    std::string genie;            // patches the ROM byte to 0x22; empty where there's none
+    std::string write;            // writes 0x55 to B
+    std::string writeBoth;        // writes 0x66 to B and 0x77 to B2, as one "+"-joined code
+};
+
+fs::path findCore(const fs::path& dir, std::string_view name) {
+    for (const auto& e : fs::directory_iterator(dir)) {
+        if (e.path().filename().string().starts_with(std::string(name) + "_libretro."))
+            return e.path();
+    }
+    return {};
+}
+
+void run(emu::Session& s, int frames) {
+    for (int i = 0; i < frames; ++i) s.runFrame();
+}
+
+} // namespace
+
+TEST_CASE("bundled cores: codes and RAM cheats reach the game on every 2D system") {
+    const char* env = SDL_getenv("RETROZ_CORES_DIR"); // MSVC deprecates std::getenv
+    if (!env || !*env) {
+        MESSAGE("RETROZ_CORES_DIR isn't set; skipped");
+        return;
+    }
+    const std::vector<Case> cases{
+        {SystemId::SNES, "snes9x", "cheat.sfc", snesRom(), 0x7E0010, 0x7E0030, 0x7E0032, 0x7E0020,
+         0x7E0021, snesGameGenie(0x008100, 0x22), "7E003055", "7E003066+7E003277"},
+        {SystemId::NES, "mesen", "cheat.nes", nesRom(), 0x0010, 0x0030, 0x0032, 0x6010, 0x0021,
+         nesGameGenie(0xC100, 0x22), "0030:55", "0030:66+0032:77"},
+        {SystemId::GB, "gambatte", "cheat.gb", gbRom(), 0xC010, 0xC030, 0xC032, 0xC020, 0xC021,
+         gbGameGenie(0x0200, 0x22), "015530C0", "016630C0+017732C0"},
+        {SystemId::GBA, "mgba", "cheat.gba", gbaRom(), 0x02000010, 0x02000030, 0x03000032,
+         0x03000020, 0x02000021, "", "32000030 0055", "32000030 0066+33000032 0077"},
+    };
+    const fs::path dir = env;
+    TempDir tmp;
+    for (const auto& t : cases) {
+        CAPTURE(t.core);
+        const fs::path core = findCore(dir, t.core);
+        if (core.empty()) {
+            FAIL_CHECK("no " << t.core << " core in " << dir.string());
+            continue;
+        }
+        const fs::path rom = tmp / t.file;
+        REQUIRE(retroz::file::writeAtomic(rom, t.rom).empty());
+        emu::Session s{{tmp / "saves", tmp / "system", tmp / "tmp"}};
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(rom, selection).empty());
+        REQUIRE(s.load(core, rom, &selection).empty());
+        REQUIRE(s.system());
+        REQUIRE(s.system()->id == t.system);
+        run(s, 10);
+        const auto memory = s.cheatMemory();
+        REQUIRE_FALSE(memory.empty());
+        const auto at = [&](std::uint32_t address) -> int {
+            const auto offset = memory.offset(address);
+            return offset ? memory.byte(*offset) : -1;
+        };
+        REQUIRE(at(t.a) == 0x11); // the ROM runs
+
+        // Codes go through the same checks and splitting as CHEAT > ADD CODE.
+        const auto apply = [&](std::vector<std::string> codes) {
+            std::vector<emu::Cheat> cheats;
+            for (const auto& c : codes) {
+                const auto checked = emu::checkCode(t.system, c);
+                REQUIRE_MESSAGE(checked, c << " isn't accepted for " << t.core);
+                cheats.push_back({"", checked->code, true});
+            }
+            s.applyCheats(emu::coreCodes(cheats, emu::corePartsSeparately(t.system)));
+            run(s, 10);
+        };
+
+        if (!t.genie.empty()) {
+            CAPTURE(t.genie);
+            apply({t.genie});
+            CHECK(at(t.a) == 0x22);
+            apply({});
+            CHECK(at(t.a) == 0x11); // off again
+        }
+        apply({t.write});
+        CHECK(at(t.b + 1) == 0x55);
+        // Codes stay on through GAME > RESET and a savestate load.
+        s.reset();
+        run(s, 10);
+        CHECK(at(t.b + 1) == 0x55);
+        std::vector<std::uint8_t> state;
+        REQUIRE(s.serializeState(state).empty());
+        run(s, 5);
+        REQUIRE(s.unserializeState(state, false).empty());
+        run(s, 10);
+        CHECK(at(t.b + 1) == 0x55);
+        apply({t.writeBoth});
+        CHECK(at(t.b + 1) == 0x66);
+        CHECK(at(t.b2 + 1) == 0x77);
+        apply({});
+
+        // retroZ's own RAM cheat, written before each frame as InGame does.
+        emu::Cheat ram;
+        ram.ram = true;
+        ram.address = t.c;
+        ram.value = 0x99;
+        for (int i = 0; i < 5; ++i) {
+            emu::applyRamCheats(s.cheatMemory(), std::span(&ram, 1));
+            s.runFrame();
+        }
+        CHECK(at(t.d) == 0x99);
+        s.unload();
+    }
+}

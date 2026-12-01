@@ -86,8 +86,8 @@ public:
     bool saveCheatFile();
     bool loadCheatFile();
     emu::CheatSearch& cheatSearch() { return search_; }
-    std::span<const std::uint8_t> systemRam() const;
-    bool snesAddresses() const;
+    // The game's RAM, as CHEAT SEARCH and RAM cheats see it.
+    emu::CheatMemory cheatMemory() const;
     std::filesystem::path cheatFile() const;
 
     gui::Osd& osd() { return osd_; }

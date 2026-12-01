@@ -190,10 +190,9 @@ struct GuiActions final : gui::GuiHost {
     bool saveCheatFile() override { return game && game->saveCheatFile(); }
     bool loadCheatFile() override { return game && game->loadCheatFile(); }
     emu::CheatSearch* cheatSearch() override { return game ? &game->cheatSearch() : nullptr; }
-    std::span<const std::uint8_t> systemRam() override {
-        return game ? game->systemRam() : std::span<const std::uint8_t>{};
+    emu::CheatMemory cheatMemory() override {
+        return game ? game->cheatMemory() : emu::CheatMemory{};
     }
-    bool snesAddresses() override { return !game || game->snesAddresses(); }
     emu::Session* session = nullptr; // discs
     unsigned discCount() override { return session ? session->discCount() : 0; }
     unsigned discIndex() override { return session ? session->discIndex() : 0; }

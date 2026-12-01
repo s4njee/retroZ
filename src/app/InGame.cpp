@@ -1,5 +1,6 @@
 #include "app/InGame.h"
 
+#include "emu/CheatCodes.h"
 #include "emu/Session.h"
 #include "emu/Snapshot.h"
 #include "gui/screens/FileList.h"
@@ -86,10 +87,12 @@ void InGame::settingsChanged() { configureRewind(); }
 
 void InGame::resumed() {
     hotkeys_.swallowHeld();
-    if (search_.snapshotPending()) search_.snapshot(systemRam()); // CopyRamToggle
+    if (search_.snapshotPending()) search_.snapshot(cheatMemory()); // CopyRamToggle
 }
 
 // --- Cheats ----------------------------------------------------------------------------------
+
+emu::CheatMemory InGame::cheatMemory() const { return session_.cheatMemory(); }
 
 fs::path InGame::cheatFile() const {
     const fs::path srm = session_.sramFile();
@@ -97,7 +100,8 @@ fs::path InGame::cheatFile() const {
 }
 
 void InGame::cheatsChanged() {
-    session_.applyCheats(emu::coreCodes(cheats_));
+    const auto system = system_ ? std::optional(system_->id) : std::nullopt;
+    session_.applyCheats(emu::coreCodes(cheats_, emu::corePartsSeparately(system)));
     ramCheats_ =
         std::ranges::any_of(cheats_, [](const emu::Cheat& c) { return c.ram && c.enabled; });
 }
@@ -105,7 +109,8 @@ void InGame::cheatsChanged() {
 bool InGame::saveCheatFile() {
     // CheatCodeSave: nothing to write without cheats.
     if (cheats_.empty() || cheatFile().empty()) return false;
-    if (auto err = emu::saveCheats(cheatFile(), cheats_); !err.empty()) {
+    const auto memory = cheatMemory();
+    if (auto err = emu::saveCheats(cheatFile(), cheats_, &memory); !err.empty()) {
         log::error("Could not save cheats: {}", err);
         return false;
     }
@@ -114,19 +119,26 @@ bool InGame::saveCheatFile() {
 }
 
 bool InGame::loadCheatFile() {
-    auto loaded = cheatFile().empty() ? std::nullopt : emu::loadCheats(cheatFile());
+    const auto memory = cheatMemory();
+    auto loaded = cheatFile().empty() ? std::nullopt : emu::loadCheats(cheatFile(), &memory);
     if (!loaded) return false;
     cheats_ = std::move(*loaded);
+    // Codes the system's core wouldn't understand load switched off, so they can be fixed.
+    const auto system = system_ ? std::optional(system_->id) : std::nullopt;
+    for (auto& c : cheats_) {
+        if (c.ram) continue;
+        if (const auto checked = emu::checkCode(system, c.code)) {
+            c.code = checked->code;
+        } else {
+            c.enabled = false;
+            log::warn("Cheat \"{}\": {} isn't a code for this system; switched off", c.description,
+                      c.code);
+        }
+    }
     cheatsChanged();
     log::info("Loaded {} cheats from {}", cheats_.size(), platform::pathToUtf8(cheatFile()));
     return true;
 }
-
-std::span<const std::uint8_t> InGame::systemRam() const {
-    return session_.memory(RETRO_MEMORY_SYSTEM_RAM);
-}
-
-bool InGame::snesAddresses() const { return !system_ || system_->id == systems::SystemId::SNES; }
 
 int InGame::rewindInterval() const {
     // ActualRewindFrames: RewindFrames fifths of a second.
@@ -169,7 +181,7 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     muted_ = paused_ || !plan_.normal();
     const bool rewinding = !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
     for (int i = 0; i < run; ++i) {
-        if (ramCheats_) emu::applyRamCheats(session_.memory(RETRO_MEMORY_SYSTEM_RAM), cheats_);
+        if (ramCheats_) emu::applyRamCheats(session_.cheatMemory(), cheats_);
         session_.runFrame();
         if (rewinding) rewind_.frame(session_);
     }

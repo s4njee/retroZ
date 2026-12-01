@@ -761,6 +761,9 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 
 ## 6. Post-1.0 Backlog (unscheduled)
 
+Quality-of-life features (cheats on every system, soft-patching, save safety, per-game
+settings and more) have their own backlog with stories in [docs/backlog.md](docs/backlog.md).
+
 - Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
 - Rewind, if it isn't in v1.0.
 - Movie recording and playback (ZSNES had `.zmv` movies).

@@ -562,10 +562,37 @@ TEST_CASE("golden: CHEAT and CHEAT SEARCH") {
         h.host.cheatList[1] = {"WALK THROUGH WALLS", "7E0DBF63", false};
         h.host.cheatList[2].description = "MONEY";
         h.host.cheatList[2].ram = true;
-        h.host.cheatList[2].address = 0x0DC0;
+        h.host.cheatList[2].address = 0x7E0DC0;
         h.host.cheatList[2].value = 0x270F;
         h.host.cheatList[2].bytes = 2;
+        h.g.setGameInfo({"Snes9x", "", "", "Super Nintendo", retroz::systems::SystemId::SNES});
         windowScene(h, WindowId::Cheat, "window_cheat");
+    }
+    {
+        // retroZ: an N64 list, a long code selected (shown in full below the list), RAM
+        // cheats with 8-digit addresses.
+        GuiHarness h;
+        h.host.cheatList.resize(3);
+        h.host.cheatList[0] = {"INFINITE HEALTH", "8033B21E 0064+8033B21F 0064", true};
+        h.host.cheatList[1] = {"MOON JUMP", "D00C7BF5 0020+81369C70 4200", false};
+        h.host.cheatList[2].description = "COINS";
+        h.host.cheatList[2].ram = true;
+        h.host.cheatList[2].address = 0x8033B218;
+        h.host.cheatList[2].value = 0x63;
+        h.host.ram.assign(64, 0);
+        h.host.ramSystem = retroz::systems::SystemId::N64;
+        h.host.ramAddress = 0x80000000;
+        h.g.setGameInfo(
+            {"Mupen64Plus-Next", "", "", "Nintendo 64", retroz::systems::SystemId::N64});
+        const Frame game = fakeGame();
+        h.g.open(&game, true);
+        h.g.openWindow(WindowId::Cheat);
+        const auto [wx, wy] = h.g.windowPosition(WindowId::Cheat);
+        h.g.mouseMoved(wx + 50, wy + 24); // the first cheat: the list takes the keyboard
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_cheat_n64");
     }
     {
         GuiHarness h;
@@ -582,6 +609,27 @@ TEST_CASE("golden: CHEAT and CHEAT SEARCH") {
         h.g.key(GuiKey::Character, 'v');
         h.g.mouseMoved(250, 215);
         render(h.g, "window_cheat_search_view");
+    }
+    {
+        // retroZ: GBA addresses (8 digits) in the results, and CodeBreaker code equivalents.
+        GuiHarness h;
+        h.host.ram.assign(64, 3);
+        h.host.ramSystem = retroz::systems::SystemId::GBA;
+        h.host.ramAddress = 0x02000000;
+        windowScene(h, WindowId::CheatSearch, "window_cheat_search");
+        h.g.key(GuiKey::Character, '2'); // 2 bytes
+        h.g.key(GuiKey::Character, 'c'); // comparative
+        h.g.key(GuiKey::Enter);
+        h.g.open(nullptr, true);
+        h.host.ram[10] = 9;
+        h.g.key(GuiKey::Enter); // NEW VALUE IS > OLD VALUE
+        h.g.open(nullptr, true);
+        h.g.key(GuiKey::Character, 'v');
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_cheat_search_view_gba");
+        h.g.key(GuiKey::Enter); // ADD
+        for (const char c : std::string_view("999")) h.g.key(GuiKey::Character, c);
+        render(h.g, "window_cheat_search_add_gba");
     }
 }
 

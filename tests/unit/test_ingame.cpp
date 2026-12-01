@@ -273,13 +273,13 @@ TEST_CASE("cheats: codes reach the core, RAM cheats are written each frame, .cht
 TEST_CASE("cheat search snapshots RAM when the game resumes after a search") {
     Harness h;
     auto& search = h.game.cheatSearch();
-    search.start(h.game.systemRam(), 1);
-    search.searchCompare(h.game.systemRam(), emu::CheatSearch::Compare::Equal);
+    search.start(h.game.cheatMemory(), 1);
+    search.searchCompare(h.game.cheatMemory(), emu::CheatSearch::Compare::Equal);
     REQUIRE(search.snapshotPending());
     h.step(3); // byte 0 counts frames
     h.game.resumed();
     CHECK_FALSE(search.snapshotPending());
-    CHECK(search.previous(0) == h.game.systemRam()[0]);
+    CHECK(search.previous(0) == h.game.cheatMemory().byte(0));
 }
 
 TEST_CASE("disc shortcuts open the tray and change discs, with messages") {

@@ -192,6 +192,7 @@ void Session::unload() {
     content_ = Content{};
     system_ = nullptr;
     inputLabels_.clear();
+    memoryMaps_.clear();
     disc_ = {};
     if (gRumbleInput == input_ && input_) {
         for (unsigned port = 0; port < 5; ++port) {
@@ -298,6 +299,12 @@ void Session::applyCheats(std::span<const std::string> enabledCodes) {
     core_->api().cheat_reset();
     unsigned index = 0;
     for (const auto& code : enabledCodes) core_->api().cheat_set(index++, true, code.c_str());
+}
+
+CheatMemory Session::cheatMemory() const {
+    if (!loaded()) return {};
+    const auto system = system_ ? std::optional(system_->id) : std::nullopt;
+    return buildCheatMemory(system, memoryMaps_, memory(RETRO_MEMORY_SYSTEM_RAM));
 }
 
 std::span<std::uint8_t> Session::memory(unsigned id) const {
@@ -539,6 +546,16 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
 
     // --- Misc ---
+    case envId(RETRO_ENVIRONMENT_SET_MEMORY_MAPS): {
+        // Kept for CHEAT SEARCH and RAM cheats (CheatMemory).
+        const auto* map = static_cast<const retro_memory_map*>(data);
+        memoryMaps_.clear();
+        for (unsigned i = 0; map && i < map->num_descriptors; ++i) {
+            const auto& d = map->descriptors[i];
+            memoryMaps_.push_back({d.flags, d.ptr, d.offset, d.start, d.len});
+        }
+        return true;
+    }
     case envId(RETRO_ENVIRONMENT_GET_LANGUAGE):
         *static_cast<unsigned*>(data) = RETRO_LANGUAGE_ENGLISH;
         return true;

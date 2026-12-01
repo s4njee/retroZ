@@ -44,6 +44,8 @@ echo "    glibc $(objdump -T "$OUT/build/retroz" | grep -o 'GLIBC_[0-9.]*' | sor
 
 python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
     --out "$OUT/cores" --licenses "$OUT/core-licenses"
+# Cheat codes and RAM cheats against the bundled cores (tests/unit/test_core_cheats.cpp).
+RETROZ_CORES_DIR="$OUT/cores" "$OUT/build/tests/retroz_tests" -tc='bundled cores*' 
 packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
 xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
 

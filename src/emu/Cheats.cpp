@@ -55,7 +55,7 @@ bool truthy(const std::string& s) { return s == "true" || s == "1"; }
 
 } // namespace
 
-std::string serializeCheats(std::span<const Cheat> cheats) {
+std::string serializeCheats(std::span<const Cheat> cheats, const CheatMemory* memory) {
     std::string out = std::format("cheats = {}\n", cheats.size());
     for (std::size_t i = 0; i < cheats.size(); ++i) {
         const Cheat& c = cheats[i];
@@ -65,8 +65,10 @@ std::string serializeCheats(std::span<const Cheat> cheats) {
         if (c.ram) {
             // RetroArch: handler 1 is its own RAM writer; size 3/4/5 is 8/16/32 bits.
             const int raSize = c.bytes == 1 ? 3 : c.bytes == 2 ? 4 : 5;
+            const auto offset = memory ? memory->offset(c.address) : std::nullopt;
             out += std::format("cheat{}_handler = 1\n", i);
-            out += std::format("cheat{}_address = {}\n", i, c.address);
+            out += std::format("cheat{}_address = {}\n", i, offset.value_or(c.address));
+            out += std::format("cheat{}_retroz_address = 0x{:X}\n", i, c.address);
             out += std::format("cheat{}_value = {}\n", i, c.value);
             out += std::format("cheat{}_memory_search_size = {}\n", i, raSize);
             out += std::format("cheat{}_bytes = {}\n", i, c.bytes);
@@ -75,7 +77,7 @@ std::string serializeCheats(std::span<const Cheat> cheats) {
     return out;
 }
 
-std::vector<Cheat> parseCheats(std::string_view text) {
+std::vector<Cheat> parseCheats(std::string_view text, const CheatMemory* memory) {
     std::map<std::string, std::string, std::less<>> values;
     while (!text.empty()) {
         const auto end = text.find('\n');
@@ -99,7 +101,13 @@ std::vector<Cheat> parseCheats(std::string_view text) {
         c.enabled = truthy(values[key("enable")]);
         if (values[key("handler")] == "1") {
             c.ram = true;
-            c.address = number(values[key("address")]).value_or(0);
+            if (const auto address = number(values[key("retroz_address")])) {
+                c.address = *address;
+            } else {
+                const auto offset = number(values[key("address")]).value_or(0);
+                const auto mapped = memory ? memory->address(offset) : std::nullopt;
+                c.address = mapped.value_or(offset);
+            }
             c.value = number(values[key("value")]).value_or(0);
             const auto bytes = number(values[key("bytes")]);
             const auto raSize = number(values[key("memory_search_size")]).value_or(3);
@@ -135,44 +143,98 @@ std::optional<std::vector<Cheat>> parseZsnesCheats(std::span<const std::uint8_t>
     return cheats;
 }
 
-std::optional<std::vector<Cheat>> loadCheats(const std::filesystem::path& path) {
+std::optional<std::vector<Cheat>> loadCheats(const std::filesystem::path& path,
+                                             const CheatMemory* memory) {
     const auto bytes = file::readAll(path);
     if (!bytes) return std::nullopt;
     const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     if (text.find("cheats") != std::string_view::npos) {
-        auto cheats = parseCheats(text);
+        auto cheats = parseCheats(text, memory);
         if (!cheats.empty() || text.find("cheats = 0") != std::string_view::npos) return cheats;
     }
     return parseZsnesCheats(*bytes);
 }
 
-std::string saveCheats(const std::filesystem::path& path, std::span<const Cheat> cheats) {
-    const std::string text = serializeCheats(cheats);
+std::string saveCheats(const std::filesystem::path& path, std::span<const Cheat> cheats,
+                       const CheatMemory* memory) {
+    const std::string text = serializeCheats(cheats, memory);
     const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
     return file::writeAtomic(path, std::span(data, text.size()));
 }
 
-std::vector<std::string> coreCodes(std::span<const Cheat> cheats) {
+std::vector<std::string> coreCodes(std::span<const Cheat> cheats, bool splitParts) {
     std::vector<std::string> codes;
     for (const auto& c : cheats) {
-        if (c.enabled && !c.ram && !c.code.empty()) codes.push_back(c.code);
+        if (!c.enabled || c.ram || c.code.empty()) continue;
+        if (!splitParts) {
+            codes.push_back(c.code);
+            continue;
+        }
+        std::string_view rest = c.code;
+        while (!rest.empty()) {
+            const auto plus = rest.find('+');
+            const auto part = trim(rest.substr(0, plus));
+            if (!part.empty()) codes.emplace_back(part);
+            rest = plus == std::string_view::npos ? std::string_view{} : rest.substr(plus + 1);
+        }
     }
     return codes;
 }
 
-void applyRamCheats(std::span<std::uint8_t> ram, std::span<const Cheat> cheats) {
+void applyRamCheats(const CheatMemory& memory, std::span<const Cheat> cheats) {
     for (const auto& c : cheats) {
-        if (!c.enabled || !c.ram) continue;
-        for (int b = 0; b < c.bytes; ++b) {
-            const std::size_t at = std::size_t{c.address} + static_cast<std::size_t>(b);
-            if (at < ram.size())
-                ram[at] = static_cast<std::uint8_t>(c.value >> (8u * static_cast<unsigned>(b)));
-        }
+        if (c.enabled && c.ram) memory.write(c.address, c.value, c.bytes);
     }
 }
 
-std::uint32_t displayAddress(std::uint32_t offset, bool snes) {
-    return snes ? 0x7E0000u + offset : offset;
+Cheat ramCheat(const CheatMemory& memory, std::size_t offset, std::uint32_t value, int bytes,
+               bool upperOnly) {
+    Cheat c;
+    c.ram = true;
+    c.address = memory.address(offset).value_or(0);
+    c.bytes = std::clamp(bytes, 1, 4);
+    c.value = value;
+    if (upperOnly) {
+        int top = 0; // the highest non-zero byte, counting from the least significant
+        while (top + 1 < c.bytes && (value >> (8u * static_cast<unsigned>(top + 1))) != 0) ++top;
+        c.address += static_cast<std::uint32_t>(memory.bigEndian() ? c.bytes - 1 - top : top);
+        c.value = (value >> (8u * static_cast<unsigned>(top))) & 0xFFu;
+        c.bytes = 1;
+    }
+    return c;
+}
+
+std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system, const Cheat& cheat,
+                                        bool bigEndian) {
+    using systems::SystemId;
+    std::vector<std::string> codes;
+    if (!cheat.ram) return codes;
+    for (int b = 0; b < cheat.bytes; ++b) {
+        const std::uint32_t a = cheat.address + static_cast<std::uint32_t>(b);
+        const int shift = bigEndian ? cheat.bytes - 1 - b : b;
+        const std::uint32_t v = (cheat.value >> (8u * static_cast<unsigned>(shift))) & 0xFFu;
+        switch (system.value_or(SystemId::SNES)) {
+        case SystemId::SNES: codes.push_back(std::format("{:06X}{:02X}", a, v)); break;
+        case SystemId::NES: codes.push_back(std::format("{:04X}:{:02X}", a, v)); break;
+        case SystemId::GB:
+        case SystemId::GBC:
+            // GameShark: type 01, the value, then the address low byte first. Game Boy Color
+            // WRAM banks 2-7 (retroZ's 10000 up) have no address of their own.
+            if (a > 0xFFFF) return {};
+            codes.push_back(std::format("01{:02X}{:02X}{:02X}", v, a & 0xFFu, a >> 8u));
+            break;
+        case SystemId::GBA:
+            codes.push_back(std::format("3{:07X} 00{:02X}", a & 0x0FFFFFFFu, v));
+            break;
+        case SystemId::PSX:
+            codes.push_back(std::format("30{:06X} 00{:02X}", a & 0xFFFFFFu, v));
+            break;
+        case SystemId::N64:
+            codes.push_back(std::format("80{:06X} 00{:02X}", a & 0xFFFFFFu, v));
+            break;
+        }
+    }
+    return codes;
 }
 
 // --- Search ------------------------------------------------------------------------------------
@@ -181,39 +243,46 @@ std::uint32_t CheatSearch::mask() const {
     return bytes_ >= 4 ? 0xFFFFFFFFu : (1u << (8u * static_cast<unsigned>(bytes_))) - 1u;
 }
 
-std::uint32_t CheatSearch::read(std::span<const std::uint8_t> ram, std::uint32_t offset) const {
+std::uint32_t CheatSearch::value(std::span<const std::uint8_t> bytes, std::size_t offset) const {
     std::uint32_t v = 0;
     for (int b = 0; b < bytes_; ++b) {
-        const std::size_t at = std::size_t{offset} + static_cast<std::size_t>(b);
-        if (at < ram.size()) v |= std::uint32_t{ram[at]} << (8u * static_cast<unsigned>(b));
+        const std::size_t at = offset + static_cast<std::size_t>(b);
+        const int shift = bigEndian_ ? bytes_ - 1 - b : b;
+        if (at < bytes.size()) v |= std::uint32_t{bytes[at]} << (8u * static_cast<unsigned>(shift));
     }
     return v;
 }
 
-void CheatSearch::start(std::span<const std::uint8_t> ram, int bytes) {
+void CheatSearch::start(const CheatMemory& memory, int bytes) {
     bytes_ = std::clamp(bytes, 1, 4);
-    previous_.assign(ram.begin(), ram.end());
-    candidates_.assign(ram.size(), 1);
-    minusOne_.assign(ram.size(), 0);
-    // A value can't start in the last bytes-1 bytes.
-    for (std::size_t i = ram.size() >= static_cast<std::size_t>(bytes_ - 1)
-                             ? ram.size() - static_cast<std::size_t>(bytes_ - 1)
-                             : 0;
-         i < ram.size(); ++i) {
-        candidates_[i] = 0;
+    bigEndian_ = memory.bigEndian();
+    previous_ = memory.snapshot();
+    candidates_.assign(previous_.size(), 0);
+    minusOne_.assign(previous_.size(), 0);
+    // A value can't start in the last bytes-1 bytes of a region.
+    std::size_t start = 0;
+    for (const auto& r : memory.regions()) {
+        const auto len = r.data.size();
+        const auto last = static_cast<std::size_t>(bytes_ - 1);
+        if (len > last)
+            std::fill_n(candidates_.begin() + static_cast<std::ptrdiff_t>(start), len - last,
+                        std::uint8_t{1});
+        start += len;
     }
     firstSearch_ = true;
     snapshotPending_ = false;
 }
 
-void CheatSearch::searchExact(std::span<const std::uint8_t> ram, std::uint32_t value) {
+void CheatSearch::searchExact(const CheatMemory& memory, std::uint32_t wanted) {
+    const auto ram = memory.snapshot();
+    if (ram.size() != candidates_.size()) return;
     const std::uint32_t m = mask();
-    value &= m;
+    wanted &= m;
     for (std::size_t i = 0; i < candidates_.size(); ++i) {
         if (!candidates_[i]) continue;
-        const std::uint32_t v = read(ram, static_cast<std::uint32_t>(i));
-        const bool exact = v == value;
-        const bool lessOne = ((v + 1) & m) == value;
+        const std::uint32_t v = value(ram, i);
+        const bool exact = v == wanted;
+        const bool lessOne = ((v + 1) & m) == wanted;
         if (firstSearch_) {
             candidates_[i] = exact || lessOne;
             minusOne_[i] = !exact && lessOne;
@@ -226,11 +295,13 @@ void CheatSearch::searchExact(std::span<const std::uint8_t> ram, std::uint32_t v
     waiting_ = true;
 }
 
-void CheatSearch::searchCompare(std::span<const std::uint8_t> ram, Compare compare) {
+void CheatSearch::searchCompare(const CheatMemory& memory, Compare compare) {
+    const auto ram = memory.snapshot();
+    if (ram.size() != candidates_.size()) return;
     for (std::size_t i = 0; i < candidates_.size(); ++i) {
         if (!candidates_[i]) continue;
-        const std::uint32_t now = read(ram, static_cast<std::uint32_t>(i));
-        const std::uint32_t before = previous(static_cast<std::uint32_t>(i));
+        const std::uint32_t now = value(ram, i);
+        const std::uint32_t before = value(previous_, i);
         bool keep = false;
         switch (compare) {
         case Compare::Greater: keep = now > before; break;
@@ -244,8 +315,9 @@ void CheatSearch::searchCompare(std::span<const std::uint8_t> ram, Compare compa
     waiting_ = true;
 }
 
-void CheatSearch::snapshot(std::span<const std::uint8_t> ram) {
-    if (ram.size() == previous_.size()) std::ranges::copy(ram, previous_.begin());
+void CheatSearch::snapshot(const CheatMemory& memory) {
+    auto ram = memory.snapshot();
+    if (ram.size() == previous_.size()) previous_ = std::move(ram);
     snapshotPending_ = false;
 }
 

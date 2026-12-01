@@ -72,7 +72,7 @@ These were captured from the running app (the Linux AppImage with its bundled Sn
 - 100 savestate slots (`.zst`, `.zs1`–`.z99`) with thumbnails and the F3 picker; auto-save state.
 - Rewind, fast-forward, slow motion, frame advance and ZSNES's emulation-speed steps.
 - On-screen messages, FPS counter and clock, in ZSNES's fonts and positions.
-- Cheats: RetroArch `.cht` files, ZSNES binary cheat files, Game Genie/PAR codes through the core, and ZSNES's RAM cheat search.
+- Cheats on every system: Game Genie, Pro Action Replay, GameShark, Action Replay and CodeBreaker codes, checked before they reach the core; ZSNES's RAM cheat search over each system's RAM; RetroArch `.cht` files and ZSNES binary cheat files.
 - Snapshots to PNG or BMP.
 
 **Video**
@@ -228,7 +228,7 @@ Display modes are 1×–6× native windows and ratio-preserving or stretched ful
 - **Savestates.** F2 saves and F4 loads the current slot; F3 opens the picker with thumbnails. There are 100 slots per game, in ten levels of ten, named as in ZSNES (`.zst`, `.zs1`…`.zs9`, `.z10`…`.z99`), plus an automatic state (`.zss`) when AUTO STATE SAVE/LOAD is on. GAME → SAVE STATE, OPEN STATE and PICK STATE do the same from the GUI. States carry a thumbnail, a timestamp and the core version.
 - **Rewind.** Bind a rewind key under CONFIG → SAVES; retroZ then keeps a state every few frames (ZSNES's REWIND interval) and steps back one per press.
 - **Speed.** Fast-forward and slow motion (held or toggled, with ZSNES's ratios), ZSNES's 59 emulation speeds, pause and frame advance.
-- **Cheats.** CHEAT → ADD CODE takes Game Genie, Pro Action Replay and other codes the core understands. CHEAT → SEARCH is ZSNES's RAM search (exact value or comparative, 1–4 bytes, decimal or hex); found addresses become cheats. Cheats are saved per game as RetroArch-format `.cht` files, and ZSNES's binary cheat files load too.
+- **Cheats.** CHEAT → ADD CODE takes each system's usual codes (Game Genie and PAR on SNES; Game Genie, PAR and RAM codes on NES; Game Genie and GameShark on Game Boy; GameShark, Action Replay and CodeBreaker on GBA; GameShark on PlayStation and N64) and refuses a mistyped one. CHEAT → SEARCH is ZSNES's RAM search (exact value or comparative, 1–4 bytes, decimal or hex) over the system's RAM, with its own addresses and the matching code; found addresses become cheats. Cheats are saved per game as RetroArch-format `.cht` files, and ZSNES's binary cheat files load too. Formats and details: [docs/cheats.md](docs/cheats.md).
 
 ## Files and folders
 
@@ -424,6 +424,8 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 |---|---|
 | [docs/config.md](docs/config.md) | Every `retroz.cfg` setting |
 | [docs/input.md](docs/input.md) | Default controls for each system |
+| [docs/cheats.md](docs/cheats.md) | Cheat code formats, CHEAT SEARCH and its RAM per system |
+| [docs/backlog.md](docs/backlog.md) | Quality-of-life backlog |
 | [docs/hw-render.md](docs/hw-render.md) | How hardware-rendered cores are hosted |
 | [docs/packaging.md](docs/packaging.md) | The AppImage, bundled cores, CI and releases |
 | [docs/zsnes-reference/gui.md](docs/zsnes-reference/gui.md) | How the GUI port maps to ZSNES's source |

@@ -2,6 +2,7 @@
 // assets/zsnes/PROVENANCE.md).
 #include "gui/screens/CheatScreens.h"
 
+#include "emu/CheatCodes.h"
 #include "gui/Gui.h"
 #include "gui/screens/Screens.h"
 
@@ -17,8 +18,10 @@ using widgets::inArea;
 
 namespace {
 
-constexpr int kListRows = 12; // visible list rows
-constexpr int kRowHeight = 7; // pixels per row
+constexpr int kListRows = 12;           // visible list rows
+constexpr int kRowHeight = 7;           // pixels per row
+constexpr std::size_t kCodeColumn = 12; // characters of the CODE column
+constexpr std::size_t kMaxCode = 64;    // characters ADD CODE takes (ZSNES: 14)
 
 std::string upperCase(std::string s) {
     std::ranges::transform(s, s.begin(),
@@ -26,13 +29,18 @@ std::string upperCase(std::string s) {
     return s;
 }
 
-// DisplayGUICheatConv: "CODE         TGL DESCRIPTION", with a RAM cheat's code shown as
-// address=value.
-std::string cheatRow(const emu::Cheat& c, bool snes) {
-    std::string code = c.ram ? std::format("{:06X}={:0{}X}", emu::displayAddress(c.address, snes),
-                                           c.value, c.bytes * 2)
-                             : upperCase(c.code);
-    code.resize(12, ' ');
+// A cheat's code as the list shows it; a RAM cheat's as address=value.
+std::string codeText(const emu::Cheat& c, int addressDigits) {
+    return c.ram ? std::format("{:0{}X}={:0{}X}", c.address, addressDigits, c.value, c.bytes * 2)
+                 : upperCase(c.code);
+}
+
+// DisplayGUICheatConv: "CODE         TGL DESCRIPTION". retroZ: codes too long for the column
+// end in "..".
+std::string cheatRow(const emu::Cheat& c, int addressDigits) {
+    std::string code = codeText(c, addressDigits);
+    if (code.size() > kCodeColumn) code = code.substr(0, kCodeColumn - 2) + "..";
+    code.resize(kCodeColumn, ' ');
     return std::format("{} {} {}", code, c.enabled ? "ON " : "OFF", c.description.substr(0, 18));
 }
 
@@ -54,15 +62,39 @@ void CheatScreen::opened(Gui& gui) {
 void CheatScreen::draw(Gui& gui, WindowPainter& p) {
     const auto* list = gui.host().cheats();
     const int count = list ? static_cast<int>(list->size()) : 0;
-    const bool snes = gui.host().snesAddresses();
+    const auto memory = gui.host().cheatMemory();
+    const int digits = memory.empty() ? 6 : memory.addressDigits();
 
     p.text(6, 13, "CODE          TGL DESCRIPTION");
     p.text(6, 132, "ENTER CODE:");
     p.text(6, 143, "DESCRIPTION:");
-    p.text(11, 154, "VALID CODES: GAME GENIE, PAR, AND GF");
-    p.text(11, 164, "NOTE: YOU MAY HAVE TO RESET THE GAME");
-    p.text(11, 172, "AFTER ENTERING THE CODE. REMEMBER TO");
-    p.text(11, 180, "INSERT THE \"-\" FOR GAME GENIE CODES.");
+    // retroZ: the formats of the running system (ZSNES: GAME GENIE, PAR, AND GF), and the full
+    // code of a selected cheat too long for its column.
+    const auto system = gui.gameInfo().systemId;
+    p.text(11, 154, std::format("VALID CODES: {}", emu::codeFormats(system)));
+    const std::string selected = focus_ == 0 && list && cursor_ < count
+                                     ? codeText((*list)[static_cast<std::size_t>(cursor_)], digits)
+                                     : std::string{};
+    if (selected.size() > kCodeColumn) {
+        p.text(11, 164, "SELECTED CODE:");
+        p.textGreen(11, 172, toGuiText(selected.substr(0, 36)));
+        if (selected.size() > 36) {
+            const std::string rest = selected.substr(36);
+            p.textGreen(11, 180, toGuiText(rest.size() > 36 ? rest.substr(0, 34) + ".." : rest));
+        }
+    } else {
+        p.text(11, 164, "NOTE: YOU MAY HAVE TO RESET THE GAME");
+        if (!system || system == systems::SystemId::SNES || system == systems::SystemId::GB ||
+            system == systems::SystemId::GBC) {
+            p.text(11, 172, "AFTER ENTERING THE CODE. REMEMBER TO");
+            p.text(11, 180, "INSERT THE \"-\" FOR GAME GENIE CODES.");
+        } else {
+            p.text(11, 172, "AFTER ENTERING THE CODE. JOIN THE");
+            p.text(11, 180,
+                   system == systems::SystemId::NES ? "PARTS OF A CODE WITH \"+\"."
+                                                    : "LINES OF A CODE WITH \"+\".");
+        }
+    }
 
     const std::uint8_t base = p.front() ? 217 : 211;
     const int held = gui.pressedButton();
@@ -79,7 +111,7 @@ void CheatScreen::draw(Gui& gui, WindowPainter& p) {
     }
     for (int i = 0; list && i < kListRows && view_ + i < count; ++i) {
         const auto index = static_cast<std::size_t>(view_) + static_cast<std::size_t>(i);
-        const std::string row = toGuiText(cheatRow((*list)[index], snes));
+        const std::string row = toGuiText(cheatRow((*list)[index], digits));
         p.textColor(12, 24 + kRowHeight * i, row, 223);
         p.textColor(11, 23 + kRowHeight * i, row, p.front() ? 221 : 222);
     }
@@ -89,7 +121,7 @@ void CheatScreen::draw(Gui& gui, WindowPainter& p) {
     const std::uint8_t active = p.front() ? 226 : 227;
     p.sunkenBox(82, 129, 172, 136, focus_ == 1 ? active : 167);
     p.sunkenBox(82, 140, 196, 147, focus_ == 2 ? active : 167);
-    p.fieldText(84, 132, toGuiText(code_), -1, focus_ == 1 && cursorOn(gui));
+    p.fieldText(84, 132, toGuiText(code_), 14, focus_ == 1 && cursorOn(gui));
     p.fieldText(84, 143, toGuiText(desc_), -1, focus_ == 2 && cursorOn(gui));
 
     p.checkbox(11, 186, gui.settings().cheats.autoLoad, "AUTO-LOAD .CHT FILE AT GAME LOAD",
@@ -151,9 +183,16 @@ void CheatScreen::add(Gui& gui) {
     // ProcessCheatCode: needs a code and room in the list.
     auto* list = gui.host().cheats();
     if (!list || code_.empty() || list->size() >= emu::kMaxCheats) return;
+    // retroZ: the core wouldn't say if it can't read the code, so check it here.
+    const auto checked = emu::checkCode(gui.gameInfo().systemId, code_);
+    if (!checked) {
+        gui.showMessage("INVALID CODE.");
+        focus_ = 1;
+        return;
+    }
     emu::Cheat cheat;
-    cheat.code = upperCase(code_);
-    cheat.description = desc_;
+    cheat.code = checked->code;
+    cheat.description = desc_.empty() ? checked->type : desc_;
     list->push_back(std::move(cheat));
     code_.clear();
     desc_.clear();
@@ -184,7 +223,7 @@ void CheatScreen::key(Gui& gui, GuiKey key, char character, char upper) {
     gui.resetFlash();
     if (focus_ == 1 || focus_ == 2) {
         std::string& field = focus_ == 1 ? code_ : desc_;
-        const std::size_t limit = focus_ == 1 ? 14 : 18;
+        const std::size_t limit = focus_ == 1 ? kMaxCode : 18;
         if (key == GuiKey::Backspace) {
             if (!field.empty()) field.pop_back();
         } else if (key == GuiKey::Tab || key == GuiKey::Enter) {
@@ -312,23 +351,28 @@ void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
     if (mode_ == 2) {
         // Cheatmodeview: four decimal bytes leave no room for the previous value.
         const bool previous = !(size_ == 3 && base_ == 0);
-        p.text(10, 12, previous ? "ADDR   VALUE     PVALUE" : "ADDR   VALUE");
+        const auto memory = gui.host().cheatMemory();
+        // Columns move right for addresses longer than SNES's six digits.
+        const int pad = std::max(memory.addressDigits() - 6, 0);
+        const std::string gap(static_cast<std::size_t>(pad), ' ');
+        p.text(10, 12, previous ? "ADDR   " + gap + "VALUE     PVALUE" : "ADDR   " + gap + "VALUE");
         p.sunkenBox(5, 20, 171, 108, 167, false);
         const int count = search ? static_cast<int>(search->count()) : 0;
-        const auto ram = gui.host().systemRam();
-        const bool snes = gui.host().snesAddresses();
         if (count > 0) {
             p.listHighlight(5, 171, (cursor_ - view_) * kRowHeight + 22, 7, 224);
             const auto entries = search->results(static_cast<std::size_t>(view_), kListRows);
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 const std::uint32_t a = entries[i];
                 const int y = 24 + kRowHeight * static_cast<int>(i);
-                const std::string addr = std::format("{:06X}", emu::displayAddress(a, snes));
+                const std::string addr =
+                    std::format("{:0{}X}", memory.address(a).value_or(0), memory.addressDigits());
                 for (const auto& [dx, dy, color] :
                      {std::tuple{10, y, std::uint8_t{223}}, std::tuple{11, y - 1, green}}) {
                     p.textColor(dx, dy, addr, color);
-                    p.textColor(dx + 42, dy, format(search->read(ram, a)), color);
-                    if (previous) p.textColor(dx + 102, dy, format(search->previous(a)), color);
+                    p.textColor(dx + 42 + 6 * pad, dy, format(memory.read(a, search->bytes())),
+                                color);
+                    if (previous)
+                        p.textColor(dx + 102 + 6 * pad, dy, format(search->previous(a)), color);
                 }
             }
         }
@@ -341,37 +385,31 @@ void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
     // Cheatmodeadd.
     p.text(5, 20, "ENTER NEW VALUE:");
     p.text(5, 45, "ENTER CHEAT DESCRIPTION:");
-    p.text(5, 70, "PAR CODE EQUIVALENT:");
+    const auto memory = gui.host().cheatMemory();
+    p.text(5, 70, memory.snes() ? "PAR CODE EQUIVALENT:" : "CODE EQUIVALENT:");
+    // The codes the cheat amounts to, one per byte; GBA, PSX and N64 codes need a wider box.
+    std::vector<std::string> codes;
+    if (!input_.empty() && !overValue()) {
+        const auto value =
+            static_cast<std::uint32_t>(std::stoull(input_, nullptr, base_ == 1 ? 16 : 10));
+        const auto cheat = emu::ramCheat(memory, entry_, value, size_ + 1, upperOnly_);
+        codes = emu::codeEquivalent(memory.system(), cheat, memory.bigEndian());
+    }
+    const bool wide = memory.addressDigits() > 6;
     p.checkbox(8, 139, upperOnly_, "USE ONLY UPPER BYTE");
     p.sunkenBox(10, 30, 80, 37);
     p.sunkenBox(10, 55, 126, 62);
-    p.sunkenBox(10, 80, 80, 120);
+    p.sunkenBox(10, 80, wide ? 96 : 80, 120);
     p.button(60, 155, 120, 167, "RETURN", held == 56, base, 0, 1);
     p.button(130, 155, 160, 167, "ADD", held == 57, base, 0, 1);
     p.text(5, 130, "MAX VALUE:");
     p.text(71, 130, format(maxValue()));
     valueField(12, 31, box_ == 0 && cursorOn(gui));
     p.textGreen(13, 57, toGuiText(desc_ + (box_ == 1 && cursorOn(gui) ? "_" : "")));
-    // The PAR codes the cheat amounts to (SNES only): one per byte, or the top byte alone.
-    if (!input_.empty() && !overValue() && gui.host().snesAddresses()) {
-        std::uint32_t value =
-            static_cast<std::uint32_t>(std::stoull(input_, nullptr, base_ == 1 ? 16 : 10));
-        std::uint32_t address = emu::displayAddress(entry_, true);
-        int bytes = size_ + 1;
-        if (upperOnly_) {
-            bytes = 1;
-            while (value > 0xFF) {
-                value >>= 8;
-                ++address;
-            }
-        }
-        for (int b = 0; b < bytes; ++b) {
-            const std::string code =
-                std::format("{:06X}{:02X}", address + static_cast<unsigned>(b),
-                            (value >> (8u * static_cast<unsigned>(b))) & 0xFFu);
-            p.textColor(13, 84 + 9 * b, code, 223);
-            p.textColor(12, 83 + 9 * b, code, green);
-        }
+    for (std::size_t b = 0; b < codes.size(); ++b) {
+        const int y = 84 + 9 * static_cast<int>(b);
+        p.textColor(13, y, codes[b], 223);
+        p.textColor(12, y - 1, codes[b], green);
     }
 }
 
@@ -379,7 +417,7 @@ void CheatSearchScreen::start(Gui& gui) {
     // CheatCodeSearchInit.
     auto* search = gui.host().cheatSearch();
     if (!search) return;
-    search->start(gui.host().systemRam(), size_ + 1);
+    search->start(gui.host().cheatMemory(), size_ + 1);
     if (type_ == 1) search->setWaiting();
     input_.clear();
     compare_ = 0;
@@ -390,14 +428,14 @@ void CheatSearchScreen::runSearch(Gui& gui) {
     // CheatCodeSearchProcess.
     auto* search = gui.host().cheatSearch();
     if (!search || search->waiting()) return;
-    const auto ram = gui.host().systemRam();
+    const auto memory = gui.host().cheatMemory();
     if (type_ == 0) {
         if (input_.empty() || overValue()) return;
         search->searchExact(
-            ram, static_cast<std::uint32_t>(std::stoull(input_, nullptr, base_ == 1 ? 16 : 10)));
+            memory, static_cast<std::uint32_t>(std::stoull(input_, nullptr, base_ == 1 ? 16 : 10)));
         input_.clear();
     } else {
-        search->searchCompare(ram, static_cast<emu::CheatSearch::Compare>(compare_));
+        search->searchCompare(memory, static_cast<emu::CheatSearch::Compare>(compare_));
     }
     cursor_ = view_ = 0;
 }
@@ -405,20 +443,9 @@ void CheatSearchScreen::runSearch(Gui& gui) {
 void CheatSearchScreen::addCheat(Gui& gui) {
     auto* list = gui.host().cheats();
     if (!list || input_.empty() || overValue() || list->size() >= emu::kMaxCheats) return;
-    std::uint32_t value =
+    const auto value =
         static_cast<std::uint32_t>(std::stoull(input_, nullptr, base_ == 1 ? 16 : 10));
-    emu::Cheat cheat;
-    cheat.ram = true;
-    cheat.address = entry_;
-    cheat.bytes = size_ + 1;
-    if (upperOnly_) {
-        cheat.bytes = 1;
-        while (value > 0xFF) {
-            value >>= 8;
-            ++cheat.address;
-        }
-    }
-    cheat.value = value;
+    auto cheat = emu::ramCheat(gui.host().cheatMemory(), entry_, value, size_ + 1, upperOnly_);
     cheat.description = desc_;
     list->push_back(std::move(cheat));
     gui.host().cheatsChanged();
