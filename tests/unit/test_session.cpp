@@ -322,3 +322,24 @@ TEST_CASE("rumble from the core reaches the input source, and stops on unload") 
     session.unload();
     CHECK(std::get<2>(input.rumbles.back()) == 0); // everything stopped
 }
+
+TEST_CASE("core messages reach the message line; status lines don't") {
+    TempDir dir;
+    emu::Session s{{dir / "saves", dir / "system", dir / "tmp"}};
+    std::vector<std::string> shown;
+    s.onMessage = [&](std::string_view text, unsigned) { shown.emplace_back(text); };
+    retro_message_ext status{};
+    status.msg = "Layout 1/2";
+    status.duration = 60;
+    status.target = RETRO_MESSAGE_TARGET_OSD;
+    status.type = RETRO_MESSAGE_TYPE_STATUS;
+    for (int frame = 0; frame < 3; ++frame)
+        CHECK(s.onEnvironment(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &status));
+    CHECK(shown.empty());
+
+    retro_message_ext note = status;
+    note.msg = "Saved";
+    note.type = RETRO_MESSAGE_TYPE_NOTIFICATION;
+    CHECK(s.onEnvironment(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &note));
+    CHECK(shown == std::vector<std::string>{"Saved"});
+}

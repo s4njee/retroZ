@@ -20,10 +20,15 @@ python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
 "$APPIMAGE" --version
 
 status=0
-for rom in loop.sfc loop.nes loop.gb loop.gba; do
+for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds; do
     log="$WORK/${rom}.log"
     if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
         echo "FAIL $rom: retroZ exited with an error" >&2
+        cat "$log" >&2
+        status=1
+    elif grep -q "Error screen initialized" "$log"; then
+        # melonDS DS loads a ROM it can't run and shows an error screen instead.
+        echo "FAIL $rom: the core showed its error screen" >&2
         cat "$log" >&2
         status=1
     elif ! grep -E "Core: .*/usr/lib/retroz/cores/[a-z0-9_]+_libretro\.so" "$log"; then

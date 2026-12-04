@@ -29,6 +29,7 @@ const std::vector<System>& table() {
          "n64",
          {"z64", "n64", "v64"},
          {"mupen64plus_next", "parallel_n64"}},
+        {SystemId::NDS, "Nintendo DS", "nds", {"nds", "dsi", "ids"}, {"melondsds", "desmume"}},
     };
     return systems;
 }
@@ -51,7 +52,7 @@ bool isSnesHeader(std::span<const std::uint8_t> bytes, std::size_t offset, unsig
 } // namespace
 
 bool System::handheld() const {
-    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA;
+    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA || id == SystemId::NDS;
 }
 
 std::filesystem::path System::dataSubdirectory() const {
@@ -76,9 +77,15 @@ std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
     if (matches(bytes, 0, "\x40\x12\x37\x80")) return "n64";
 
     // Cartridge logo prefixes, paired with the fixed GBA header byte or the GB model flag.
-    if (bytes.size() >= 0xC0 && bytes[0xB2] == 0x96 &&
-        matches(bytes, 4, "\x24\xFF\xAE\x51\x69\x9A\xA2\x21\x3D\x84\x82\x0A\x84\xE4\x09\xAD")) {
+    constexpr std::string_view kNintendoLogo =
+        "\x24\xFF\xAE\x51\x69\x9A\xA2\x21\x3D\x84\x82\x0A\x84\xE4\x09\xAD";
+    if (bytes.size() >= 0xC0 && bytes[0xB2] == 0x96 && matches(bytes, 4, kNintendoLogo)) {
         return "gba";
+    }
+    // Nintendo DS: the same logo at 0xC0, and its fixed CRC (0xCF56) at 0x15C.
+    if (bytes.size() >= 0x160 && bytes[0x15C] == 0x56 && bytes[0x15D] == 0xCF &&
+        matches(bytes, 0xC0, kNintendoLogo)) {
+        return "nds";
     }
     if (bytes.size() >= 0x150 &&
         matches(bytes, 0x104,
@@ -134,6 +141,8 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "FCEUmm" || libraryName == "Gambatte") return "GPLV2";
     if (libraryName == "SameBoy") return "MIT";
     if (libraryName == "mGBA") return "MPLV2";
+    if (libraryName == "melonDS DS") return "GPLV3";
+    if (libraryName == "DeSmuME") return "GPLV2";
     return {};
 }
 

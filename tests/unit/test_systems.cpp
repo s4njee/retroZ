@@ -12,13 +12,13 @@ using retroz::platform::Os;
 using retroz::test::bytes;
 using retroz::test::TempDir;
 
-TEST_CASE("extensions route all seven systems") {
+TEST_CASE("extensions route all eight systems") {
     using enum systems::SystemId;
     const std::pair<const char*, systems::SystemId> extensions[] = {
         {"sfc", SNES}, {"smc", SNES}, {"swc", SNES}, {"fig", SNES}, {"bs", SNES}, {"nes", NES},
         {"fds", NES},  {"unf", NES},  {"unif", NES}, {"gb", GB},    {"gbc", GBC}, {"cgb", GBC},
         {"gba", GBA},  {"cue", PSX},  {"chd", PSX},  {"pbp", PSX},  {"m3u", PSX}, {"iso", PSX},
-        {"z64", N64},  {"n64", N64},  {"v64", N64}};
+        {"z64", N64},  {"n64", N64},  {"v64", N64},  {"nds", NDS},  {"dsi", NDS}};
     for (const auto& [ext, id] : extensions) {
         const auto* s = systems::forExtension(ext);
         REQUIRE(s);
@@ -53,6 +53,15 @@ TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") 
     CHECK(systems::sniffExtension(gba).empty());
     gba[0xB2] = 0x96;
     CHECK(systems::sniffExtension(gba) == "gba");
+
+    // Nintendo DS: the same logo at 0xC0 and its CRC, 0xCF56, at 0x15C.
+    std::vector<std::uint8_t> nds(0x200);
+    std::ranges::copy(gbaLogo, nds.begin() + 0xC0);
+    CHECK(systems::sniffExtension(nds).empty());
+    nds[0x15C] = 0x56;
+    nds[0x15D] = 0xCF;
+    CHECK(systems::sniffExtension(nds) == "nds");
+    CHECK(systems::forExtension("nds")->handheld());
 
     for (const auto pvdOffset : {16 * 2048, 16 * 2352 + 16, 16 * 2352 + 24}) {
         std::vector<std::uint8_t> disc(static_cast<std::size_t>(pvdOffset) + 512);

@@ -34,6 +34,8 @@ Layout layoutFor(std::optional<SystemId> system) {
     case SystemId::PSX: return {{{0x80000000, 0x80200000}}, 0x80000000};
     case SystemId::N64:
         return {{}, 0x80000000, std::endian::native == std::endian::little ? 3u : 0u};
+    // Main RAM (4 MB; melonDS DS maps its mirrors and the ARM9's TCMs too).
+    case SystemId::NDS: return {{{0x02000000, 0x02400000}}, 0x02000000};
     }
     return {};
 }

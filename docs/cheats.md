@@ -1,7 +1,7 @@
 # Cheats
 
 retroZ has ZSNES's CHEAT menu on every system it runs: SNES, NES, Game Boy, Game Boy Color, Game
-Boy Advance, PlayStation and Nintendo 64. There are two ways to cheat:
+Boy Advance, PlayStation, Nintendo 64 and Nintendo DS. There are two ways to cheat:
 
 - **Type in a code** you found somewhere: Game Genie, Pro Action Replay, GameShark, Action
   Replay or CodeBreaker, whichever the system uses.
@@ -54,6 +54,7 @@ The line under the boxes lists the formats the running system takes:
 | Game Boy Advance | GameShark, Action Replay, CodeBreaker | `0123ABCD 4567EF01`, `3200A4C3 0063` |
 | PlayStation | GameShark | `8009C6E4 0FFF` |
 | Nintendo 64 | GameShark | `8033B21E 0064` |
+| Nintendo DS | Action Replay DS | `22123456 00000063` |
 
 **Codes with several lines.** Some codes are more than one line, for example an N64 "moon
 jump" with an activator line. Type the lines on one row joined with `+`:
@@ -215,6 +216,7 @@ other systems get the parts together, because a later line can depend on an earl
 | Game Boy Advance | mGBA | GameShark / Action Replay (8 + 8 digits), CodeBreaker (8 + 4) |
 | PlayStation | SwanStation | GameShark (8 + 4), any number of lines |
 | Nintendo 64 | Mupen64Plus-Next | GameShark (8 + 4), including `D0`/`D1` activators |
+| Nintendo DS | melonDS DS | Action Replay DS (8 + 8), any number of lines |
 
 **RAM cheats** are written by retroZ into the game's RAM before every frame, as ZSNES did.
 
@@ -231,6 +233,7 @@ The RAM comes from the core's memory map (`SET_MEMORY_MAPS`) or its
 | Game Boy Advance | EWRAM, IWRAM | `02000000`–`0203FFFF`, `03000000`–`03007FFF` | CodeBreaker `32001234 0063` |
 | PlayStation | main RAM | `80000000`–`801FFFFF` | GameShark `30012345 0063` |
 | Nintendo 64 | RDRAM | `80000000`–`807FFFFF` | GameShark `80123456 0063` |
+| Nintendo DS | main RAM | `02000000`–`023FFFFF` | Action Replay DS `22123456 00000063` |
 
 Values of 2–4 bytes are little-endian, except on the N64, where they are big-endian like the
 console. Mupen64Plus keeps RDRAM in host-order 32-bit words; retroZ reads and writes it in the
@@ -244,9 +247,9 @@ offset (RetroArch's, or older retroZ files) are read through the same RAM layout
 
 - `tests/unit/test_cheats.cpp`: code checking for every format, the RAM layouts built from each
   core's memory map, N64 byte order, code equivalents, `.cht` files and the search.
-- `tests/unit/test_core_cheats.cpp`: runs snes9x, Mesen, gambatte and mGBA on small ROMs written
-  by the test, which copy bytes every frame so the test sees what the game reads. It checks
-  Game Genie ROM patches, RAM-write and `+`-joined codes, switching codes off, codes after a
+- `tests/unit/test_core_cheats.cpp`: runs snes9x, Mesen, gambatte, mGBA and melonDS DS on small
+  ROMs written by the test, which copy bytes every frame so the test sees what the game reads. It checks
+  Game Genie ROM patches (not on the DS, which has no Game Genie), RAM-write and `+`-joined codes, switching codes off, codes after a
   reset and a savestate load, and retroZ's RAM cheats. It needs the cores, so the packaging
   build runs it after `tools/fetch-cores.py`:
 

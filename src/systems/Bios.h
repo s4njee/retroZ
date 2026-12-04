@@ -15,7 +15,7 @@ struct BiosFile {
     SystemId system;
     std::string_view file;   // lowercase; looked up without regard to case
     std::string_view region; // as the BIOS window shows it
-    std::string_view md5;
+    std::string_view md5;    // empty: any dump will do (DS firmware)
     bool required; // the system needs one of its required files; optional ones add accuracy
 };
 

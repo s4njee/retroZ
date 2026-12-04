@@ -193,6 +193,7 @@ void Session::unload() {
     system_ = nullptr;
     inputLabels_.clear();
     memoryMaps_.clear();
+    lastStatus_.clear();
     disc_ = {};
     if (gRumbleInput == input_ && input_) {
         for (unsigned port = 0; port < 5; ++port) {
@@ -533,6 +534,15 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
     case envId(RETRO_ENVIRONMENT_SET_MESSAGE_EXT): {
         const auto* msg = static_cast<const retro_message_ext*>(data);
+        if (msg && msg->msg && msg->type == RETRO_MESSAGE_TYPE_STATUS) {
+            // Status lines (melonDS DS's "Layout 1/2") come every frame and are meant for a
+            // corner of their own, which ZSNES's message line isn't: log them when they change.
+            if (lastStatus_ != msg->msg) {
+                lastStatus_ = msg->msg;
+                log::debug("[core status] {}", lastStatus_);
+            }
+            return true;
+        }
         if (msg && msg->msg) {
             log::info("[core message] {}", msg->msg);
             // Log-only messages (target LOG) and progress bars aren't for the screen.

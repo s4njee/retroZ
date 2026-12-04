@@ -48,6 +48,7 @@ namespace {
 
 // ZSNES's GUI is 256x224; the default window is 3x that.
 constexpr int kBaseWidth = 256;
+constexpr int kTitleBarAllowance = 48; // points kept free for window decorations
 constexpr int kBaseHeight = 224;
 
 void showError(const Options& options, const std::string& message) {
@@ -634,8 +635,30 @@ int App::runWindowed() {
         const int height = session.loaded() && geometry.base_height > 0
                                ? static_cast<int>(geometry.base_height)
                                : kBaseHeight;
+        // A tall picture (the DS's two screens, 256x384) can't always take the mode's scale:
+        // use the largest that fits the desktop, leaving room for the title bar.
+        SDL_Rect usable{};
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(sdl.window);
+        if (display != 0 && SDL_GetDisplayUsableBounds(display, &usable)) {
+            const int fit = std::min(usable.w / width, (usable.h - kTitleBarAllowance) / height);
+            if (fit >= 1 && fit < scale) {
+                log::info("{}x scale doesn't fit the {}x{} desktop; using {}x", scale, usable.w,
+                          usable.h, fit);
+                scale = fit;
+            }
+        }
         if (!SDL_SetWindowSize(sdl.window, width * scale, height * scale)) {
             log::warn("Could not resize the window: {}", SDL_GetError());
+        }
+        // Keep the resized window on the desktop.
+        int x = 0, y = 0;
+        if (usable.w > 0 && SDL_GetWindowPosition(sdl.window, &x, &y)) {
+            const int nx =
+                std::clamp(x, usable.x, std::max(usable.x, usable.x + usable.w - width * scale));
+            const int ny = std::clamp(
+                y, usable.y + kTitleBarAllowance / 2,
+                std::max(usable.y + kTitleBarAllowance / 2, usable.y + usable.h - height * scale));
+            if (nx != x || ny != y) SDL_SetWindowPosition(sdl.window, nx, ny);
         }
     };
 
@@ -946,6 +969,9 @@ int App::runWindowed() {
     int frames = 0;
     video::Rect guiViewport;
     bool cursorHidden = false;
+    // Where the game was last drawn (drawable pixels), for the mouse as a touchscreen.
+    video::Rect gameRect{};
+    bool pointerDown = false;
     std::uint64_t guiClockNs = SDL_GetTicksNS();
 
     // Maps a window position (in points) to GUI coordinates. GUI row 0 is never shown, so the
@@ -1118,6 +1144,20 @@ int App::runWindowed() {
             }
             input.handleEvent(event);
             const bool guiWasVisible = life.guiVisible();
+            // In game, the mouse over the picture is libretro's pointer (the DS touchscreen):
+            // the primary button touches.
+            if (!guiWasVisible && (event.type == SDL_EVENT_MOUSE_MOTION ||
+                                   event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                                   event.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
+                const Uint8 primary =
+                    settings.gui.swapMouseButtons ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+                const bool motion = event.type == SDL_EVENT_MOUSE_MOTION;
+                if (!motion && event.button.button == primary) pointerDown = event.button.down;
+                const float density = SDL_GetWindowPixelDensity(sdl.window);
+                const float x = (motion ? event.motion.x : event.button.x) * density;
+                const float y = (motion ? event.motion.y : event.button.y) * density;
+                input.setPointer(input::pointerAt(gameRect, x, y, pointerDown));
+            }
             if (guiWasVisible) {
                 handleGuiEvent(event);
                 if (!running) break;
@@ -1275,7 +1315,8 @@ int App::runWindowed() {
                 session.autosave(std::chrono::steady_clock::now(),
                                  std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
-            drawFiltered(presenter, drawableWidth, drawableHeight, gameViewport());
+            gameRect = gameViewport();
+            drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
             if (session.loaded()) {
                 const std::tm local = platform::localTime(std::time(nullptr));
                 if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {

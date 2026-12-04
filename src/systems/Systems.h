@@ -12,7 +12,7 @@
 
 namespace retroz::systems {
 
-enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64 };
+enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS };
 
 struct System {
     SystemId id;

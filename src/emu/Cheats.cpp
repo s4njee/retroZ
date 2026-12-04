@@ -232,6 +232,9 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
         case SystemId::N64:
             codes.push_back(std::format("80{:06X} 00{:02X}", a & 0xFFFFFFu, v));
             break;
+        case SystemId::NDS: // Action Replay DS type 2: an 8-bit write
+            codes.push_back(std::format("2{:07X} 000000{:02X}", a & 0x0FFFFFFFu, v));
+            break;
         }
     }
     return codes;

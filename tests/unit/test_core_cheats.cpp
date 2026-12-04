@@ -13,8 +13,8 @@
 //                             for B or B2 shows up in B' / B2'
 //   D  <- C                   a retroZ RAM cheat on C shows up in D
 //
-// PlayStation and N64 need a BIOS or boot code that can't be written here; docs/cheats.md has
-// their manual checklist.
+// The DS has no Game Genie; its ROM's code runs from RAM. PlayStation and N64 need a BIOS or
+// boot code that can't be written here; docs/cheats.md has their manual checklist.
 #include "TestUtil.h"
 #include "emu/CheatCodes.h"
 #include "emu/Cheats.h"
@@ -189,6 +189,92 @@ std::vector<std::uint8_t> gbaRom() {
     return rom;
 }
 
+// Nintendo DS: the ARM9 runs from main RAM (loaded from the cartridge at boot); the ARM7 waits
+// for VBlank interrupts.
+// The "ROM byte" is in the ARM9's own image, now in RAM, so there's no Game Genie check.
+std::vector<std::uint8_t> ndsRom() {
+    std::vector<std::uint8_t> rom(128 * 1024);
+    const auto put = [&](std::size_t at, std::uint32_t word) {
+        for (unsigned b = 0; b < 4; ++b) rom[at + b] = static_cast<std::uint8_t>(word >> (8u * b));
+    };
+    const std::string_view title = "RZCHEATTEST";
+    std::ranges::copy(title, rom.begin());
+    // ARM9: 0x200 bytes from 0x200 to 0x02000000; ARM7: 0x100 bytes from 0x400 to 0x02380000.
+    // Both before 0x4000, as homebrew has them.
+    put(0x20, 0x200);
+    put(0x24, 0x02000000);
+    put(0x28, 0x02000000);
+    put(0x2C, 0x200);
+    put(0x30, 0x400);
+    put(0x34, 0x02380000);
+    put(0x38, 0x02380000);
+    put(0x3C, 0x100);
+    put(0x80, static_cast<std::uint32_t>(rom.size()));
+    put(0x84, 0x4000);
+    // The ARM7 takes the VBlank interrupt, as every game's does: melonDS runs Action Replay
+    // codes there, as the real cartridge did by hooking the ARM7's VBlank handler.
+    const std::size_t arm7 = 0x400;
+    const auto ldr = [&](std::size_t at, unsigned rd, unsigned pool) { // LDR rd, [PC, #...]
+        put(arm7 + at,
+            0xE59F0000u | (rd << 12u) | static_cast<std::uint32_t>(0x80 + 4 * pool - (at + 8)));
+    };
+    ldr(0x00, 0, 0);              // r0 = the IRQ handler's address slot
+    ldr(0x04, 1, 1);              // r1 = handler
+    put(arm7 + 0x08, 0xE5801000); // STR r1, [r0]
+    ldr(0x0C, 0, 2);              // r0 = DISPSTAT
+    put(arm7 + 0x10, 0xE3A01008); // MOV r1, #8 (VBlank interrupt on)
+    put(arm7 + 0x14, 0xE1C010B0); // STRH r1, [r0]
+    ldr(0x18, 0, 3);              // r0 = IE
+    put(arm7 + 0x1C, 0xE3A01001); // MOV r1, #1 (VBlank)
+    put(arm7 + 0x20, 0xE5801000); // STR r1, [r0]
+    ldr(0x24, 0, 4);              // r0 = IME
+    put(arm7 + 0x28, 0xE5801000); // STR r1, [r0]
+    put(arm7 + 0x2C, 0xE10F0000); // MRS r0, CPSR
+    put(arm7 + 0x30, 0xE3C00080); // BIC r0, r0, #0x80 (interrupts on)
+    put(arm7 + 0x34, 0xE121F000); // MSR CPSR_c, r0
+    put(arm7 + 0x38, 0xEAFFFFFE); // B .
+    ldr(0x3C, 0, 5);              // handler: r0 = IF
+    put(arm7 + 0x40, 0xE3A01001); // MOV r1, #1
+    put(arm7 + 0x44, 0xE5801000); // STR r1, [r0] (acknowledge VBlank)
+    put(arm7 + 0x48, 0xE12FFF1E); // BX LR
+    const std::array<std::uint32_t, 6> arm7Pool{0x0380FFFC, 0x0238003C, 0x04000004,
+                                                0x04000210, 0x04000208, 0x04000214};
+    for (unsigned i = 0; i < arm7Pool.size(); ++i) put(arm7 + 0x80 + 4 * i, arm7Pool[i]);
+    const std::array<std::uint32_t, 8> pool{
+        0x02000100, 0x02100010, // the image's byte -> A
+        0x02100020, 0x02100021, // C -> D
+        0x02100030, 0x02100031, // B -> B'
+        0x02100032, 0x02100033, // B2 -> B2'
+    };
+    const std::size_t arm9 = 0x200;
+    std::size_t pc = 0;
+    for (unsigned r = 0; r < 8; ++r, pc += 4)
+        put(arm9 + pc,
+            0xE59F0000u | (r << 12u) | static_cast<std::uint32_t>(0x140 + 4 * r - (pc + 8)));
+    const std::size_t loop = pc;
+    for (unsigned r = 0; r < 8; r += 2) {
+        put(arm9 + pc, 0xE5D08000u | (r << 16u));
+        put(arm9 + pc + 4, 0xE5C08000u | ((r + 1) << 16u));
+        pc += 8;
+    }
+    put(arm9 + pc, 0xEA000000u | (static_cast<std::uint32_t>(
+                                      (static_cast<long>(loop) - static_cast<long>(pc + 8)) / 4) &
+                                  0xFFFFFFu));
+    for (unsigned i = 0; i < 8; ++i) put(arm9 + 0x140 + 4 * i, pool[i]);
+    rom[arm9 + 0x100] = 0x11;
+    // melonDS DS checks the logo's fixed checksum (not the logo); then the header's CRC-16.
+    rom[0x15C] = 0x56;
+    rom[0x15D] = 0xCF;
+    std::uint32_t crc = 0xFFFF;
+    for (std::size_t i = 0; i < 0x15E; ++i) {
+        crc ^= rom[i];
+        for (int bit = 0; bit < 8; ++bit) crc = (crc & 1u) ? (crc >> 1u) ^ 0xA001u : crc >> 1u;
+    }
+    rom[0x15E] = static_cast<std::uint8_t>(crc);
+    rom[0x15F] = static_cast<std::uint8_t>(crc >> 8u);
+    return rom;
+}
+
 // --- The test -----------------------------------------------------------------------------
 
 struct Case {
@@ -231,6 +317,8 @@ TEST_CASE("bundled cores: codes and RAM cheats reach the game on every 2D system
          gbGameGenie(0x0200, 0x22), "015530C0", "016630C0+017732C0"},
         {SystemId::GBA, "mgba", "cheat.gba", gbaRom(), 0x02000010, 0x02000030, 0x03000032,
          0x03000020, 0x02000021, "", "32000030 0055", "32000030 0066+33000032 0077"},
+        {SystemId::NDS, "melondsds", "cheat.nds", ndsRom(), 0x02100010, 0x02100030, 0x02100032,
+         0x02100020, 0x02100021, "", "22100030 00000055", "22100030 00000066+22100032 00000077"},
     };
     const fs::path dir = env;
     TempDir tmp;
@@ -244,15 +332,19 @@ TEST_CASE("bundled cores: codes and RAM cheats reach the game on every 2D system
         const fs::path rom = tmp / t.file;
         REQUIRE(retroz::file::writeAtomic(rom, t.rom).empty());
         emu::Session s{{tmp / "saves", tmp / "system", tmp / "tmp"}};
+        // melonDS's JIT "fast memory" takes segfaults on purpose and handles them itself; the
+        // test framework's crash handler would catch them first.
+        s.setOptionOverride("melonds_jit_fast_memory", "disabled");
         emu::ContentSelection selection;
         REQUIRE(emu::detectContent(rom, selection).empty());
         REQUIRE(s.load(core, rom, &selection).empty());
         REQUIRE(s.system());
         REQUIRE(s.system()->id == t.system);
         run(s, 10);
-        const auto memory = s.cheatMemory();
-        REQUIRE_FALSE(memory.empty());
+        REQUIRE_FALSE(s.cheatMemory().empty());
+        // Built afresh for every read, as the app does: a reset may move the core's RAM.
         const auto at = [&](std::uint32_t address) -> int {
+            const auto memory = s.cheatMemory();
             const auto offset = memory.offset(address);
             return offset ? memory.byte(*offset) : -1;
         };

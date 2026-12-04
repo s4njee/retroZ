@@ -46,6 +46,7 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | Game Boy Advance | mgba | MPL-2.0 |
 | PlayStation | swanstation | GPL-3.0 |
 | Nintendo 64 | mupen64plus_next | GPL-2.0 |
+| Nintendo DS | melondsds | GPL-3.0 |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.
@@ -66,8 +67,8 @@ image with `packaging/linux/build-appimage.sh` (mksquashfs plus the pinned
 `AppImage/type2-runtime` release, checked by SHA-256) and finally runs
 `packaging/linux/smoke-test.sh` on the result.
 
-The smoke test makes four tiny loop-forever ROMs with `tools/make-test-roms.py` (SNES, NES,
-Game Boy and GBA, written from scratch), runs each headless for 120 frames, and checks that the
+The smoke test makes five tiny loop-forever ROMs with `tools/make-test-roms.py` (SNES, NES,
+Game Boy, GBA and DS, written from scratch), runs each headless for 120 frames, and checks that the
 core was loaded from inside the image. With a display it also opens the GUI for 60 frames.
 
 ### CI and releases

@@ -240,8 +240,29 @@ bool InputManager::setRumble(unsigned port, bool strong, std::uint16_t strength)
     return SDL_RumbleGamepad(pad, rumble_[port][1], rumble_[port][0], 5000);
 }
 
+Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down) {
+    Pointer p;
+    if (viewport.width <= 0 || viewport.height <= 0) return p;
+    // The image's left and top edges are -0x7fff, its right and bottom edges 0x7fff.
+    const auto axis = [](float at, int origin, int size) {
+        const float t = (at - static_cast<float>(origin)) / static_cast<float>(size);
+        return std::clamp(t, 0.0f, 1.0f);
+    };
+    const float tx = axis(px, viewport.x, viewport.width);
+    const float ty = axis(py, viewport.y, viewport.height);
+    p.x = static_cast<std::int16_t>(std::lround(tx * 0xFFFE) - 0x7FFF);
+    p.y = static_cast<std::int16_t>(std::lround(ty * 0xFFFE) - 0x7FFF);
+    p.inside = px >= static_cast<float>(viewport.x) &&
+               px < static_cast<float>(viewport.x + viewport.width) &&
+               py >= static_cast<float>(viewport.y) &&
+               py < static_cast<float>(viewport.y + viewport.height);
+    p.down = down;
+    return p;
+}
+
 void InputManager::poll() {
     ports_.fill(PortState{});
+    pointer_ = enabled_ ? pointerLive_ : Pointer{};
     if (!enabled_) return;
 
     ++turboFrame_;
@@ -323,6 +344,20 @@ std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
             return id < kJoypadButtons && (p.buttons & bit(id)) ? 0x7FFF : 0;
         }
         return 0;
+
+    case RETRO_DEVICE_POINTER: {
+        // One mouse, as the first touch; libretro asks it through port 0.
+        if (port != 0 || index != 0) return 0;
+        const bool pressed = pointer_.down && pointer_.inside;
+        switch (id) {
+        case RETRO_DEVICE_ID_POINTER_X: return pointer_.x;
+        case RETRO_DEVICE_ID_POINTER_Y: return pointer_.y;
+        case RETRO_DEVICE_ID_POINTER_PRESSED:
+        case RETRO_DEVICE_ID_POINTER_COUNT: return pressed ? 1 : 0; // one touch, or none
+        case RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN: return pointer_.inside ? 0 : 1;
+        default: return 0;
+        }
+    }
 
     default: return 0;
     }

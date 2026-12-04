@@ -2,6 +2,7 @@
 
 #include "config/Settings.h"
 #include "emu/InputSource.h"
+#include "video/Viewport.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -51,6 +52,17 @@ struct PortState {
     std::array<std::int16_t, 2> triggers{};              // L2, R2 (0..32767)
 };
 
+// libretro's pointer (RETRO_DEVICE_POINTER): where the mouse is over the game image, which a
+// core such as melonDS DS treats as a touchscreen.
+struct Pointer {
+    std::int16_t x = 0, y = 0; // -0x7fff..0x7fff across the image, clamped to its edges
+    bool inside = false;       // over the image (not the bars around it)
+    bool down = false;         // the primary mouse button is held
+};
+
+// The pointer for a mouse at (`px`, `py`), in the same pixels as the game's `viewport`.
+Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down);
+
 // The players' bound keys and gamepad controls, plus SDL gamepads mapped by position onto the
 // port matching their connection order (the first pad is player 1's).
 class InputManager : public emu::InputSource {
@@ -78,6 +90,8 @@ public:
 
     // When disabled (e.g. the GUI is open) every port reads as idle.
     void setEnabled(bool enabled) { enabled_ = enabled; }
+    // The mouse over the game, read by the core at the next poll.
+    void setPointer(const Pointer& pointer) { pointerLive_ = pointer; }
 
     // Ignores every button that is held at the next poll until it is released (used when the
     // GUI closes, so the Enter or Esc that closed it never reaches the game).
@@ -102,6 +116,8 @@ private:
     std::vector<Binding> taps_; // pressed since the last clearTaps()
     std::array<std::array<std::uint16_t, 2>, kMaxPorts> rumble_{}; // [port][weak/strong]
     bool enabled_ = true;
+    Pointer pointerLive_; // from mouse events
+    Pointer pointer_;     // as of the last poll
 };
 
 } // namespace retroz::input

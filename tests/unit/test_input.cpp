@@ -101,6 +101,31 @@ TEST_CASE("gamepad buttons map by position") {
     CHECK(input::retroButtonForGamepadButton(SDL_GAMEPAD_BUTTON_GUIDE) == -1);
 }
 
+TEST_CASE("the mouse over the game is libretro's pointer, clamped and offscreen outside it") {
+    // A 512x768 game image at (100, 0) in a 712x768 window.
+    const retroz::video::Rect game{100, 0, 512, 768};
+    auto p = input::pointerAt(game, 100.0f, 0.0f, true);
+    CHECK(p.x == -0x7FFF);
+    CHECK(p.y == -0x7FFF);
+    CHECK(p.inside);
+    p = input::pointerAt(game, 356.0f, 576.0f, true); // the middle of the bottom screen
+    CHECK(p.x == 0);
+    CHECK(p.y == 0x4000); // three quarters down
+    p = input::pointerAt(game, 612.0f, 768.0f, false);
+    CHECK(p.x == 0x7FFF);
+    CHECK(p.y == 0x7FFF);
+    CHECK_FALSE(p.inside);                           // just past the last pixel
+    p = input::pointerAt(game, 20.0f, 300.0f, true); // the bar on the left
+    CHECK(p.x == -0x7FFF);
+    CHECK_FALSE(p.inside);
+    CHECK_FALSE(input::pointerAt({}, 1.0f, 1.0f, true).inside);
+
+    input::InputManager mgr;
+    mgr.setPointer(input::pointerAt(game, 356.0f, 576.0f, true));
+    // Nothing reaches the core before the next poll.
+    CHECK(mgr.state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0);
+}
+
 TEST_CASE("an idle InputManager reports nothing pressed") {
     input::InputManager mgr; // no SDL init needed until poll()
     CHECK(mgr.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK) == 0);

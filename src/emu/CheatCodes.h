@@ -13,6 +13,8 @@
 //   GBA (mGBA)          GameShark / Action Replay 0123ABCD 4567EF01; CodeBreaker 3200A4C3 0063
 //   PlayStation (SwanStation), N64 (Mupen64Plus)
 //                       GameShark 8009C6E4 0FFF
+//   Nintendo DS (melonDS DS)
+//                       Action Replay DS 22123456 00000063
 //
 // A code may have several parts (lines), joined with "+" as in RetroArch's .cht files; spaces
 // also separate parts where that's unambiguous.

@@ -194,6 +194,7 @@ private:
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
     std::vector<MemoryDescriptor> memoryMaps_;
+    std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line
     retro_disk_control_ext_callback disc_{}; // the plain interface fills the common fields
     std::chrono::steady_clock::time_point lastAutosave_{};
     std::set<unsigned> reportedUnhandled_;

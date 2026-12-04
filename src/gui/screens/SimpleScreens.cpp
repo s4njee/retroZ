@@ -274,7 +274,10 @@ void BiosScreen::draw(Gui& gui, WindowPainter& p) {
     for (std::size_t i = 0; i < manifest.size() && i < status_.size(); ++i) {
         const auto& bios = manifest[i];
         const int y = 54 + 10 * static_cast<int>(i);
-        p.text(11, y, bios.system == systems::SystemId::PSX ? "PSX" : "GBA");
+        p.text(11, y,
+               bios.system == systems::SystemId::PSX   ? "PSX"
+               : bios.system == systems::SystemId::NDS ? "NDS"
+                                                       : "GBA");
         std::string file(bios.file);
         for (char& c : file) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         p.text(35, y, file);
@@ -288,7 +291,7 @@ void BiosScreen::draw(Gui& gui, WindowPainter& p) {
             p.textDisabled(179, y, status);
         }
     }
-    p.text(6, 130, "CHANGE THE FOLDER IN CONFIG > PATHS.");
+    p.text(6, 160, "CHANGE THE FOLDER IN CONFIG > PATHS.");
 }
 
 } // namespace retroz::gui

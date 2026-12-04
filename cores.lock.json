@@ -81,6 +81,18 @@
       "files": {
         "linux-x86_64": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9"
       }
+    },
+    {
+      "name": "melondsds",
+      "license": "GPL-3.0",
+      "source": "https://github.com/JesseTG/melonds-ds",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/JesseTG/melonds-ds/33c48260402865ef77667487528efd5ca7ce1233/LICENSE",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+      },
+      "files": {
+        "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8"
+      }
     }
   ]
 }

@@ -176,6 +176,7 @@ Epics are sized **S** (≤ 3 days), **M** (≤ 2 weeks) or **L** (≤ 1 month) o
 | M7 | Hardware-Rendered Systems | PSX and N64 with GL rendering, BIOS handling, discs, analog input, rumble. | L |
 | M8 | Packaging & Release | Signed and notarized macOS app, Windows build, Linux AppImage, bundled cores. | M |
 | M9 | Fidelity & Polish (v1.0) | Side-by-side fidelity audit against ZSNES, performance pass, documentation. | M |
+| M10 | Nintendo DS | melonDS DS bundled; both screens, mouse as the touchscreen, optional BIOS, cheats. | M |
 
 Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can proceed in parallel with M2 and M3, but their UI stories need M3. M7 needs M1, and needs M6's video pipeline for compositing. M8 can start after M1 for CI artifacts, but finishes after M7.
 
@@ -756,6 +757,37 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 
 **S9.3.2** As a developer, I want architecture and contribution docs.
 - [ ] `docs/architecture.md`, `docs/config.md` and `docs/zsnes-reference/` are complete. A CONTRIBUTING guide covers the golden-image workflow.
+
+---
+
+## M10 — Nintendo DS
+
+**Exit criteria:** A DS game boots from the LOAD GAME window with the bundled core and no BIOS files, plays with keyboard or gamepad, and takes touches from the mouse; cheats, savestates and the GUI work as on the other handhelds.
+
+### E10.1 System and core (S)
+
+**S10.1.1** As a player, I want DS games recognized and started like any other.
+- [x] `SystemId::NDS`: `.nds`, `.dsi`, `.ids`; detected by header too (the Nintendo logo at 0xC0 and its CRC, 0xCF56, at 0x15C). Square pixels and integer scaling, as a handheld.
+- [x] melonDS DS (GPL-3.0) is the default core, DeSmuME the alternate. melonDS DS 1.2.0 from the pinned buildbot 1.22.2 archive is bundled in the AppImage, with its license, pinned in `cores.lock.json`.
+- [x] Games boot without BIOS files (melonDS DS's built-in firmware and FreeBIOS). CONFIG → BIOS lists the optional `bios7.bin` and `bios9.bin` (MD5-checked) and `firmware.bin` (any dump).
+- [x] The window fits the desktop: a mode's scale is lowered when the 256×384 picture wouldn't fit, and the window is kept on screen. This applies to every system.
+- [x] Verified on Linux with *1001 Touch Games* and *GoldenEye 007*: both run at full speed (60.4 fps measured) through menus and briefings.
+
+### E10.2 Touchscreen (M)
+
+**S10.2.1** As a player, I want to touch the bottom screen with the mouse.
+- [x] In game, the mouse over the picture is libretro's `RETRO_DEVICE_POINTER` (−0x7fff…0x7fff across the picture, clamped and flagged offscreen outside it; pressed with the primary button). melonDS DS maps it to the touchscreen for its current layout.
+- [x] Verified by tapping through *1001 Touch Games*' profile screens and GoldenEye's setup screens.
+- [x] Gamepads: the right stick moves melonDS DS's cursor and R2 touches; L2, L3 (microphone) and R3 (next layout) reach the core.
+- [ ] Keyboard bindings for L2, R2, L3 and R3 (the INPUT window has ZSNES's twelve buttons).
+- [ ] The libretro microphone interface (melonDS DS substitutes silence without it).
+
+### E10.3 Cheats and messages (S)
+
+**S10.3.1** As a player, I want cheats and core messages to work on the DS like elsewhere.
+- [x] Action Replay DS codes (lines of two 8-digit words) are checked and passed to melonDS DS. CHEAT SEARCH covers the 4 MB of main RAM at `02000000`; the code equivalent is an Action Replay type-2 write.
+- [x] `test_core_cheats.cpp` runs melonDS DS on a DS ROM it writes (ARM9 copying bytes, ARM7 taking VBlank interrupts, which is when melonDS runs Action Replay codes) and checks codes, joined codes, RAM cheats, reset and savestates.
+- [x] Core status lines (`SET_MESSAGE_EXT` type STATUS, melonDS DS's every-frame "Layout 1/2") stay off ZSNES's message line and are logged only when they change.
 
 ---
 

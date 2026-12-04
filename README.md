@@ -5,7 +5,7 @@
 # retroZ
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64, all behind the blue ZSNES GUI.
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64 and Nintendo DS, all behind the blue ZSNES GUI.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -16,9 +16,9 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 
 
 </div>
 
-retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation is done by [libretro](https://www.libretro.com/) cores, so the same interface plays seven systems. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
+retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation is done by [libretro](https://www.libretro.com/) cores, so the same interface plays eight systems. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
 
-> **Status:** NES, SNES, Game Boy, Game Boy Color and Game Boy Advance are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble, but have not yet been verified with the real cores. A Linux AppImage is built by CI; Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI; the DS touchscreen works with the mouse. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble, but have not yet been verified with the real cores. A Linux AppImage is built by CI; Windows and macOS packages are next. See the [roadmap](#roadmap).
 
 ## Contents
 
@@ -42,7 +42,7 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 
 ## Screenshots
 
-These were captured from the running app (the Linux AppImage with its bundled Snes9x core) playing Chrono Trigger.
+These were captured from the running app: the Linux AppImage with its bundled Snes9x core playing Chrono Trigger, and melonDS DS playing GoldenEye 007.
 
 | | |
 |---|---|
@@ -52,6 +52,7 @@ These were captured from the running app (the Linux AppImage with its bundled Sn
 | <img src="docs/screenshots/input.png" width="400" alt="INPUT DEVICE window"><br>**INPUT.** Five players, keyboard or gamepad, turbo and diagonal keys, per-game bindings. | <img src="docs/screenshots/core-options.png" width="400" alt="CORE OPTIONS window"><br>**CORE OPTIONS.** The core's own settings, with descriptions, in ZSNES style. |
 | <img src="docs/screenshots/cheat-search.png" width="400" alt="CHEAT SEARCH window"><br>**CHEAT SEARCH.** ZSNES's exact and comparative RAM search; results become cheats. | <img src="docs/screenshots/slot-picker.png" width="400" alt="Savestate slot picker"><br>**F3 slot picker.** 100 savestate slots with thumbnails, drawn in ZSNES's 8×8 game font. |
 | <img src="docs/screenshots/reset-confirm.png" width="400" alt="RESET GAME confirmation"><br>**Dialogs.** RESET, state confirmation and the rest behave like ZSNES, keyboard shortcuts included. | <img src="docs/screenshots/about.png" width="400" alt="ABOUT window"><br>**ABOUT.** Shows the version, the running core and its license. |
+| <img src="docs/screenshots/ds-game.png" width="267" alt="GoldenEye 007 on the Nintendo DS, both screens"><br>**Nintendo DS.** Both screens, stacked; click the bottom one with the mouse to touch it. | <img src="docs/screenshots/ds-gui.png" width="400" alt="The GAME menu over a paused DS game"><br>**The GUI over a DS game.** The same menus, over both screens. |
 
 <p align="center"><img src="docs/screenshots/state-saved.png" width="384" alt="STATE 0 SAVED message"><br><em>On-screen messages use ZSNES's font, position and timing: F2 shows "STATE 0 SAVED."</em></p>
 
@@ -64,7 +65,7 @@ These were captured from the running app (the Linux AppImage with its bundled Sn
 - 54 golden images (menus, windows, widgets, effects, fonts) are compared pixel for pixel in CI, so the GUI can't drift.
 
 **Playing**
-- Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` files.
+- Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA, DS and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` files.
 - Accurate pacing to the core's frame rate, dynamic audio rate control, vsync and adaptive sync.
 - Battery saves per system, per-game input bindings, a 10-game recent list, drag and drop.
 - IPS, UPS and BPS patches (translations, hacks) applied automatically when a game loads, without changing the file.
@@ -80,6 +81,11 @@ These were captured from the running app (the Linux AppImage with its bundled Sn
 **Video**
 - ZSNES's filter set as GLSL shaders: 2xSaI, Super Eagle, Super 2xSaI, HQ2x/3x/4x, NTSC, scanlines (25%, 50%, full), grayscale, gamma, bilinear.
 - Native 1×–6× window sizes, ratio-preserving or stretched fullscreen, 4:3 aspect correction and integer scaling.
+
+**Nintendo DS**
+- Both screens in one window, sized to fit the desktop; melonDS DS's other layouts (side by side, one screen, hybrid) are in CONFIG → CORE OPTS.
+- The mouse is the stylus: the left button touches the bottom screen. A gamepad's right stick works too.
+- No BIOS needed: melonDS DS has free replacements built in, and uses real dumps if you add them.
 
 **Hardware-rendered systems**
 - PlayStation and Nintendo 64 cores render through their own shared OpenGL context and framebuffer.
@@ -99,6 +105,7 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Game Boy Advance | `.gba` | **mgba** (mGBA 0.11) | | optional `gba_bios.bin` |
 | PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
+| Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
 
 Any of these can also be in a `.zip`. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
 
@@ -114,6 +121,7 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |
 | swanstation | GPL-3.0 | [libretro/swanstation](https://github.com/libretro/swanstation) |
 | mupen64plus_next | GPL-2.0 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
+| melondsds | GPL-3.0 | [JesseTG/melonds-ds](https://github.com/JesseTG/melonds-ds) |
 
 ### Where retroZ looks for cores
 
@@ -205,6 +213,7 @@ retroz [options] [rom]
 | P | Pause |
 | 6 | Panic: back to normal speed |
 | Alt+Enter | Fullscreen |
+| Mouse (Nintendo DS) | The left button on the bottom screen touches it (with SWAP L/R MBUTTONS, the right one) |
 
 Rewind, slow motion, frame advance, snapshots, the FPS counter, the clock, volume, gamma and disc control can all be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS. Every shortcut and its message is listed in [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md); default bindings for each system are in [docs/input.md](docs/input.md).
 
@@ -430,6 +439,7 @@ RETROZ_UPDATE_GOLDEN=1 ./build/linux-debug/tests/retroz_tests -tc='golden*'   # 
 | M7 | PlayStation and Nintendo 64: hardware rendering, BIOS, discs, analog, rumble | Built; verification with real cores open |
 | M8 | Packaging: Linux AppImage, Windows zip, signed macOS app, release automation | Linux done; Windows and macOS next |
 | M9 | Fidelity audit against ZSNES, performance, v1.0 | Planned |
+| M10 | Nintendo DS: melonDS DS, touchscreen, BIOS, cheats | Done on Linux |
 
 The full plan, with every story and its acceptance criteria, is in [plan.md](plan.md).
 
@@ -458,4 +468,4 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 
 retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
 
-retroZ does not include or download any games. Screenshots show Chrono Trigger (© 1995 Square) for illustration.
+retroZ does not include or download any games. Screenshots show Chrono Trigger (© 1995 Square) and GoldenEye 007 (© 2010 Activision) for illustration.

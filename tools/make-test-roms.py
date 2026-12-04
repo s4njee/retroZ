@@ -4,8 +4,10 @@
 Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR
 
-Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy) and loop.gba.
-Each is a valid header plus a single branch-to-self instruction. They are written from
+Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba and
+loop.nds (Nintendo DS). Each is a valid header plus a single branch-to-self instruction (two
+for the DS: one per CPU). The DS ROM has the logo's fixed checksum but no Nintendo logo;
+melonDS DS boots it directly. They are written from
 scratch for retroZ's packaging tests and contain no third-party code or data.
 """
 
@@ -64,6 +66,35 @@ def gba():
     return bytes(rom)
 
 
+def crc16(data):
+    """The DS header checksum: CRC-16 with the reflected polynomial 0xA001, start 0xFFFF."""
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def nds():
+    rom = bytearray(128 * 1024)
+    rom[0x00:0x0C] = b"RETROZ LOOP\0"
+    rom[0x0C:0x10] = b"RZLE"  # game code
+    rom[0x10:0x12] = b"00"  # maker
+    rom[0x14] = 0x00  # 128 KiB cartridge
+    arm9, arm7 = 0x200, 0x300  # before 0x4000, as homebrew has it (no secure area)
+    # ROM offset, entry, RAM address, size: each CPU's code is one "B ." at its entry.
+    struct.pack_into("<IIII", rom, 0x20, arm9, 0x02000000, 0x02000000, 4)
+    struct.pack_into("<IIII", rom, 0x30, arm7, 0x02380000, 0x02380000, 4)
+    struct.pack_into("<II", rom, 0x80, len(rom), 0x4000)  # used ROM size, header size
+    struct.pack_into("<I", rom, arm9, 0xEAFFFFFE)
+    struct.pack_into("<I", rom, arm7, 0xEAFFFFFE)
+    # melonDS DS checks the logo's checksum field, a fixed value, though not the logo itself.
+    struct.pack_into("<H", rom, 0x15C, 0xCF56)
+    struct.pack_into("<H", rom, 0x15E, crc16(rom[0:0x15E]))
+    return bytes(rom)
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -71,7 +102,7 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
-                       ("loop.gba", gba())):
+                       ("loop.gba", gba()), ("loop.nds", nds())):
         (out / name).write_bytes(data)
 
 

@@ -27,7 +27,7 @@ constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188
                                                160, 244, 200, 150, 244, 244, 200};
 constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191, 40,
                                                170, 150, 190, 42,  40,  42,  190, 190, 120,
-                                               100, 190, 168, 180, 190, 145, 150};
+                                               100, 190, 168, 180, 190, 175, 150};
 
 std::size_t index(WindowId id) { return static_cast<std::size_t>(id); }
 

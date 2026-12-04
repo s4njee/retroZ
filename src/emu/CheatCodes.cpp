@@ -138,6 +138,14 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
         for (const auto& [part, valueSize] : *found) parts.push_back(part);
         return join(std::move(parts), "GAMESHARK");
     }
+    case SystemId::NDS: {
+        // Action Replay DS: lines of two 8-digit words (melonDS DS's AREngine).
+        const auto found = pairs(toks, {8});
+        if (!found) return std::nullopt;
+        std::vector<std::string> parts;
+        for (const auto& [part, valueSize] : *found) parts.push_back(part);
+        return join(std::move(parts), "ACTION REPLAY");
+    }
     }
     if (!single) return std::nullopt;
     std::string type;
@@ -159,6 +167,7 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     case SystemId::GBA: return "GS, AR AND CODEBREAKER";
     case SystemId::PSX:
     case SystemId::N64: return "GAMESHARK";
+    case SystemId::NDS: return "ACTION REPLAY DS";
     }
     return {};
 }

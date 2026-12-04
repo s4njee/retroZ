@@ -330,6 +330,11 @@ TEST_CASE("codes are checked and normalized per system") {
     CHECK(code(SystemId::N64, "8033B21E0064") == "8033B21E 0064 [GAMESHARK]");
     CHECK(code(SystemId::N64, "8033B21E 00640") == "invalid");
     CHECK(code(SystemId::PSX, "C2A6-D4DD") == "invalid");
+    // Nintendo DS: Action Replay DS, lines of two 8-digit words.
+    CHECK(code(SystemId::NDS, "94000130 FFFB0000+02000100 0000FFFF") ==
+          "94000130 FFFB0000+02000100 0000FFFF [ACTION REPLAY]");
+    CHECK(code(SystemId::NDS, "2212345600000063") == "22123456 00000063 [ACTION REPLAY]");
+    CHECK(code(SystemId::NDS, "22123456 0063") == "invalid");
     // An unknown system: anything goes to the core as typed.
     CHECK(code(std::nullopt, "whatever 1") == "WHATEVER 1 [CODE]");
     CHECK(code(SystemId::SNES, "  ") == "invalid");
@@ -342,4 +347,22 @@ TEST_CASE("codes are checked and normalized per system") {
     CHECK(emu::coreCodes(cheats, true) ==
           std::vector<std::string>{"AEUZZAZE", "SXIOPO", "0075:09"});
     CHECK(emu::coreCodes(cheats, false).front() == "AEUZZAZE+SXIOPO");
+}
+
+TEST_CASE("cheat memory: the DS's main RAM from melonDS DS's map, and Action Replay codes") {
+    std::vector<std::uint8_t> main(4u << 20u), itcm(0x8000);
+    // melonDS DS maps main RAM (with mirrors over 16 MB), the ITCM and the DTCM.
+    const std::vector<emu::MemoryDescriptor> maps{
+        {RETRO_MEMDESC_SYSTEM_RAM, main.data(), 0, 0x02000000, main.size()},
+        {RETRO_MEMDESC_SYSTEM_RAM, itcm.data(), 0, 0x01000000, itcm.size()},
+    };
+    const auto memory = emu::buildCheatMemory(SystemId::NDS, maps, main);
+    REQUIRE(memory.regions().size() == 1);
+    CHECK(memory.regions()[0].address == 0x02000000);
+    CHECK(memory.size() == main.size());
+    CHECK(memory.addressDigits() == 8);
+    const auto lives = emu::ramCheat(memory, 0x123456, 0x63, 1, false);
+    CHECK(lives.address == 0x02123456);
+    CHECK(emu::codeEquivalent(SystemId::NDS, lives, false) ==
+          std::vector<std::string>{"22123456 00000063"});
 }
