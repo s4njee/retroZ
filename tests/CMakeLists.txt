@@ -25,6 +25,7 @@ add_executable(retroz_tests
     unit/test_cheats.cpp
     unit/test_command_line.cpp
     unit/test_content.cpp
+    unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
     unit/test_core_options.cpp
     unit/test_file.cpp
@@ -93,6 +94,12 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME blackbird_tokens
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen-blackbird-tokens.py" --check)
+    # Dolphin's submodule, its lock and externals.txt agree (cores/dolphin/UPDATING.md). Skipped
+    # outside a git checkout.
+    add_test(NAME dolphin_lock
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/update-dolphin.py"
+                --check --offline)
+    set_tests_properties(dolphin_lock PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # --- CLI checks (no window is ever opened) ------------------------------------------------

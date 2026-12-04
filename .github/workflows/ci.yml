@@ -101,6 +101,79 @@ jobs:
             build/${{ matrix.preset }}/*.dll
           if-no-files-found: error
 
+  dolphin:
+    # GameCube and Wii: build the Dolphin core with the same script a player with a checkout
+    # runs (tools/install-dolphin.py), cached by everything that decides what it builds, so
+    # it's only rebuilt when the pin or the build settings change. Windows and macOS are
+    # marked experimental until their first builds pass (docs/dolphin-plan.md, E12.3).
+    name: Dolphin core (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux,   os: ubuntu-24.04,   python: python3, experimental: false }
+          - { name: Windows, os: windows-latest, python: python,  experimental: true }
+          - { name: macOS,   os: macos-latest,   python: python3, experimental: true }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_SDL_DEPS libudev-dev xvfb libgl1-mesa-dri
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Restore the built core
+        id: core
+        uses: actions/cache@v4
+        with:
+          path: dolphin-core
+          key: dolphin-core-${{ runner.os }}-${{ hashFiles('cores/dolphin/dolphin.lock.json', 'cores/dolphin/options.cmake', 'cores/dolphin/externals.txt', 'tools/install-dolphin.py') }}
+
+      - name: Build and install the core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: ${{ matrix.python }} tools/install-dolphin.py --install-to dolphin-core
+
+      - name: Check the core matches the pin
+        run: ${{ matrix.python }} tools/install-dolphin.py --install-to dolphin-core --check
+
+      - name: Upload the configure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dolphin-configure-${{ runner.os }}
+          path: build/dolphin/*/configure.log
+          if-no-files-found: ignore
+
+      - name: Build retroZ
+        if: runner.os == 'Linux'
+        run: |
+          cmake --preset linux-release
+          cmake --build --preset linux-release
+
+      - name: Run a GameCube program with it (Xvfb + Mesa llvmpipe)
+        if: runner.os == 'Linux'
+        run: >-
+          xvfb-run -a -s "-screen 0 1280x1024x24"
+          packaging/linux/dolphin-smoke-test.sh build/linux-release/retroz dolphin-core
+
+  dolphin-pin:
+    name: Dolphin pin
+    runs-on: ubuntu-24.04
+    steps:
+      # The submodule itself isn't needed: the check reads the commit retroZ records for it and
+      # asks GitHub where the tag points (cores/dolphin/UPDATING.md).
+      - uses: actions/checkout@v4
+      - name: Check the submodule, lock and tag agree
+        run: python3 tools/update-dolphin.py --check
+
   format:
     name: clang-format
     runs-on: ubuntu-24.04

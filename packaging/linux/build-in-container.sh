@@ -8,6 +8,13 @@
 # Output in OUT_DIR: build/ (the linux-package tree), cores/, core-licenses/, cache/ (the
 # downloaded core archive) and the AppImage, named $APPIMAGE_NAME (default
 # retroZ-x86_64.AppImage). Set SKIP_DEPS=1 if the packages below are already installed.
+#
+# With WITH_DOLPHIN=1 it also builds the Dolphin core (GameCube and Wii) with GCC 13 and runs a
+# GameCube program with it, into dolphin-build/ and dolphin-core/. The source is mounted
+# read-only, so fetch Dolphin's source on the host first (python3 tools/install-dolphin.py
+# --fetch-only), and give the container more shared memory than Docker's 64 MB default
+# (--shm-size=1g): Dolphin keeps emulated RAM there. The core isn't added to the AppImage until
+# its licenses are collected (docs/dolphin-plan.md, E12.9).
 set -euo pipefail
 
 OUT=$(realpath -m "${1:?usage: build-in-container.sh OUT_DIR}")
@@ -20,7 +27,7 @@ if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends \
         ca-certificates curl git python3 python3-pip software-properties-common gpg-agent \
-        ninja-build p7zip-full squashfs-tools file xvfb xauth libgl1-mesa-dri \
+        ninja-build pkg-config p7zip-full squashfs-tools file xvfb xauth libgl1-mesa-dri \
         libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev \
         libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
         libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
@@ -48,5 +55,18 @@ python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
 RETROZ_CORES_DIR="$OUT/cores" "$OUT/build/tests/retroz_tests" -tc='bundled cores*' 
 packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
 xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
+
+if [[ "${WITH_DOLPHIN:-0}" == 1 ]]; then
+    # git runs here as another user than the one who owns the mounted checkout.
+    git config --global --add safe.directory '*'
+    CC=gcc-13 CXX=g++-13 python3 tools/install-dolphin.py --no-fetch \
+        --build-dir "$OUT/dolphin-build" --install-to "$OUT/dolphin-core"
+    echo "--- dolphin_libretro.so needs:"
+    objdump -p "$OUT/dolphin-core/dolphin_libretro.so" | awk '/NEEDED/ {print "    " $2}'
+    echo "    glibc $(objdump -T "$OUT/dolphin-core/dolphin_libretro.so" |
+        grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+    xvfb-run -a -s "-screen 0 1280x1024x24" \
+        packaging/linux/dolphin-smoke-test.sh "$OUT/build/retroz" "$OUT/dolphin-core"
+fi
 
 if [[ -n "${HOST_UID:-}" ]]; then chown -R "$HOST_UID" "$OUT"; fi

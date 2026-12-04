@@ -15,6 +15,8 @@ Definition of Done follow `plan.md` §4, with `Q<n>` for epics and `SQ<n>.<m>` f
 | [Q7](#q7--game-list-conveniences) | Game-list conveniences | S | 7 |
 | [Q8](#q8--retroachievements) | RetroAchievements | L | 8 |
 | [Q9](#q9--retroarch-shader-presets) | RetroArch shader presets (`.slangp`) | L | 9 |
+| [Q10](#q10--real-wii-remotes) | Real Wii Remotes (after Dolphin, M12) | M | 10 |
+| [Q11](#q11--game-boy-advance-link-for-the-gamecube) | Game Boy Advance link for the GameCube (after Dolphin, M12) | M | 11 |
 
 ---
 
@@ -300,3 +302,42 @@ retroZ draws with OpenGL.
 - [ ] The FPS counter shows when a preset can't hold full speed. Heavy presets are labelled in
       the curated set.
 - [ ] CI runs one preset headlessly on Linux (Mesa) and compares a frame hash.
+
+## Q10 — Real Wii Remotes
+
+Dolphin's plan ([docs/dolphin-plan.md](dolphin-plan.md), M12) covers emulated Wii Remotes
+driven by a mouse and a gamepad. This epic adds real ones. It needs M12's core and CONFIG →
+DEVICES.
+
+**SQ10.1** As a player, I want to play Wii games with my own Wii Remotes.
+- [ ] Find out how the libretro fork exposes Dolphin's real Wii Remote support (its HID and
+      Bluetooth code), and which `Externals/` it needs (hidapi). Record it in the Dolphin plan.
+- [ ] CONFIG → DEVICES offers REAL WII REMOTE for each port, with a SCAN button and a status
+      line (CONNECTED, SEARCHING, NOT FOUND). Golden image.
+- [ ] Pairing works on each OS:
+      - **Linux:** BlueZ. Document the udev rule the AppImage can't install itself.
+      - **Windows:** the system Bluetooth stack.
+      - **macOS:** the Bluetooth usage description in `Info.plist`, and the entitlement under
+        hardened runtime.
+- [ ] Speaker audio and the IR camera work through the real remote. A remote that drops out
+      shows a message and pauses nothing.
+- [ ] Bluetooth passthrough (a USB Bluetooth adapter handed whole to the emulated Wii) is a
+      separate story if wanted: it needs USB permissions on every OS.
+
+## Q11 — Game Boy Advance link for the GameCube
+
+Some GameCube games link to a Game Boy Advance (*The Legend of Zelda: Four Swords Adventures*,
+*Final Fantasy Crystal Chronicles*, *Pokémon Colosseum*). Dolphin emulates the GBA with mGBA,
+which M12 leaves out of the build. This epic adds it. It needs M12's core.
+
+**SQ11.1** As a player, I want to use an emulated GBA as a GameCube controller.
+- [ ] Find out how the libretro fork shows the GBA screens: a frontend has one picture, and
+      Dolphin's Qt frontend opens a window for each GBA. Record the options in the Dolphin
+      plan before building anything.
+- [ ] Build the core with `USE_MGBA` on, and add mGBA's license to the core's licenses.
+- [ ] CONFIG → DEVICES offers GBA for each GameCube port, with the GBA ROM to load in it. A
+      GBA BIOS is optional, as it is for mGBA (CONFIG → BIOS already lists it).
+- [ ] The GBA's own saves go to retroZ's GBA save folder, so the same game played alone keeps
+      them.
+- [ ] Keyboard and gamepad bindings for a GBA port, separate from the GameCube pad's.
+

@@ -106,6 +106,8 @@ public:
     // --- Savestates, cheats and speed (M5) --------------------------------------------------
     // Whether the loaded core can save states (retro_serialize_size() > 0).
     bool supportsStates() const;
+    // retro_serialize_size(), called in the core's GL context; 0 without states.
+    std::size_t stateSize() const;
     // The core's state (retro_serialize). Returns an error message, empty on success.
     std::string serializeState(std::vector<std::uint8_t>& out) const;
     // Restores a state (retro_unserialize). With `keepSram`, the battery save in memory is put
@@ -150,6 +152,7 @@ private:
     bool fastForwarding_ = false;
     std::string systemDirUtf8_;
     std::string saveDirUtf8_;
+    std::string coreAssetsDirUtf8_; // the loaded core's directory
 
     std::unique_ptr<CoreHost> core_;
     Content content_;

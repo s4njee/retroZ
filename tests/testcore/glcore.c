@@ -6,6 +6,9 @@
  * The green is never set while drawing: it is the clear color left in the core's context by
  * context_reset or the end of the previous frame, as cores that cache GL state rely on. If the
  * frontend disturbed the core's context between frames, the top half would come out wrong.
+ *
+ * Its savestate size, like Dolphin's, is worked out with GL: it reports no savestates unless
+ * its own context is current (told apart by that green clear color).
  */
 #include <libretro.h>
 
@@ -18,12 +21,14 @@
 #define GL_COLOR_BUFFER_BIT 0x00004000
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_FRAMEBUFFER 0x8D40
+#define GL_COLOR_CLEAR_VALUE 0x0C22
 
 typedef void (*clear_color_fn)(float, float, float, float);
 typedef void (*clear_fn)(unsigned);
 typedef void (*cap_fn)(unsigned);
 typedef void (*rect_fn)(int, int, int, int);
 typedef void (*bind_fb_fn)(unsigned, unsigned);
+typedef void (*get_floatv_fn)(unsigned, float *);
 
 static retro_environment_t environ_cb;
 static retro_video_refresh_t video_cb;
@@ -35,6 +40,7 @@ static clear_fn gl_clear;
 static cap_fn gl_enable, gl_disable;
 static rect_fn gl_viewport, gl_scissor;
 static bind_fb_fn gl_bind_framebuffer;
+static get_floatv_fn gl_get_floatv;
 static unsigned frames, resets, destroys;
 static uint8_t system_ram[16];
 
@@ -46,6 +52,7 @@ static void context_reset(void) {
     gl_viewport = (rect_fn)hw.get_proc_address("glViewport");
     gl_scissor = (rect_fn)hw.get_proc_address("glScissor");
     gl_bind_framebuffer = (bind_fb_fn)hw.get_proc_address("glBindFramebuffer");
+    gl_get_floatv = (get_floatv_fn)hw.get_proc_address("glGetFloatv");
     gl_clear_color(0.0f, 1.0f, 0.0f, 1.0f);
     ++resets;
 }
@@ -111,7 +118,12 @@ RETRO_API void retro_run(void) {
     video_cb(RETRO_HW_FRAME_BUFFER_VALID, WIDTH, HEIGHT, 0);
 }
 
-RETRO_API size_t retro_serialize_size(void) { return 4; }
+RETRO_API size_t retro_serialize_size(void) {
+    float clear[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (!gl_get_floatv) return 0;
+    gl_get_floatv(GL_COLOR_CLEAR_VALUE, clear);
+    return clear[0] == 0.0f && clear[1] == 1.0f && clear[2] == 0.0f ? 4 : 0;
+}
 RETRO_API bool retro_serialize(void *data, size_t size) {
     if (size < 4) return false;
     memcpy(data, &frames, 4);

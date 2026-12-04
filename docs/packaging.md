@@ -20,7 +20,7 @@ AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unava
 | Path in the image | Contents |
 | --- | --- |
 | `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
-| `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
+| `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
 | `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz and snes_ntsc licenses, and each core's license with a link to its source. |
 | `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |
 
@@ -86,3 +86,33 @@ core was loaded from inside the image. With a display it also opens the GUI for 
    - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
 
 Pull requests run steps 1 and 2 only.
+
+## Dolphin (GameCube and Wii)
+
+Dolphin's libretro core isn't bundled in any package yet: that waits for its licenses to be
+collected ([plan](dolphin-plan.md), E12.9). It's built from source with
+`tools/install-dolphin.py`, the same script a player with a checkout runs, and checked in two
+places:
+
+- **CI:** the `Dolphin core` jobs in `.github/workflows/ci.yml` build it on Linux, Windows and
+  macOS.
+  - **Caching:** the build is cached by everything that decides it: `dolphin.lock.json`,
+    `options.cmake`, `externals.txt` and the script. A cache hit skips the build.
+  - **On Linux:** the job also builds retroZ and runs `packaging/linux/dolphin-smoke-test.sh`
+    under Xvfb. That runs a GameCube test program for 300 frames with the core's OpenGL
+    renderer.
+  - **Windows and macOS:** experimental until their first builds pass.
+- **The packaging container:** `build-in-container.sh` with `WITH_DOLPHIN=1` also builds the
+  core with the container's GCC 13, lists the libraries it needs and runs the smoke test.
+  - **Fetch first:** the container mounts the source read-only, so fetch Dolphin on the host
+    first.
+  - **Shared memory:** Dolphin keeps the emulated RAM in shared memory, so the container needs
+    more than Docker's 64 MB default.
+
+```bash
+python3 tools/install-dolphin.py --fetch-only
+docker run --init --rm --shm-size=1g -v "$PWD:/src:ro" -v "$PWD/build/appimage:/out" -e HOST_UID=$(id -u) -e WITH_DOLPHIN=1 ubuntu:22.04 /src/packaging/linux/build-in-container.sh /out
+```
+
+The core needs only libudev besides the C and C++ runtimes. Its other libraries are Dolphin's
+bundled copies (`cores/dolphin/options.cmake`).

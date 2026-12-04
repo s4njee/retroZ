@@ -1,5 +1,7 @@
 #include "emu/Session.h"
 
+#include "emu/CoreAssets.h"
+
 #include "platform/Platform.h"
 #include "util/Log.h"
 
@@ -93,6 +95,9 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
     std::error_code ec;
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);
     saveDirUtf8_ = platform::pathToUtf8(saveDir);
+
+    coreAssetsDirUtf8_ = platform::pathToUtf8(coreAssetsDir(corePath));
+    if (auto err = mirrorCoreAssets(corePath, dirs_.system); !err.empty()) log::warn("{}", err);
 
     pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise
     options_ = CoreOptions{};
@@ -268,13 +273,19 @@ retro_proc_address_t Session::hwProcAddress(const char* symbol) {
     return gHwHost ? gHwHost->procAddress(symbol) : nullptr;
 }
 
-bool Session::supportsStates() const {
-    return loaded() && core_->api().serialize_size && core_->api().serialize_size() > 0;
+std::size_t Session::stateSize() const {
+    if (!loaded() || !core_->api().serialize_size) return 0;
+    // Some cores work the size out by saving a state (Dolphin does), which can touch their GL
+    // objects, so this runs in the core's context like serialize() does.
+    return inCoreContext([&] { return core_->api().serialize_size(); });
 }
 
+bool Session::supportsStates() const { return stateSize() > 0; }
+
 std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
-    if (!supportsStates()) return "The core doesn't support savestates";
-    out.assign(core_->api().serialize_size(), 0);
+    const std::size_t size = stateSize();
+    if (size == 0) return "The core doesn't support savestates";
+    out.assign(size, 0);
     if (!inCoreContext([&] { return core_->api().serialize(out.data(), out.size()); })) {
         return "The core couldn't save its state";
     }
@@ -371,6 +382,10 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
 
     case envId(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY):
         *static_cast<const char**>(data) = saveDirUtf8_.c_str();
+        return true;
+
+    case envId(RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY):
+        *static_cast<const char**>(data) = coreAssetsDirUtf8_.c_str();
         return true;
 
     case envId(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT): {

@@ -1,0 +1,4 @@
+[submodule "cores/dolphin/source"]
+	path = cores/dolphin/source
+	url = https://github.com/libretro/dolphin
+	shallow = true

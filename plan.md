@@ -110,6 +110,8 @@ retroZ/
 ├── docs/
 │   ├── zsnes-reference/        # Reference screenshots and notes from ZSNES 1.51
 │   └── architecture.md
+├── cores/
+│   └── dolphin/                # Dolphin's source (a submodule), its pin and UPDATING.md (M12)
 ├── assets/
 │   ├── font/                   # ZSNES GUI font (extracted, provenance documented)
 │   ├── palette/
@@ -796,7 +798,9 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 Quality-of-life features (cheats on every system, soft-patching, save safety, per-game
 settings and more) have their own backlog with stories in [docs/backlog.md](docs/backlog.md).
 GUI themes beyond ZSNES's (Blackbird and Win32 Classic) are planned in
-[docs/themes-plan.md](docs/themes-plan.md) as M11.
+[docs/themes-plan.md](docs/themes-plan.md) as M11. GameCube and Wii through Dolphin, built
+from a submodule that can be moved to any Dolphin release tag, are planned in
+[docs/dolphin-plan.md](docs/dolphin-plan.md) as M12.
 
 - Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
 - Rewind, if it isn't in v1.0.

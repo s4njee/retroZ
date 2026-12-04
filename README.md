@@ -389,6 +389,26 @@ ctest --preset macos-debug
 ./build/macos-debug/retroz
 ```
 
+### Dolphin's source
+
+GameCube and Wii support comes from Dolphin, whose source is a git submodule at
+`cores/dolphin/source`, pinned to a Dolphin release. Building retroZ doesn't need it, and a
+plain clone doesn't download it. To install it from a checkout:
+
+```bash
+python3 tools/install-dolphin.py
+```
+
+The script fetches the pinned source (shallow, about 220 MB with its bundled libraries) and
+builds the libretro core with Dolphin's own CMake. It needs git, CMake 3.25+, Ninja and a
+C++23 compiler, and says what's missing. It then installs the core and Dolphin's data into
+your retroZ core folder. Run it again after a `git pull` that moves the pin. `--check` says
+whether the installed core matches the checkout, and `--uninstall` removes it.
+
+It's done on Linux and in progress elsewhere ([plan](docs/dolphin-plan.md), E12.3). Moving
+the pin to another Dolphin release is one command; see
+[cores/dolphin/UPDATING.md](cores/dolphin/UPDATING.md).
+
 ### Presets
 
 | Preset | What it builds |

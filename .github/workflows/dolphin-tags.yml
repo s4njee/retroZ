@@ -1,0 +1,48 @@
+name: Dolphin releases
+
+# Once a week, open an issue when Dolphin has a release tag newer than the one retroZ pins.
+# It never updates by itself: an update needs a build, the tests and a person
+# (cores/dolphin/UPDATING.md).
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  newer:
+    name: Newer Dolphin release tags
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: List release tags newer than the pinned one
+        id: list
+        run: |
+          python3 tools/update-dolphin.py --list --newer > newer.txt
+          cat newer.txt
+          echo "newest=$(head -n1 newer.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Open an issue
+        if: steps.list.outputs.newest != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST: ${{ steps.list.outputs.newest }}
+        run: |
+          title="Dolphin ${NEWEST} is out"
+          if gh issue list --state open --search "\"${title}\" in:title" --json number --jq 'length' | grep -qx 0; then
+            {
+              echo "Dolphin has release tags newer than the one retroZ pins:"
+              echo
+              echo '```'
+              cat newer.txt
+              echo '```'
+              echo
+              echo "To update, follow cores/dolphin/UPDATING.md:"
+              echo '`python3 tools/update-dolphin.py '"${NEWEST}"'`, then build, test and commit.'
+              echo "A tag marked \"not merged by the fork\" needs the --merge steps there."
+            } > body.md
+            gh issue create --title "${title}" --body-file body.md
+          fi

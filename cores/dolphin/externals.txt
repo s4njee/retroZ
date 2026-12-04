@@ -1,0 +1,32 @@
+# The Externals/ submodules of Dolphin that retroZ's build of the core needs, one path per line,
+# relative to cores/dolphin/source. tools/update-dolphin.py initializes exactly these (shallow)
+# and pins their commits in dolphin.lock.json; everything else in Externals/ (prebuilt Qt and
+# FFmpeg for Windows, gtest, Android's libadrenotools, ...) is never downloaded.
+#
+# These are what a portable build (bundled libraries, -DUSE_SYSTEM_LIBS=OFF) with -DLIBRETRO=ON
+# uses on Linux. Windows also needs Externals/wil; macOS needs none of libusb, hidapi or cpp-ipc's
+# platform code but builds them anyway (E12.3).
+Externals/Vulkan-Headers
+Externals/VulkanMemoryAllocator
+Externals/bzip2/bzip2
+Externals/cpp-ipc/cpp-ipc
+Externals/cpp-optparse/cpp-optparse
+Externals/curl/curl
+Externals/enet/enet
+Externals/fmt/fmt
+Externals/glslang/glslang
+Externals/hidapi/hidapi-src
+Externals/imgui/imgui
+Externals/implot/implot
+Externals/libspng/libspng
+Externals/libusb/libusb
+Externals/lz4/lz4
+Externals/minizip-ng/minizip-ng
+Externals/pugixml/pugixml
+Externals/SFML/SFML
+Externals/spirv_cross/SPIRV-Cross
+Externals/tinygltf/tinygltf
+Externals/watcher/watcher
+Externals/xxhash/xxHash
+Externals/zlib-ng/zlib-ng
+Externals/zstd/zstd

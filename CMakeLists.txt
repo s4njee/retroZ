@@ -77,6 +77,7 @@ add_library(retroz_lib STATIC
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/CoreAssets.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
     src/emu/SaveState.cpp
