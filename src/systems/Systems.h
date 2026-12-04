@@ -12,7 +12,7 @@
 
 namespace retroz::systems {
 
-enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS };
+enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS, GameCube, Wii };
 
 struct System {
     SystemId id;
@@ -36,6 +36,18 @@ const System* forExtension(std::string_view extension);
 inline constexpr std::size_t kHeaderBytes = 0x10200;
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes);
 std::string_view sniffFileExtension(const std::filesystem::path& path);
+
+// The system a file belongs to, from its lowercase extension and the start of the file (up to
+// kHeaderBytes). An extension several systems share (.iso, .m3u, .rvz, .dol...) is settled by
+// the header; an unknown one by sniffExtension(). nullptr when nothing matches.
+const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header);
+
+// The system a header shows, for extensions several systems share: PlayStation discs, and
+// GameCube and Wii discs in every container Dolphin reads.
+std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> header);
+
+// A GameCube or Wii disc's title, from a plain image's header (empty for anything else).
+std::string discTitle(std::span<const std::uint8_t> header);
 
 // Extension to use if the core doesn't advertise the original spelling.
 std::string_view alternateExtension(std::string_view extension);

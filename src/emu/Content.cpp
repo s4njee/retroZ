@@ -10,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <random>
 #include <system_error>
@@ -104,8 +105,9 @@ std::string stageContent(const fs::path& tempDir, const fs::path& filename,
 // --- Soft-patching ------------------------------------------------------------------------------
 
 bool discImage(std::string_view ext) {
-    for (const char* disc : {"cue", "bin", "img", "iso", "chd", "pbp", "m3u", "ccd", "mds", "cdi",
-                             "gdi", "toc", "ecm"}) {
+    for (const char* disc :
+         {"cue", "bin", "img", "iso", "chd", "pbp", "m3u", "ccd",  "mds",  "cdi", "gdi",
+          "toc", "ecm", "gcm", "tgc", "rvz", "gcz", "wia", "ciso", "wbfs", "wad"}) {
         if (ext == disc) return true;
     }
     return false;
@@ -227,6 +229,52 @@ fs::path preferCueSheet(const fs::path& path) {
     return path;
 }
 
+namespace {
+
+// The start of a file, enough for systems::systemFor() (never the whole of a disc image).
+std::vector<std::uint8_t> readHeader(const fs::path& path) {
+    std::vector<std::uint8_t> header(systems::kHeaderBytes);
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) return {};
+    stream.read(reinterpret_cast<char*>(header.data()),
+                static_cast<std::streamsize>(header.size()));
+    header.resize(static_cast<std::size_t>(stream.gcount()));
+    return header;
+}
+
+// The first file an .m3u playlist lists, relative to the playlist; empty if none.
+fs::path firstPlaylistEntry(const fs::path& playlist) {
+    std::ifstream stream(playlist);
+    for (std::string line; std::getline(stream, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.empty() || line.front() == '#') continue;
+        const fs::path entry = platform::pathFromUtf8(line);
+        return entry.is_absolute() ? entry : playlist.parent_path() / entry;
+    }
+    return {};
+}
+
+const systems::System* systemOf(const fs::path& path, const std::string& extension) {
+    if (extension == "m3u") {
+        // A playlist belongs to the system of its discs (PlayStation, GameCube or Wii).
+        const fs::path first = firstPlaylistEntry(path);
+        if (!first.empty() && file::extensionLower(first) != "m3u") {
+            if (const auto* s =
+                    systems::systemFor(file::extensionLower(first), readHeader(first))) {
+                if (std::ranges::find(s->extensions, "m3u") != s->extensions.end()) return s;
+            }
+        }
+        return systems::forExtension(extension);
+    }
+    return systems::systemFor(extension, readHeader(path));
+}
+
+bool dolphinSystem(const systems::System* s) {
+    return s && (s->id == systems::SystemId::GameCube || s->id == systems::SystemId::Wii);
+}
+
+} // namespace
+
 std::string detectContent(const fs::path& path, ContentSelection& out) {
     out = {};
     const auto extension = file::extensionLower(path);
@@ -236,10 +284,11 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
     }
     if (extension != "zip") {
         out.extension = extension;
-        out.system = systems::forExtension(extension);
-        if (!out.system) {
+        out.system = systemOf(path, extension);
+        // A file whose extension no system lists was recognized by its header.
+        if (out.system &&
+            std::ranges::find(out.system->extensions, extension) == out.system->extensions.end()) {
             out.extension = systems::sniffFileExtension(path);
-            out.system = systems::forExtension(out.extension);
         }
         return out.system ? std::string{} : std::string(kUnsupportedFile);
     }
@@ -257,6 +306,11 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         if (!system) {
             ext = reader.sniff(i);
             system = systems::forExtension(ext);
+        }
+        if (dolphinSystem(system)) {
+            // A disc is gigabytes: unzipped into memory it would be too big to open.
+            return std::format("{} discs can't be opened from a .zip: unzip it first",
+                               system->name);
         }
         if (system) {
             out = {system, std::move(ext), i, std::move(*zip)};

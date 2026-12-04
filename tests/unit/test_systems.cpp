@@ -5,12 +5,132 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <string_view>
 #include <vector>
 
 namespace systems = retroz::systems;
 using retroz::platform::Os;
 using retroz::test::bytes;
 using retroz::test::TempDir;
+
+namespace {
+
+void put32be(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
+    if (b.size() < at + 4) b.resize(at + 4);
+    for (int i = 0; i < 4; ++i)
+        b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
+}
+
+void put32le(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
+    if (b.size() < at + 4) b.resize(at + 4);
+    for (int i = 0; i < 4; ++i)
+        b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+}
+
+void putText(std::vector<std::uint8_t>& b, std::size_t at, std::string_view text) {
+    if (b.size() < at + text.size()) b.resize(at + text.size());
+    std::ranges::copy(text, b.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+// A plain disc image's first 0x400 bytes: the magic word at 0x1C (GameCube) or 0x18 (Wii).
+std::vector<std::uint8_t> discHeader(bool wii, std::string_view title, std::size_t at = 0) {
+    std::vector<std::uint8_t> b(at + 0x400, 0);
+    putText(b, at, wii ? "RSBE01" : "GALE01");
+    putText(b, at + 0x20, title);
+    put32be(b, at + (wii ? 0x18 : 0x1C), wii ? 0x5D1C9EA3u : 0xC2339F3Du);
+    return b;
+}
+
+// A DOL with one text section; `wii` puts an mfspr r3, HID4 in it.
+std::vector<std::uint8_t> dol(bool wii) {
+    std::vector<std::uint8_t> b(0x120, 0);
+    put32be(b, 0x00, 0x100);
+    put32be(b, 0x48, 0x80003100u);
+    put32be(b, 0x90, 0x20);
+    put32be(b, 0x100, 0x38600000u);          // li r3, 0
+    if (wii) put32be(b, 0x104, 0x7C73FBA6u); // mfspr r3, HID4 (Dolphin's pattern)
+    return b;
+}
+
+const systems::System* system(std::string_view ext, const std::vector<std::uint8_t>& header) {
+    return systems::systemFor(ext, header);
+}
+
+} // namespace
+
+TEST_CASE("GameCube and Wii: the header settles extensions they share with each other and PSX") {
+    using enum systems::SystemId;
+    // Plain images, by their magic words, whatever the extension says.
+    CHECK(system("iso", discHeader(false, "Game"))->id == GameCube);
+    CHECK(system("iso", discHeader(true, "Game"))->id == Wii);
+    CHECK(system("gcm", discHeader(false, "Game"))->id == GameCube);
+    // A PlayStation disc, or anything unrecognized, stays a PlayStation .iso, as before.
+    std::vector<std::uint8_t> psx(16 * 2048 + 64, 0);
+    putText(psx, 16 * 2048,
+            std::string_view("\x01"
+                             "CD001\x01",
+                             7));
+    putText(psx, 16 * 2048 + 8, "PLAYSTATION");
+    CHECK(system("iso", psx)->id == PSX);
+    CHECK(system("iso", std::vector<std::uint8_t>(4096, 0))->id == PSX);
+    CHECK(system("m3u", {})->id == PSX);
+
+    // Containers: RVZ and WIA keep a disc type at 0x48; GCZ a sub-type at 4; CISO the disc's
+    // first block at 0x8000; WBFS is always Wii.
+    for (const char* magic : {"RVZ\x01", "WIA\x01"}) {
+        std::vector<std::uint8_t> b;
+        putText(b, 0, magic);
+        put32be(b, 0x48, 1);
+        CHECK(system("rvz", b)->id == GameCube);
+        put32be(b, 0x48, 2);
+        CHECK(system("wia", b)->id == Wii);
+    }
+    std::vector<std::uint8_t> gcz;
+    put32le(gcz, 0, 0xB10BC001u);
+    put32le(gcz, 4, 1);
+    CHECK(system("gcz", gcz)->id == Wii);
+    put32le(gcz, 4, 0);
+    CHECK(system("gcz", gcz)->id == GameCube);
+    auto ciso = discHeader(true, "Game", 0x8000);
+    putText(ciso, 0, "CISO");
+    CHECK(system("ciso", ciso)->id == Wii);
+    std::vector<std::uint8_t> wbfs;
+    putText(wbfs, 0, "WBFS");
+    CHECK(system("wbfs", wbfs)->id == Wii);
+    CHECK(system("wad", {})->id == Wii);
+    CHECK(system("tgc", {})->id == GameCube);
+
+    // Homebrew: GameCube unless its code reads HID4, as Dolphin decides.
+    CHECK(system("dol", dol(false))->id == GameCube);
+    CHECK(system("dol", dol(true))->id == Wii);
+    std::vector<std::uint8_t> elf(0x100, 0);
+    putText(elf, 0,
+            "\x7F"
+            "ELF");
+    elf[4] = 1;                      // 32-bit
+    elf[5] = 2;                      // big-endian
+    put32be(elf, 0x1C, 0x34);        // program headers
+    elf[0x2D] = 1;                   // one of them
+    put32be(elf, 0x34 + 4, 0x80);    // its offset
+    put32be(elf, 0x34 + 16, 8);      // size
+    put32be(elf, 0x34 + 24, 5);      // flags: readable, executable
+    put32be(elf, 0x80, 0x7C13FBA6u); // mfspr r0, HID4
+    CHECK(system("elf", elf)->id == Wii);
+    put32be(elf, 0x80, 0x60000000u); // nop
+    CHECK(system("elf", elf)->id == GameCube);
+
+    // Disc titles for LOAD GAME.
+    CHECK(systems::discTitle(discHeader(false, "The Legend of Zelda")) == "The Legend of Zelda");
+    CHECK(systems::discTitle(psx).empty());
+
+    // GameCube and Wii saves get folders of their own; Dolphin is their only core.
+    const auto* gc = systems::forExtension("gcm");
+    REQUIRE(gc);
+    CHECK(gc->dataSubdirectory() == "gamecube");
+    CHECK(gc->cores.size() == 1);
+    CHECK(gc->cores.front() == "dolphin");
+    CHECK_FALSE(gc->handheld());
+}
 
 TEST_CASE("extensions route all eight systems") {
     using enum systems::SystemId;

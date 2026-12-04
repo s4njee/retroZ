@@ -14,9 +14,11 @@ namespace retroz::systems {
 namespace {
 
 // The files Beetle PSX and SwanStation document, mGBA's optional GBA BIOS, and melonDS DS's
-// optional DS BIOS and firmware (it has free replacements built in). Firmware dumps differ
-// from console to console, so any firmware.bin counts as found.
-constexpr std::array<BiosFile, 10> kManifest{{
+// optional DS BIOS and firmware (it has free replacements built in), and the GameCube's
+// optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
+// without one). Firmware dumps differ from console to console, so any firmware.bin counts as
+// found; so does any IPL, since there are several revisions of each.
+constexpr std::array<BiosFile, 13> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -27,6 +29,9 @@ constexpr std::array<BiosFile, 10> kManifest{{
     {SystemId::NDS, "bios7.bin", "OPTIONAL", "df692a80a5b1bc90728bc3dfc76cd948", false},
     {SystemId::NDS, "bios9.bin", "OPTIONAL", "a392174eb3e572fed6447e956bde4b25", false},
     {SystemId::NDS, "firmware.bin", "OPTIONAL", "", false},
+    {SystemId::GameCube, "dolphin-emu/sys/gc/usa/ipl.bin", "OPTIONAL", "", false},
+    {SystemId::GameCube, "dolphin-emu/sys/gc/eur/ipl.bin", "OPTIONAL", "", false},
+    {SystemId::GameCube, "dolphin-emu/sys/gc/jap/ipl.bin", "OPTIONAL", "", false},
 }};
 
 std::string lower(std::string s) {
@@ -59,12 +64,24 @@ fs::path findBiosFile(const fs::path& dir, std::string_view file) {
     std::error_code ec;
     fs::path exact = dir / file;
     if (fs::is_regular_file(exact, ec)) return exact;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (lower(platform::pathToUtf8(it->path().filename())) == file && it->is_regular_file(ec)) {
-            return it->path();
+    // Each part of the path (dolphin-emu/sys/gc/usa/ipl.bin), whatever its case.
+    fs::path at = dir;
+    std::string_view rest = file;
+    while (!rest.empty()) {
+        const auto slash = rest.find('/');
+        const std::string_view part = rest.substr(0, slash);
+        rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
+        fs::path next;
+        for (fs::directory_iterator it(at, ec), end; !ec && it != end; it.increment(ec)) {
+            if (lower(platform::pathToUtf8(it->path().filename())) == part) {
+                next = it->path();
+                break;
+            }
         }
+        if (next.empty()) return {};
+        at = next;
     }
-    return {};
+    return fs::is_regular_file(at, ec) ? at : fs::path{};
 }
 
 BiosStatus checkBios(const fs::path& dir, const BiosFile& bios) {

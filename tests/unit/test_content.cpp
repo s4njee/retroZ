@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 #include "emu/Content.h"
 #include "platform/Platform.h"
+#include "systems/Systems.h"
 #include "util/File.h"
 
 #include <doctest.h>
@@ -179,6 +180,39 @@ TEST_CASE("ambiguous and alternate extensions get a core-compatible filename") {
     REQUIRE(retroz::file::writeAtomic(rom, bytes("unknown")).empty());
     CHECK(emu::detectContent(rom, detected) == emu::kUnsupportedFile);
     CHECK_FALSE(detected.system);
+}
+
+TEST_CASE("GameCube and Wii: playlists follow their discs; zipped discs are refused") {
+    TempDir dir;
+    // A GameCube disc header (the magic word at 0x1C) and a playlist listing it.
+    std::vector<std::uint8_t> disc(0x400, 0);
+    disc[0x1C] = 0xC2;
+    disc[0x1D] = 0x33;
+    disc[0x1E] = 0x9F;
+    disc[0x1F] = 0x3D;
+    REQUIRE(retroz::file::writeAtomic(dir / "Game (Disc 1).iso", disc).empty());
+    REQUIRE(
+        retroz::file::writeAtomic(dir / "Game.m3u", bytes("# two discs\r\nGame (Disc 1).iso\r\n"))
+            .empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(dir / "Game.m3u", selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == retroz::systems::SystemId::GameCube);
+    CHECK(selection.extension == "m3u");
+    // The disc itself keeps its .iso extension (never copied or renamed).
+    REQUIRE(emu::detectContent(dir / "Game (Disc 1).iso", selection).empty());
+    CHECK(selection.system->id == retroz::systems::SystemId::GameCube);
+    CHECK(selection.extension == "iso");
+    // A PlayStation playlist stays one.
+    REQUIRE(retroz::file::writeAtomic(dir / "Track.cue", bytes("FILE")).empty());
+    REQUIRE(retroz::file::writeAtomic(dir / "PS.m3u", bytes("Track.cue\n")).empty());
+    REQUIRE(emu::detectContent(dir / "PS.m3u", selection).empty());
+    CHECK(selection.system->id == retroz::systems::SystemId::PSX);
+    // A disc in a zip would have to be unzipped into memory.
+    const auto zip = makeZip({{"Game.rvz", "RVZ"}});
+    REQUIRE(retroz::file::writeAtomic(dir / "Game.zip", zip).empty());
+    CHECK(emu::detectContent(dir / "Game.zip", selection).find("unzip it first") !=
+          std::string::npos);
 }
 
 TEST_CASE("zips without a playable file are rejected") {

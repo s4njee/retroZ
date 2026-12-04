@@ -88,6 +88,22 @@ TEST_CASE("centeredView puts the target mid-list, clamped like GUIGenericJumpTo"
     CHECK(centeredView(1, 2, 5) == 0);
 }
 
+TEST_CASE("internal names: a GameCube or Wii image shows its disc's title") {
+    retroz::test::TempDir dir;
+    std::vector<std::uint8_t> disc(0x400, 0);
+    const std::string title = "Super Test Adventure";
+    std::ranges::copy(title, disc.begin() + 0x20);
+    disc[0x18] = 0x5D; // the Wii's magic word
+    disc[0x19] = 0x1C;
+    disc[0x1A] = 0x9E;
+    disc[0x1B] = 0xA3;
+    REQUIRE(retroz::file::writeAtomic(dir / "game.iso", disc).empty());
+    CHECK(retroz::gui::snesHeaderName(dir / "game.iso") == title);
+    REQUIRE(
+        retroz::file::writeAtomic(dir / "other.iso", std::vector<std::uint8_t>(0x400, 0)).empty());
+    CHECK(retroz::gui::snesHeaderName(dir / "other.iso") == "other.iso");
+}
+
 TEST_CASE("snesHeaderName reads the internal name ZSNES's scoring picks") {
     // A 64 KiB LoROM image with a valid header at 0x7FC0.
     std::vector<std::uint8_t> rom(0x10000, 0);

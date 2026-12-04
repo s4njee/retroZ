@@ -147,6 +147,14 @@ if(NOT MSVC)
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 retroz_set_warnings(retroz_lib)
+# The Dolphin commit this checkout pins, so retroZ can warn about a core installed from another
+# (src/emu/CoreAssets.h).
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/cores/dolphin/dolphin.lock.json" RETROZ_DOLPHIN_LOCK)
+string(JSON RETROZ_DOLPHIN_COMMIT GET "${RETROZ_DOLPHIN_LOCK}" commit)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_SOURCE_DIR}/cores/dolphin/dolphin.lock.json")
+set_source_files_properties(src/emu/CoreAssets.cpp PROPERTIES COMPILE_DEFINITIONS
+                            "RETROZ_DOLPHIN_COMMIT=\"${RETROZ_DOLPHIN_COMMIT}\"")
 
 # ---------------------------------------------------------------------------
 # retroz: the application.

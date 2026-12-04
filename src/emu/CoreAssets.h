@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace retroz::emu {
 
@@ -17,5 +18,12 @@ std::filesystem::path coreAssetsDir(const std::filesystem::path& corePath);
 // an error message, empty when there was nothing to do or the copy worked.
 std::string mirrorCoreAssets(const std::filesystem::path& corePath,
                              const std::filesystem::path& systemDir);
+
+// The Dolphin commit this build's checkout pins (cores/dolphin/dolphin.lock.json), or empty.
+std::string_view pinnedDolphinCommit();
+
+// A warning when the core at `corePath` is a Dolphin core tools/install-dolphin.py installed
+// from another commit than `pinned` (after a `git pull` that moved the pin); empty otherwise.
+std::string staleDolphinWarning(const std::filesystem::path& corePath, std::string_view pinned);
 
 } // namespace retroz::emu

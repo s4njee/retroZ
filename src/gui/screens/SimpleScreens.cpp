@@ -374,12 +374,16 @@ void BiosScreen::draw(Gui& gui, Painter& p) {
     const auto manifest = systems::biosManifest();
     for (std::size_t i = 0; i < manifest.size() && i < status_.size(); ++i) {
         const auto& bios = manifest[i];
-        const int y = 54 + 10 * static_cast<int>(i);
-        p.text(11, y,
-               bios.system == systems::SystemId::PSX   ? "PSX"
-               : bios.system == systems::SystemId::NDS ? "NDS"
-                                                       : "GBA");
+        const int y = 54 + 9 * static_cast<int>(i);
+        const char* system = bios.system == systems::SystemId::PSX        ? "PSX"
+                             : bios.system == systems::SystemId::NDS      ? "NDS"
+                             : bios.system == systems::SystemId::GameCube ? "GC"
+                                                                          : "GBA";
+        p.text(11, y, GuiText::label(system));
+        // The GameCube's IPLs show from their GC folder (USA/IPL.BIN), which the line below
+        // the list names.
         std::string file(bios.file);
+        if (file.starts_with("dolphin-emu/sys/gc/")) file.erase(0, 19);
         for (char& c : file) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         p.text(35, y, file);
         p.text(119, y, bios.region);
@@ -392,7 +396,8 @@ void BiosScreen::draw(Gui& gui, Painter& p) {
             p.textDisabled(179, y, status);
         }
     }
-    p.text(6, 160, "CHANGE THE FOLDER IN CONFIG > PATHS.");
+    p.text(6, 174, "GC FILES GO IN DOLPHIN-EMU/SYS/GC/.");
+    p.text(6, 182, "CHANGE THE FOLDER IN CONFIG > PATHS.");
 }
 
 } // namespace retroz::gui

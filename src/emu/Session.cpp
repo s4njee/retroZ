@@ -97,6 +97,9 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
     saveDirUtf8_ = platform::pathToUtf8(saveDir);
 
     coreAssetsDirUtf8_ = platform::pathToUtf8(coreAssetsDir(corePath));
+    if (auto warning = staleDolphinWarning(corePath, pinnedDolphinCommit()); !warning.empty()) {
+        log::warn("{}", warning);
+    }
     if (auto err = mirrorCoreAssets(corePath, dirs_.system); !err.empty()) log::warn("{}", err);
 
     pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise

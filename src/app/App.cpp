@@ -362,6 +362,14 @@ std::string App::resolveCore(const fs::path& rom, fs::path& core, emu::ContentSe
         return {};
     }
 
+    if (!options_.corePath && preferences.size() == 1 && preferences.front() == "dolphin") {
+        // Dolphin isn't bundled yet; a checkout installs it with one script.
+        return std::format("{} games need Dolphin's core, which isn't installed. From a retroZ "
+                           "checkout, run:\n  python3 tools/install-dolphin.py\nIt builds the "
+                           "core and puts it in {}.",
+                           selection.system->name, platform::pathToUtf8(dataDir_ / "cores"));
+    }
+
     const std::string fileName = systems::coreFileName(preferences.front(), os);
     std::string message = options_.corePath
                               ? std::format("Core {} not found.", forcedName)
@@ -691,7 +699,9 @@ int App::runWindowed() {
         std::optional<video::ScaleMode> backdropMode;
         // PSX and N64 pictures are 4:3 like the SNES's, so their backdrop fills the GUI too.
         const bool fills = loadedSystem && (loadedSystem->id == systems::SystemId::PSX ||
-                                            loadedSystem->id == systems::SystemId::N64);
+                                            loadedSystem->id == systems::SystemId::N64 ||
+                                            loadedSystem->id == systems::SystemId::GameCube ||
+                                            loadedSystem->id == systems::SystemId::Wii);
         if (loadedSystem && loadedSystem->id != systems::SystemId::SNES && !fills) {
             backdropMode =
                 loadedSystem->handheld() ? video::ScaleMode::Integer : video::ScaleMode::AspectFit;
@@ -1289,7 +1299,9 @@ int App::runWindowed() {
         // takes the same 4:3 area the SNES GUI does (with USE 4:3 RATIO on), whatever their
         // resolution; otherwise it fits the window with square pixels.
         const bool threeD = loadedSystem && (loadedSystem->id == systems::SystemId::PSX ||
-                                             loadedSystem->id == systems::SystemId::N64);
+                                             loadedSystem->id == systems::SystemId::N64 ||
+                                             loadedSystem->id == systems::SystemId::GameCube ||
+                                             loadedSystem->id == systems::SystemId::Wii);
         // A high-resolution theme always fits the window with square units, so its text isn't
         // stretched.
         const bool hiResGui = gui.highResolution();

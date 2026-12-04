@@ -20,6 +20,19 @@ TEST_CASE("MD5 matches RFC 1321's test suite") {
     CHECK(retroz::md5Hex(bytes(std::string(56, 'a'))) == "3b0c8ac703f828b04c6c197006d17218");
 }
 
+TEST_CASE("BIOS files in folders are found whatever the case of each folder") {
+    TempDir dir;
+    std::filesystem::create_directories(dir / "Dolphin-Emu/SYS/gc/USA");
+    REQUIRE(
+        retroz::file::writeAtomic(dir / "Dolphin-Emu/SYS/gc/USA/IPL.BIN", bytes("ipl")).empty());
+    const auto found = sys::findBiosFile(dir.path(), "dolphin-emu/sys/gc/usa/ipl.bin");
+    REQUIRE_FALSE(found.empty());
+    CHECK(std::filesystem::equivalent(found, dir / "Dolphin-Emu/SYS/gc/USA/IPL.BIN"));
+    CHECK(sys::findBiosFile(dir.path(), "dolphin-emu/sys/gc/eur/ipl.bin").empty());
+    // The GameCube's IPLs are optional: Dolphin boots games without them.
+    CHECK(sys::hasRequiredBios(dir.path(), retroz::systems::SystemId::GameCube));
+}
+
 TEST_CASE("PSX needs one of its BIOS files; the check ignores case and reports bad dumps") {
     TempDir dir;
     CHECK_FALSE(sys::hasRequiredBios(dir.path(), sys::SystemId::PSX));

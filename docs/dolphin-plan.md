@@ -439,44 +439,76 @@ in CORE OPTIONS. *(Decided 2026-12-03.)*
 
 ### E12.5 Systems, content and the LOAD GAME window (M)
 
+Done on 2026-12-03, except an unclean-exit check (it needs a real game) and the DSP ROM rows.
+
 **S12.5.1** As a player, I want GameCube and Wii games recognized however they're packed.
-- [ ] `SystemId::GameCube` and `SystemId::Wii`, with `dolphin_libretro` as their only core.
-- [ ] Detection reads at most the first 64 KB, never the whole file:
+- [x] `SystemId::GameCube` and `SystemId::Wii`, with `dolphin_libretro` as their only core.
+  Both count as 3D systems for the GUI's backdrop and VIDEO's 4:3 option.
+- [x] Detection reads at most the first 64 KB, never the whole file (`systems::systemFor`):
 
   | Kind | How |
   | --- | --- |
   | Plain disc image (`.iso`, `.gcm`) | GameCube magic `C2339F3D` at 0x1C; Wii magic `5D1C9EA3` at 0x18 |
-  | Containers | RVZ, WIA, GCZ (`B10BC001`), CISO, WBFS magics, then the inner header where the container stores it uncompressed |
-  | `.wad` | Wii |
-  | `.dol`, `.elf` | GameCube unless the ELF or DOL marks a Wii homebrew; whichever it is, the core runs it |
+  | RVZ, WIA | the disc type at 0x48: 1 GameCube, 2 Wii |
+  | GCZ | magic `B10BC001` (little-endian), then the sub-type: 0 GameCube, 1 Wii |
+  | CISO | the disc's first block, at 0x8000 |
+  | WBFS, `.wad` | Wii |
+  | `.dol`, `.elf` | GameCube unless the code reads HID4 (`mfspr`), Dolphin's own test for Wii homebrew |
   | `.tgc` | GameCube |
   | `.m3u` | The first entry's system; PSX keeps its `.m3u` files |
 
-  `.iso` keeps working for other systems' formats: header sniffing decides.
-- [ ] No staging, zip extraction or soft-patching for these systems. Discs are 1.4 to 8.5 GB,
-  and Dolphin has its own patch formats (out of scope). Opening a zipped disc says why it
-  can't.
-- [ ] Unit tests for every format's detection, with tiny synthetic headers written by the
-  test.
+  **Shared extensions:** `.iso` and `.m3u` still mean PlayStation when the header doesn't say
+  otherwise. Before this, a file whose extension retroZ knew was never sniffed. Now any
+  extension several systems share is settled by the header, and the file keeps its own
+  extension, so a disc is never copied or renamed.
+- [x] No staging, zip extraction or soft-patching for these systems: their formats are disc
+  images, which patches skip. Opening a disc in a `.zip` says "GameCube discs can't be opened
+  from a .zip: unzip it first".
+- [x] Unit tests for every format's detection, with tiny synthetic headers written by the test.
+  Also tested: playlists and the zip message (`test_systems.cpp`, `test_content.cpp`).
+- [x] **Checked in the app:** `retroz loop.dol`, with no `--core`, is recognized as GameCube
+  and runs with the installed core.
 
 **S12.5.2** As a player, I want to see game titles in the LOAD GAME window.
-- [ ] For plain GameCube and Wii images, the window's internal-name mode (ZSNES's SNES HEADER
-  NAME) shows the disc's title at 0x20. Containers show the file name.
+- [x] For plain GameCube and Wii images (`.iso`, `.gcm`), the window's internal-name mode (ZSNES's
+  SNES HEADER NAME) shows the disc's title at 0x20. Containers and other files show the file
+  name (`test_file_list.cpp`).
 
 **S12.5.3** As a player, I want my saves where retroZ keeps saves.
-- [ ] Dolphin's `User` folder is `<saves>/<GameCube or Wii>/User`:
+- [x] Dolphin's `User` folder is `<saves>/<gamecube or wii>/User`. This comes from the systems'
+  save subfolders, and was checked in the app.
   - **GameCube:** memory cards (GCI folders, Dolphin's default)
   - **Wii:** the NAND with game saves
-- [ ] retroZ's own SRAM file isn't used for these systems (the core has no SRAM). Saves are
-  flushed by the core and on exit; check what an unclean exit loses.
+- [x] retroZ's own SRAM file isn't used for these systems: the core has no SRAM, and none was
+  written.
+- [ ] Check what an unclean exit loses. This needs a real game that saves.
 
 **S12.5.4** As a player, I want clear BIOS handling, even though nothing is required.
-- [ ] CONFIG → BIOS lists, as optional:
-  - the GameCube IPL for each region, MD5-checked against known dumps
-  - the DSP ROMs (`dsp_rom.bin`, `dsp_coef.bin`); Dolphin ships free replacements
-  - a note that a Wii system menu comes from installing a `.wad`
+- [x] CONFIG → BIOS lists the GameCube IPL for each region as optional, where the core looks for
+  them: `dolphin-emu/Sys/GC/<USA|EUR|JAP>/IPL.bin` in the BIOS folder.
+  - **Lookup:** case-insensitive for each folder in the path.
+  - **The window:** shows them as `USA/IPL.BIN` with a line saying where they go. It is now 13
+    rows long, at 9 pixels a row, and starts at row 20. Goldens `window_bios_*` updated.
+  - **MD5:** any dump counts, as with the DS firmware. There are several IPL revisions per
+    region, and retroZ has no checked list of their hashes yet.
+- [x] **Survives updates:** an IPL the player puts in the `Sys` copy survives updates. The copy's
+  marker lists the files retroZ copied, so anything else in the folder is the player's and is
+  kept when a new Dolphin's `Sys` replaces the old one (`test_core_assets.cpp`).
+- [ ] The DSP ROMs (`dsp_rom.bin`, `dsp_coef.bin`): left out for now. Dolphin ships free
+  replacements in `Sys/GC`, uses HLE by default, and a player's own ROMs would have to go in
+  the `User` folder, which isn't in the BIOS folder.
+- [ ] A note that a Wii system menu comes from installing a `.wad`. There's no room left in the
+  window; it goes in the user docs (E12.9).
 
-  Golden image.
+**Also done here (from E12.3):**
+- **A missing core:** opening a GameCube or Wii game without Dolphin installed says so, with
+  the command to install it (`python3 tools/install-dolphin.py`) and where the core goes. As
+  with every core error, this is a dialog as well as the log.
+- **A stale core:** retroZ is built knowing its checkout's pinned commit, read from
+  `dolphin.lock.json` by CMake. Loading a Dolphin core that `install-dolphin.py` installed from
+  another commit logs a warning saying to run the script again.
+- **Cheat codes:** Gecko and decrypted Action Replay codes (two 8-digit words a line) are
+  accepted for both systems. CHEAT SEARCH over Dolphin's memory is still E12.7's.
 
 ### E12.6 Controllers (L)
 

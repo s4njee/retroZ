@@ -235,6 +235,10 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
         case SystemId::NDS: // Action Replay DS type 2: an 8-bit write
             codes.push_back(std::format("2{:07X} 000000{:02X}", a & 0x0FFFFFFFu, v));
             break;
+        case SystemId::GameCube:
+        case SystemId::Wii: // Gecko 00: an 8-bit write to 80000000 + the address
+            codes.push_back(std::format("00{:06X} 000000{:02X}", a & 0x01FFFFFFu, v));
+            break;
         }
     }
     return codes;

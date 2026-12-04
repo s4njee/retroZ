@@ -2,10 +2,13 @@
 // assets/zsnes/PROVENANCE.md).
 #include "gui/screens/FileList.h"
 
+#include "systems/Systems.h"
 #include "util/File.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <fstream>
 #include <numeric>
 
 namespace fs = std::filesystem;
@@ -121,6 +124,16 @@ std::string snesHeaderName(const fs::path& path) {
     const std::string ext = file::extensionLower(path);
     std::string fileName = platform::pathToUtf8(path.filename());
     if (ext == "zip" || ext == "gz" || ext == "jma" || ext == "7z") return fileName;
+    if (ext == "iso" || ext == "gcm") {
+        // A plain GameCube or Wii image: the title in its disc header (retroZ addition).
+        std::array<std::uint8_t, 0x60> header{};
+        std::ifstream stream(path, std::ios::binary);
+        stream.read(reinterpret_cast<char*>(header.data()), header.size());
+        if (stream.gcount() == static_cast<std::streamsize>(header.size())) {
+            if (auto title = systems::discTitle(header); !title.empty()) return title;
+        }
+        return fileName;
+    }
     if (ext != "sfc" && ext != "smc" && ext != "swc" && ext != "fig" && ext != "bs" &&
         ext != "st" && ext != "mgd" && ext != "ufo" && ext != "gd3" && ext != "gd7" &&
         ext != "dx2" && ext != "048" && ext != "058" && ext != "078" && ext != "1" && ext != "a" &&

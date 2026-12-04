@@ -106,6 +106,7 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
 | Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
+| GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
 
 Any of these can also be in a `.zip`. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
 

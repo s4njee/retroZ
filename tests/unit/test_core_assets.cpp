@@ -55,6 +55,28 @@ TEST_CASE("Dolphin's Sys is copied from beside the core into the system folder o
     CHECK(read(system / "dolphin-emu/Sys/GameSettings/GALE01.ini") == "[Core]");
     CHECK_FALSE(fs::exists(system / "dolphin-emu/Sys/Shaders"));
     CHECK_FALSE(fs::exists(system / "dolphin-emu/Sys.new"));
+
+    // A file the player added (a GameCube IPL) survives the next version's copy.
+    write(system / "dolphin-emu/Sys/GC/USA/IPL.bin", "ipl");
+    write(cores / "dolphin_libretro.json", R"({"commit": "c"})");
+    CHECK(mirrorCoreAssets(core, system).empty());
+    CHECK(read(system / "dolphin-emu/Sys/GC/USA/IPL.bin") == "ipl");
+    CHECK(read(system / "dolphin-emu/Sys/GameSettings/GALE01.ini") == "[Core]");
+}
+
+TEST_CASE("a Dolphin core installed from another commit than the pinned one is reported") {
+    TempDir dir;
+    const fs::path core = dir / "cores/dolphin_libretro.so";
+    write(core, "core");
+    CHECK(retroz::emu::staleDolphinWarning(core, "abc123").empty()); // no stamp: not ours
+    write(dir / "cores/dolphin_libretro.json", R"({"tag": "2609b", "commit": "abc123"})");
+    CHECK(retroz::emu::staleDolphinWarning(core, "abc123").empty());
+    const auto warning = retroz::emu::staleDolphinWarning(core, "def456");
+    CHECK(warning.find("abc123") != std::string::npos);
+    CHECK(warning.find("install-dolphin.py") != std::string::npos);
+    CHECK(retroz::emu::staleDolphinWarning(dir / "cores/snes9x_libretro.so", "def456").empty());
+    // The build knows its checkout's pin.
+    CHECK(retroz::emu::pinnedDolphinCommit().size() == 40);
 }
 
 TEST_CASE("cores without data to mirror, or without it beside them, are left alone") {

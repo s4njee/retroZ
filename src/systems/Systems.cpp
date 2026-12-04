@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <optional>
+#include <string>
 #include <system_error>
+#include <vector>
 
 namespace retroz::systems {
 namespace {
@@ -30,6 +33,17 @@ const std::vector<System>& table() {
          {"z64", "n64", "v64"},
          {"mupen64plus_next", "parallel_n64"}},
         {SystemId::NDS, "Nintendo DS", "nds", {"nds", "dsi", "ids"}, {"melondsds", "desmume"}},
+        // Dolphin reads both consoles' discs in these containers; the header says which.
+        {SystemId::GameCube,
+         "GameCube",
+         "gamecube",
+         {"gcm", "tgc", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
+         {"dolphin"}},
+        {SystemId::Wii,
+         "Wii",
+         "wii",
+         {"wbfs", "wad", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
+         {"dolphin"}},
     };
     return systems;
 }
@@ -49,7 +63,138 @@ bool isSnesHeader(std::span<const std::uint8_t> bytes, std::size_t offset, unsig
            checksum != 0xFFFF && checksum + complement == 0xFFFF;
 }
 
+std::uint32_t be32(std::span<const std::uint8_t> b, std::size_t offset) {
+    if (offset + 4 > b.size()) return 0;
+    return static_cast<std::uint32_t>(b[offset]) << 24u |
+           static_cast<std::uint32_t>(b[offset + 1]) << 16u |
+           static_cast<std::uint32_t>(b[offset + 2]) << 8u |
+           static_cast<std::uint32_t>(b[offset + 3]);
+}
+
+std::uint32_t le32(std::span<const std::uint8_t> b, std::size_t offset) {
+    if (offset + 4 > b.size()) return 0;
+    return static_cast<std::uint32_t>(b[offset]) | static_cast<std::uint32_t>(b[offset + 1]) << 8u |
+           static_cast<std::uint32_t>(b[offset + 2]) << 16u |
+           static_cast<std::uint32_t>(b[offset + 3]) << 24u;
+}
+
+// A GameCube or Wii disc header at `offset`: the magic words at 0x1C and 0x18.
+std::optional<SystemId> discAt(std::span<const std::uint8_t> b, std::size_t offset) {
+    if (be32(b, offset + 0x1C) == 0xC2339F3Du) return SystemId::GameCube;
+    if (be32(b, offset + 0x18) == 0x5D1C9EA3u) return SystemId::Wii;
+    return std::nullopt;
+}
+
+// Dolphin's test for Wii homebrew: code that reads HID4 (mfspr rD, HID4), which only the Wii
+// has. `code` is the program's text.
+bool readsHid4(std::span<const std::uint8_t> code) {
+    for (std::size_t i = 0; i + 4 <= code.size(); i += 4) {
+        if ((be32(code, i) & 0xFC1FFFFFu) == 0x7C13FBA6u) return true;
+    }
+    return false;
+}
+
+// A DOL: seven text sections (offsets at 0x00, sizes at 0x90), all within `header`.
+std::optional<SystemId> dolSystem(std::span<const std::uint8_t> b) {
+    if (b.size() < 0x100) return std::nullopt;
+    bool any = false;
+    for (std::size_t i = 0; i < 7; ++i) {
+        const std::uint32_t offset = be32(b, i * 4);
+        const std::uint32_t size = be32(b, 0x90 + i * 4);
+        if (size == 0) continue;
+        any = true;
+        if (offset >= b.size()) continue; // past what was read: can't tell
+        const std::size_t end = std::min<std::size_t>(b.size(), std::size_t{offset} + size);
+        if (readsHid4(b.subspan(offset, end - offset))) return SystemId::Wii;
+    }
+    return any ? std::optional<SystemId>(SystemId::GameCube) : std::nullopt;
+}
+
+// A big-endian 32-bit PowerPC ELF: its executable segments, as far as they were read.
+std::optional<SystemId> elfSystem(std::span<const std::uint8_t> b) {
+    if (b.size() < 0x34 ||
+        !matches(b, 0,
+                 "\x7F"
+                 "ELF") ||
+        b[4] != 1 || b[5] != 2) {
+        return std::nullopt;
+    }
+    const std::uint32_t phoff = be32(b, 0x1C);
+    const std::size_t count = static_cast<std::size_t>(b[0x2C]) << 8u | b[0x2D];
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t ph = std::size_t{phoff} + i * 32;
+        if (ph + 32 > b.size()) break;
+        const std::uint32_t flags = be32(b, ph + 24);
+        if ((flags & 1u) == 0) continue; // not executable
+        const std::uint32_t offset = be32(b, ph + 4);
+        const std::uint32_t size = be32(b, ph + 16);
+        if (offset >= b.size()) continue;
+        const std::size_t end = std::min<std::size_t>(b.size(), std::size_t{offset} + size);
+        if (readsHid4(b.subspan(offset, end - offset))) return SystemId::Wii;
+    }
+    return SystemId::GameCube;
+}
+
 } // namespace
+
+std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> b) {
+    // Plain GameCube and Wii images (.iso, .gcm), and TGC files (GameCube demo discs).
+    if (const auto disc = discAt(b, 0)) return disc;
+    if (be32(b, 0) == 0xAE0F38A2u) return SystemId::GameCube; // TGC
+    // RVZ and WIA keep a disc type at 0x48: 1 GameCube, 2 Wii.
+    if (matches(b, 0, "RVZ\x01") || matches(b, 0, "WIA\x01")) {
+        const std::uint32_t type = be32(b, 0x48);
+        if (type == 1) return SystemId::GameCube;
+        if (type == 2) return SystemId::Wii;
+        return std::nullopt;
+    }
+    // GCZ: little-endian magic, then the sub-type: 0 GameCube, 1 Wii.
+    if (le32(b, 0) == 0xB10BC001u) {
+        const std::uint32_t type = le32(b, 4);
+        if (type == 0) return SystemId::GameCube;
+        if (type == 1) return SystemId::Wii;
+        return std::nullopt;
+    }
+    // CISO: a 32 KB block map, then the disc's first block.
+    if (matches(b, 0, "CISO")) return discAt(b, 0x8000);
+    if (matches(b, 0, "WBFS")) return SystemId::Wii;
+    // A PlayStation disc (the same checks as sniffExtension's).
+    if (sniffExtension(b) == "iso") return SystemId::PSX;
+    return std::nullopt;
+}
+
+std::string discTitle(std::span<const std::uint8_t> b) {
+    if (!discAt(b, 0) || b.size() < 0x60) return {};
+    std::string title(reinterpret_cast<const char*>(b.data() + 0x20), 0x40);
+    if (const auto nul = title.find('\0'); nul != std::string::npos) title.resize(nul);
+    while (!title.empty() && title.back() == ' ') title.pop_back();
+    return title;
+}
+
+const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header) {
+    std::vector<const System*> candidates;
+    for (const System& s : table()) {
+        if (std::ranges::find(s.extensions, extension) != s.extensions.end()) {
+            candidates.push_back(&s);
+        }
+    }
+    if (candidates.empty()) {
+        const std::string_view sniffed = sniffExtension(header);
+        return sniffed.empty() ? nullptr : systemFor(sniffed, header);
+    }
+    if (candidates.size() == 1) return candidates.front();
+    // Homebrew has no disc header: GameCube unless its code is Wii-only (Dolphin decides the
+    // same way, and runs either).
+    const auto id = extension == "dol"   ? dolSystem(header)
+                    : extension == "elf" ? elfSystem(header)
+                                         : sniffSystem(header);
+    if (id) {
+        for (const System* s : candidates) {
+            if (s->id == *id) return s;
+        }
+    }
+    return candidates.front(); // the first listed (a PlayStation .iso or .m3u, as before)
+}
 
 bool System::handheld() const {
     return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA || id == SystemId::NDS;
