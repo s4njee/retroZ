@@ -16,7 +16,7 @@ public:
 
     std::string_view title() const override { return "LOAD GAME"; }
     void opened(Gui& gui) override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void drag(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int id) override;
@@ -51,7 +51,7 @@ private:
 
     // Scroll-bar and list mouse handling.
     bool slideBarPress(Gui& gui, int x, int y, int barX, Pane pane,
-                       const WindowPainter::ScrollMetrics& m);
+                       const Painter::ScrollMetrics& m);
     bool slideBarDrag(Gui& gui, int x, int y, int barX, Pane pane, bool dirPane, int holdBase);
     bool listDrag(Gui& gui, int x, int y, int x1, int x2, Pane pane);
     bool listPress(Gui& gui, int x, int y, int x1, int x2, Pane pane, bool dirPane);
@@ -64,7 +64,7 @@ private:
     bool dirPane_ = false;                                    // GUIcurrentfilewin
     std::string typed_;                                       // GUILoadTextA
     int arrowHeld_ = 0;                                       // GUICHold
-    WindowPainter::ScrollMetrics fileBar_, dirBar_;           // GUILStA, GUILStB
+    Painter::ScrollMetrics fileBar_, dirBar_;                 // GUILStA, GUILStB
     // GUIdispmode / GUIlast*: dragging a scroll thumb.
     bool thumbDrag_ = false;
     int lastY_ = 0, lastBelow_ = 0, lastCursor_ = 0, lastView_ = 0;

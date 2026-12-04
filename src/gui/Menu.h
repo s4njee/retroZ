@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace retroz::gui {
@@ -21,6 +22,10 @@ enum class ItemState : std::uint8_t { Separator = 0, Normal = 1, Disabled = 2 };
 struct MenuItem {
     std::string text;
     ItemState state = ItemState::Normal;
+    bool verbatim = false; // a game's name, which a theme never re-cases
+    std::string data{};    // that name in full, as UTF-8 (`text` is cut and in ZSNES's font)
+
+    bool operator==(const MenuItem&) const = default;
 };
 
 // One drop-down, with the geometry GUIDrawMenuM is called with and ZSNES's MenuDat
@@ -41,7 +46,26 @@ struct MenuDef {
     int left() const { return x + 1; }              // GUIMenuL
     int right() const { return x + 6 * chars + 3; } // GUIMenuR
     int bottom() const { return 18 + rows() * 10; } // GUIMenuD
+
+    bool operator==(const MenuDef&) const = default;
 };
+
+// The menu bar's titled boxes (GUIDMHelp, rows 3..13), left to right.
+struct MenuBarItem {
+    MenuId id;
+    int x1, x2;
+    std::string_view label;
+};
+inline constexpr std::array<MenuBarItem, 5> kMenuBarItems{{
+    {MenuId::Game, 17, 47, "GAME"},
+    {MenuId::Config, 52, 94, "CONFIG"},
+    {MenuId::Cheat, 99, 135, "CHEAT"},
+    {MenuId::NetPlay, 140, 188, "NETPLAY"},
+    {MenuId::Misc, 193, 223, "MISC"},
+}};
+// The recent-games box at its left.
+inline constexpr int kRecentBoxX1 = 4;
+inline constexpr int kRecentBoxX2 = 12;
 
 // The window buttons drawn at the right of the menu bar. ZSNES's SDL build shows fullscreen
 // and close; its Windows build adds minimize.
@@ -63,6 +87,8 @@ public:
 
     // DisplayMenu. `open` is GUIcmenupos, `row` GUIcrowpos, `pressedButton` GUIcwinpress.
     void draw(Canvas& canvas, MenuId open, int row, int pressedButton, WindowButtons buttons) const;
+
+    bool operator==(const MenuBar&) const = default;
 
 private:
     std::array<MenuDef, 6> menus_;

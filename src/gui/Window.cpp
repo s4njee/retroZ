@@ -22,6 +22,7 @@ WindowStyle WindowStyle::forDepth(int x, int y, int width, int height, int depth
     s.y = y;
     s.width = width;
     s.height = height;
+    s.depth = depth;
     s.colorAdd = depth == 0 ? 0 : 4;
     s.color = depth == 0 ? 148 : depth == 1 ? 153 : 158;
     return s;
@@ -78,61 +79,102 @@ bool hitsCloseIcon(int relX, int relY, int width) {
 
 bool hitsTitleBar(int relY) { return relY < 10; }
 
-void WindowPainter::fill(int x1, int y1, int x2, int y2, std::uint8_t color) {
+Painter::ScrollMetrics Painter::scrollMetrics(int listPosition, int listSize, int visibleRows,
+                                              int barSize) {
+    // DrawSlideBarWin's thumb, on the track between the arrows.
+    const int track = barSize - 16;
+    const long size = std::max(listSize, visibleRows);
+    long position = listPosition;
+    if (position + visibleRows > size) position = size - visibleRows;
+    long thumb = size > 0 ? static_cast<long>(visibleRows) * track / size : track;
+    if (thumb < 5) thumb = 5;
+    const long range = size - visibleRows;
+    const long start = range == 0 ? 0 : (track - thumb) * position / range;
+    const long end = thumb + start;
+
+    ScrollMetrics m;
+    m.below = static_cast<int>(track - end + start - 1);
+    m.startY = static_cast<int>(start);
+    m.endY = static_cast<int>(end);
+    return m;
+}
+
+void ZsnesPainter::fill(int x1, int y1, int x2, int y2, std::uint8_t color) {
     for (int row = y1; row <= y2; ++row) {
         canvas_.hline(style_.x + x1, style_.x + x2, style_.y + row, color);
     }
 }
 
-void WindowPainter::text(int x, int y, std::string_view s) {
-    const std::uint8_t color = style_.colorAdd == 0 ? 202 : 196;
-    canvas_.windowText(style_.x + x, style_.y + y, s, color);
-    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, plus(color, 15));
+void ZsnesPainter::icon(int x, int y, std::span<const std::uint8_t, 100> data, int extraColorAdd) {
+    canvas_.icon(style_.x + x, style_.y + y, data, style_.colorAdd + extraColorAdd);
 }
 
-void WindowPainter::textUnderlined(int x, int y, std::string_view s, int underlinePos) {
-    const std::uint8_t color = style_.colorAdd == 0 ? 202 : 196;
-    if (underlinePos >= 0) canvas_.underline(style_.x + x + underlinePos * 6, style_.y + y);
-    canvas_.windowText(style_.x + x, style_.y + y, s, color);
-    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, plus(color, 15));
-}
-
-void WindowPainter::textYellow(int x, int y, std::string_view s) {
-    canvas_.windowText(style_.x + x, style_.y + y, s, style_.color);
-    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, style_.colorAdd == 0 ? 163 : 164);
-}
-
-void WindowPainter::textGreen(int x, int y, std::string_view s) {
-    canvas_.windowText(style_.x + x, style_.y + y, s, 223);
-    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, style_.colorAdd == 0 ? 221 : 222);
-}
-
-void WindowPainter::textDisabled(int x, int y, std::string_view s, int underlinePos) {
-    const std::uint8_t color = style_.colorAdd == 0 ? 202 : 196;
-    if (underlinePos >= 0) canvas_.underline(style_.x + x + underlinePos * 6, style_.y + y);
-    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, s, color);
-}
-
-void WindowPainter::textColor(int x, int y, std::string_view s, std::uint8_t color, int maxChars) {
-    if (maxChars >= 0 && static_cast<int>(s.size()) > maxChars) {
-        s = s.substr(0, static_cast<std::size_t>(maxChars));
+void ZsnesPainter::drawText(int x, int y, GuiText s, Ink ink, const TextOptions& options) {
+    std::string t = toGuiText(s.view());
+    if (options.maxChars >= 0 && t.size() > static_cast<std::size_t>(options.maxChars)) {
+        const auto max = static_cast<std::size_t>(options.maxChars);
+        if (options.keepEnd) {
+            t = t.substr(t.size() - max);
+        } else if (options.dots && max >= 2) {
+            t = t.substr(0, max - 2) + "..";
+        } else {
+            t.resize(max);
+        }
     }
-    canvas_.windowText(style_.x + x, style_.y + y, s, color);
+    const bool front = style_.colorAdd == 0;
+    const std::uint8_t grey = front ? 202 : 196;
+    if (options.underline >= 0) {
+        canvas_.underline(style_.x + x + options.underline * 6, style_.y + y);
+    }
+    std::uint8_t shadow = 0;
+    std::uint8_t color = 0;
+    switch (ink) {
+    case Ink::Label: // GUIDisplayText
+        shadow = grey;
+        color = plus(grey, 15);
+        break;
+    case Ink::Heading: // GUIDisplayTextY
+        shadow = style_.color;
+        color = front ? 163 : 164;
+        break;
+    case Ink::Value: // GUIDisplayTextG
+        shadow = 223;
+        color = front ? 221 : 222;
+        break;
+    case Ink::Error:
+        shadow = 202;
+        color = 207;
+        break;
+    case Ink::Disabled: // the shadow color alone, where the text would be
+        canvas_.windowText(style_.x + x - 1, style_.y + y - 1, t, grey);
+        return;
+    }
+    const int shadowX = options.shadowLeft ? x - 2 : x;
+    canvas_.windowText(style_.x + shadowX, style_.y + y, t, shadow);
+    canvas_.windowText(style_.x + x - 1, style_.y + y - 1, t, color);
 }
 
-void WindowPainter::listHighlight(int x1, int x2, int y, int rows, std::uint8_t color) {
-    const std::uint8_t c = style_.colorAdd == 0 ? color : plus(color, 1);
+void ZsnesPainter::drawMarker(int x1, int y1, int x2, int y2) {
+    fill(x1, y1, x2, y2, style_.colorAdd == 0 ? 224 : 225);
+}
+
+void ZsnesPainter::drawCursorBar(int x1, int x2, int y, int rows) {
+    const std::uint8_t c = style_.colorAdd == 0 ? 224 : 225;
     for (int r = 0; r < rows; ++r)
         canvas_.hline(style_.x + x1, style_.x + x2 + 1, style_.y + y + r, c);
 }
 
-void WindowPainter::button(int x1, int y1, int x2, int y2, std::string_view label, bool pressed,
-                           std::uint8_t textBase, int dx, int dy) {
+void ZsnesPainter::drawButton(int x1, int y1, int x2, int y2, GuiText text, bool pressed,
+                              ButtonTone tone, int dx, int dy) {
     // DrawGUIButton, its five DrawGUIWinBox calls expanded (see Window.h):
     //   top row      x1..x2+1, y1           left 2 columns x1..x1+1, y1..y2
     //   face         x1+1..x2+1, y1+1..y2   right column   x2+1, y1+1..y2
     //   bottom row   x1..x2, y2
-    const std::uint8_t b = textBase;
+    const bool front = style_.colorAdd == 0;
+    const std::uint8_t b = tone == ButtonTone::Dialog      ? (front ? 220 : 211)
+                           : tone == ButtonTone::LoadQuirk ? (front ? 217 : 111)
+                                                           : (front ? 217 : 211);
+    const std::string label = toGuiText(text.view());
     if (!pressed) {
         fill(x1, y1, x2 + 1, y1, sub(b, 5));
         fill(x1, y1, x1 + 1, y2, sub(b, 8));
@@ -152,67 +194,71 @@ void WindowPainter::button(int x1, int y1, int x2, int y2, std::string_view labe
     }
 }
 
-void WindowPainter::icon(int x, int y, std::span<const std::uint8_t, 100> data, int extraColorAdd) {
-    canvas_.icon(style_.x + x, style_.y + y, data, style_.colorAdd + extraColorAdd);
-}
-
-void WindowPainter::checkbox(int x, int y, bool checked, std::string_view label, int underlinePos,
-                             bool enabled) {
+void ZsnesPainter::drawCheckbox(int x, int y, bool checked, GuiText label, int underlinePos,
+                                bool enabled) {
     icon(x, y, checked ? zsnes_data::kIconCheckBoxChecked : zsnes_data::kIconCheckBoxUnchecked);
-    if (!enabled) {
-        textDisabled(x + 15, y + 5, label, underlinePos);
-    } else if (underlinePos >= 0) {
-        textUnderlined(x + 15, y + 5, label, underlinePos);
-    } else {
-        text(x + 15, y + 5, label);
-    }
+    drawText(x + 15, y + 5, label, enabled ? Ink::Label : Ink::Disabled,
+             {.underline = underlinePos});
 }
 
-void WindowPainter::radio(int x, int y, bool selected, std::string_view label, int underlinePos,
-                          bool enabled) {
+void ZsnesPainter::drawRadio(int x, int y, bool selected, GuiText label, int underlinePos,
+                             bool enabled) {
     icon(x, y, selected ? zsnes_data::kIconButtonFill : zsnes_data::kIconButtonHole);
-    if (!enabled) {
-        textDisabled(x + 15, y + 3, label, underlinePos);
-    } else {
-        textUnderlined(x + 15, y + 3, label, underlinePos);
-    }
+    drawText(x + 15, y + 3, label, enabled ? Ink::Label : Ink::Disabled,
+             {.underline = underlinePos});
 }
 
-void WindowPainter::slider(int minX, int width, int y, int position, std::string_view valueText) {
+void ZsnesPainter::drawSlider(int minX, int width, int y, int position, GuiText valueText) {
     const int c = style_.colorAdd;
     canvas_.hline(style_.x + minX, style_.x + minX + width, style_.y + y, sub(215, c));
     canvas_.hline(style_.x + minX + 1, style_.x + minX + width + 1, style_.y + y + 1, sub(202, c));
     icon(minX - 4 + position, y - 4, zsnes_data::kIconSlideBar);
-    textGreen(minX + width + 6, y - 1, valueText);
+    drawText(minX + width + 6, y - 1, valueText, Ink::Value, {});
 }
 
-void WindowPainter::sunkenBox(int x1, int y1, int x2, int y2, std::uint8_t color,
-                              bool rightBorder) {
+void ZsnesPainter::drawSunkenBox(int x1, int y1, int x2, int y2, bool rightBorder, bool focused) {
     // GUIDisplayBBox, expanded: face x1..x2+1 by y1..y2; top line at y1-1 (x1..x2+1); left
-    // column x1-1; bottom line at y2+1 (x1..x2+1); right column x2+2 (BBox only).
+    // column x1-1; bottom line at y2+1 (x1..x2+1); right column x2+2 (BBox only). The box with
+    // the keyboard has a red face.
     const std::uint8_t w = style_.color;
-    fill(x1, y1, x2 + 1, y2, color);
+    const std::uint8_t face = !focused ? 167 : style_.colorAdd == 0 ? 226 : 227;
+    fill(x1, y1, x2 + 1, y2, face);
     fill(x1, y1 - 1, x2 + 1, y1 - 1, w);
     fill(x1 - 1, y1, x1 - 1, y2, plus(w, 1));
     fill(x1, y2 + 1, x2 + 1, y2 + 1, plus(w, 4));
     if (rightBorder) fill(x2 + 2, y1, x2 + 2, y2, plus(w, 3));
 }
 
-void WindowPainter::fieldText(int x, int y, std::string_view value, int visibleChars,
-                              bool cursorVisible) {
-    if (visibleChars >= 0 && static_cast<int>(value.size()) > visibleChars) {
-        value.remove_prefix(value.size() - static_cast<std::size_t>(visibleChars));
+void ZsnesPainter::drawFieldText(int x, int y, GuiText text, int visibleChars, bool cursorVisible) {
+    const std::string value = toGuiText(text.view());
+    std::string_view shown = value;
+    if (visibleChars >= 0 && static_cast<int>(shown.size()) > visibleChars) {
+        shown.remove_prefix(shown.size() - static_cast<std::size_t>(visibleChars));
     }
-    textGreen(x, y, value);
-    if (cursorVisible) textGreen(x + static_cast<int>(value.size()) * 6, y, "_");
+    // Already converted, and ZSNES's font bytes aren't UTF-8: draw them as they are.
+    const auto draw = [&](int at, std::string_view s) {
+        canvas_.windowText(style_.x + at, style_.y + y, s, 223);
+        canvas_.windowText(style_.x + at - 1, style_.y + y - 1, s,
+                           style_.colorAdd == 0 ? 221 : 222);
+    };
+    draw(x, shown);
+    if (cursorVisible) draw(x + static_cast<int>(shown.size()) * 6, "_");
 }
 
-void WindowPainter::keyField(int x, int y, std::string_view keyName) {
+void ZsnesPainter::drawKeyField(int x, int y, GuiText key, bool bordered) {
+    const std::string name = toGuiText(key.view()).substr(0, 3);
+    const std::uint8_t color = style_.colorAdd == 0 ? 221 : 222;
+    if (!bordered) { // DGOptnsDrawBox2
+        fill(x, y, x + 20, y + 6, 167);
+        canvas_.windowText(style_.x + x + 3, style_.y + y + 2, name, 223);
+        canvas_.windowText(style_.x + x + 2, style_.y + y + 1, name, color);
+        return;
+    }
+    // DDrawBox.
     const std::uint8_t w = style_.color;
     fill(x + 1, y + 1, x + 21, y + 7, 167);
-    const std::string name(keyName.substr(0, 3));
     canvas_.windowText(style_.x + x + 4, style_.y + y + 3, name, 223);
-    canvas_.windowText(style_.x + x + 3, style_.y + y + 2, name, style_.colorAdd == 0 ? 221 : 222);
+    canvas_.windowText(style_.x + x + 3, style_.y + y + 2, name, color);
     // DGOptnsBorderBox, expanded.
     fill(x + 1, y, x + 21, y, w);
     fill(x, y + 1, x, y + 7, plus(w, 1));
@@ -220,39 +266,16 @@ void WindowPainter::keyField(int x, int y, std::string_view keyName) {
     fill(x + 22, y + 1, x + 22, y + 7, plus(w, 3));
 }
 
-void WindowPainter::keyFieldPlain(int x, int y, std::string_view keyName) {
-    fill(x, y, x + 20, y + 6, 167);
-    const std::string name(keyName.substr(0, 3));
-    canvas_.windowText(style_.x + x + 3, style_.y + y + 2, name, 223);
-    canvas_.windowText(style_.x + x + 2, style_.y + y + 1, name, style_.colorAdd == 0 ? 221 : 222);
-}
-
-WindowPainter::ScrollMetrics WindowPainter::scrollBar(int x, int y, int listPosition, int listSize,
-                                                      int visibleRows, int barSize, bool upHeld,
-                                                      bool downHeld) {
+void ZsnesPainter::drawScrollBar(int x, int y, int barSize, const ScrollMetrics& m, bool upHeld,
+                                 bool downHeld) {
     // DrawSlideBarWin on the track between the arrows.
-    const int track = barSize - 16;
-    long size = std::max(listSize, visibleRows);
-    long position = listPosition;
-    if (position + visibleRows > size) position = size - visibleRows;
-    long thumb = size > 0 ? static_cast<long>(visibleRows) * track / size : track;
-    if (thumb < 5) thumb = 5;
-    const long range = size - visibleRows;
-    const long start = range == 0 ? 0 : (track - thumb) * position / range;
-    const long end = thumb + start;
-
-    ScrollMetrics m;
-    m.below = static_cast<int>(track - end + start - 1);
-    m.startY = static_cast<int>(start);
-    m.endY = static_cast<int>(end);
-    canvas_.slideBar(style_.x + x, style_.y + y + 8, track, m.startY, m.endY, style_.colorAdd);
-
+    canvas_.slideBar(style_.x + x, style_.y + y + 8, barSize - 16, m.startY, m.endY,
+                     style_.colorAdd);
     icon(x, y, zsnes_data::kIconUpArrow, upHeld ? 3 : 0);
     icon(x, y + barSize - 8, zsnes_data::kIconDownArrow, downHeld ? 3 : 0);
-    return m;
 }
 
-void WindowPainter::tabs(std::span<const std::string_view> labels, int active) {
+void ZsnesPainter::drawTabs(std::span<const std::string_view> labels, int active) {
     const std::uint8_t w = style_.color;
     // GUIDrawTArea: the strip behind the tabs, and the line under it.
     for (int i = 0; i < 12; ++i) {

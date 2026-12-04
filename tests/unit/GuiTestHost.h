@@ -30,6 +30,8 @@ struct FakeHost final : gui::GuiHost {
     void saveConfig() override { ++configSaves; }
     void settingsChanged() override { ++settingsChanges; }
     void openUrl(std::string_view url) override { urls.emplace_back(url); }
+    bool dark = true; // the OS's appearance
+    bool systemDarkMode() override { return dark; }
     // Tests see no drives or volumes, so listings are the same on every OS.
     std::vector<platform::VolumeRoot> volumeRoots() override { return {}; }
 

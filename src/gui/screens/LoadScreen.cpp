@@ -3,6 +3,7 @@
 #include "gui/screens/LoadScreen.h"
 
 #include "gui/Gui.h"
+#include "gui/Utf8.h"
 #include "gui/screens/Screens.h"
 #include "systems/Systems.h"
 #include "util/File.h"
@@ -80,7 +81,7 @@ void LoadScreen::refresh(Gui& gui) {
 
 // --- Drawing ----------------------------------------------------------------------------------
 
-void LoadScreen::draw(Gui& gui, WindowPainter& p) {
+void LoadScreen::draw(Gui& gui, Painter& p) {
     const auto& load = gui.settings().load;
     if (!gui.holding()) arrowHeld_ = 0;
 
@@ -91,13 +92,10 @@ void LoadScreen::draw(Gui& gui, WindowPainter& p) {
     p.text(146, 172, "FORCE");
 
     // The current directory, its last 39 characters if longer.
-    std::string path = toGuiText(withSlash(list_.dir));
-    if (path.size() >= 39) path = path.substr(path.size() - 39);
-    p.text(6, 138, path);
+    p.text(6, 138, withSlash(list_.dir), Ink::Label, {.maxChars = 39, .keepEnd = true});
 
     // The highlighted entry's full name under the lists.
     {
-        const std::uint8_t color = p.front() ? 202 : 196;
         std::string name;
         if (dirPane_) {
             if (dirCursor_ >= 0 && dirCursor_ < static_cast<int>(list_.dirs.size())) {
@@ -106,48 +104,42 @@ void LoadScreen::draw(Gui& gui, WindowPainter& p) {
         } else if (cursor_ >= 0 && cursor_ < static_cast<int>(list_.shown.size())) {
             name = list_.shown[at(cursor_)];
         }
-        name = toGuiText(name);
-        p.textColor(6, 158, name, color, 39);
-        p.textColor(5, 157, name, static_cast<std::uint8_t>(color + 15), 39);
+        p.text(6, 158, name, Ink::Label, {.maxChars = 39});
     }
 
-    p.button(186, 165, 228, 176, "LOAD", gui.pressedButton() == 1, p.front() ? 217 : 111);
+    p.button(186, 165, 228, 176, "LOAD", gui.pressedButton() == 1, ButtonTone::LoadQuirk);
 
     // The three boxes.
-    p.sunkenBox(5, 25, 144, 134, 167, false);
-    p.sunkenBox(160, 25, 228, 134, 167, false);
-    p.sunkenBox(5, 145, 228, 152, 167);
+    p.sunkenBox(5, 25, 144, 134, false);
+    p.sunkenBox(160, 25, 228, 134, false);
+    p.sunkenBox(5, 145, 228, 152);
 
     // The cursor bar.
     if (dirPane_) {
-        p.listHighlight(160, 228, (dirCursor_ - dirView_) * kRowHeight + kListTop, 7, 224);
+        p.cursorBar(160, 228, (dirCursor_ - dirView_) * kRowHeight + kListTop, 7);
     } else {
-        p.listHighlight(5, 144, (cursor_ - view_) * kRowHeight + kListTop, 7, 224);
+        p.cursorBar(5, 144, (cursor_ - view_) * kRowHeight + kListTop, 7);
     }
 
     // The typed text, with a blinking cursor.
-    std::string typed = toGuiText(typed_);
+    std::string typed = typed_;
     if ((gui.flash() & 8) == 0) typed += '_';
-    p.textColor(8, 148, typed, 223);
 
     if (list_.names.empty()) dirPane_ = true;
 
-    const std::uint8_t green = p.front() ? 221 : 222;
     for (int row = 0; row < kVisibleRows; ++row) {
         const int i = view_ + row;
         if (i < 0 || i >= static_cast<int>(list_.shown.size())) break;
-        const std::string name = toGuiText(list_.shown[at(i)]);
-        p.textColor(8, 29 + row * kRowHeight, name, 223, 23);
-        p.textColor(7, 28 + row * kRowHeight, name, green, 23);
+        const std::string& name = list_.shown[at(i)];
+        p.text(8, 29 + row * kRowHeight, name, Ink::Value, {.maxChars = 23});
     }
     for (int row = 0; row < kVisibleRows; ++row) {
         const int i = dirView_ + row;
         if (i < 0 || i >= static_cast<int>(list_.dirs.size())) break;
-        const std::string name = toGuiText(list_.dirs[at(i)].label);
-        p.textColor(164, 29 + row * kRowHeight, name, 223, 11);
-        p.textColor(163, 28 + row * kRowHeight, name, green, 11);
+        const std::string& name = list_.dirs[at(i)].label;
+        p.text(164, 29 + row * kRowHeight, name, Ink::Value, {.maxChars = 11});
     }
-    p.textColor(7, 147, typed, green);
+    p.textGreen(8, 148, typed);
 
     p.radio(9, 163, load.nameType == 0, "", -1);
     p.radio(9, 171, load.nameType == 1, "", -1);
@@ -201,7 +193,7 @@ void LoadScreen::scrollDown(Gui& gui, Pane pane) {
 }
 
 bool LoadScreen::slideBarPress(Gui& gui, int x, int y, int barX, Pane pane,
-                               const WindowPainter::ScrollMetrics& m) {
+                               const Painter::ScrollMetrics& m) {
     // GUISlidebarImpl barX,33,barX+7,126.
     const int x2 = barX + 7;
     thumbDrag_ = false;

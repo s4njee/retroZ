@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace retroz::config {
@@ -33,6 +34,22 @@ enum class GuiEffect : std::uint8_t {
     Burn = 4,
     Smoke = 5
 };
+
+// How the GUI looks (docs/themes-plan.md). ZSNES's own look is the default.
+enum class GuiTheme : std::uint8_t { Zsnes = 0, Blackbird = 1, Win32 = 2 };
+inline constexpr std::array<std::string_view, 3> kGuiThemeNames{"zsnes", "blackbird", "win32"};
+
+// Blackbird's light or dark theme, or whichever the OS uses.
+enum class ThemeMode : std::uint8_t { Dark = 0, Light = 1, System = 2 };
+inline constexpr std::array<std::string_view, 3> kThemeModeNames{"dark", "light", "system"};
+
+// Blackbird's accent: its amber, or one of the design system's alternates.
+enum class ThemeAccent : std::uint8_t { Amber = 0, Red = 1, Blue = 2, Green = 3 };
+inline constexpr std::array<std::string_view, 4> kThemeAccentNames{"amber", "red", "blue", "green"};
+
+// Win32 Classic's color scheme.
+enum class Win32Scheme : std::uint8_t { Windows2000 = 0, Windows98 = 1 };
+inline constexpr std::array<std::string_view, 2> kWin32SchemeNames{"2000", "98"};
 
 // One entry of the recent-games menu (prevloadiname, prevloaddnamel, prevloadfnamel).
 struct RecentGame {
@@ -193,6 +210,12 @@ struct Settings {
         bool filteredGui = true;          // FilteredGUI: video filters apply to the GUI (M6)
         bool customFont = false;          // newfont
         bool saveWindowPositions = false; // savewinpos
+        // The theme and its options (retroZ additions).
+        GuiTheme theme = GuiTheme::Zsnes;
+        ThemeMode blackbirdMode = ThemeMode::Dark;
+        ThemeAccent blackbirdAccent = ThemeAccent::Amber;
+        Win32Scheme win32Scheme = Win32Scheme::Windows2000;
+        bool win32SystemColors = false; // Windows only: the system's colors and dialog font
         // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
         // 0,0 = never moved).
         std::array<int, 25> windowX{};

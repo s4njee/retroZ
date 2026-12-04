@@ -13,7 +13,7 @@ public:
     InputScreen() : Screen(WindowId::Input) {}
     std::string_view title() const override { return "INPUT DEVICE"; }
     void opened(Gui& gui) override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void drag(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;

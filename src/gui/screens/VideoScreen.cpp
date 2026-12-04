@@ -3,6 +3,7 @@
 // Copyright (C) 1997-2007 ZSNES Team; C++ port for retroZ. GPL-2.0-only (see
 // assets/zsnes/PROVENANCE.md).
 #include "gui/Gui.h"
+#include "gui/Utf8.h"
 #include "gui/screens/ConfigScreens.h"
 #include "gui/screens/FileList.h"
 #include "gui/screens/Screens.h"
@@ -57,11 +58,11 @@ void VideoScreen::opened(Gui& gui) {
     view_ = kModeCount > kModeRows ? std::min(cursor_, kModeCount - kModeRows) : 0;
 }
 
-void VideoScreen::draw(Gui& gui, WindowPainter& p) {
+void VideoScreen::draw(Gui& gui, Painter& p) {
     const auto& v = gui.settings().video;
     static constexpr std::array<std::string_view, 2> kTabs{"MODES", "FILTERS"};
     p.tabs(kTabs, tab_);
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
 
     if (tab_ == 0) {
         p.button(128, 30, 164, 41, "SET", gui.pressedButton() == 4, base);
@@ -72,9 +73,9 @@ void VideoScreen::draw(Gui& gui, WindowPainter& p) {
         p.text(130, 82, "W = WINDOWED");
         p.text(130, 90, "F = FULLSCREEN");
 
-        p.sunkenBox(5, 26, 115, 189, 167, false);
+        p.sunkenBox(5, 26, 115, 189, false);
         p.scrollBar(117, 26, view_, kModeCount, kModeRows, 164);
-        p.listHighlight(5, 115, (cursor_ - view_) * 8 + 28, 7, 224);
+        p.cursorBar(5, 115, (cursor_ - view_) * 8 + 28, 7);
         for (int row = 0; row < kModeRows; ++row) {
             const int i = view_ + row;
             if (i >= kModeCount) break;
@@ -97,13 +98,14 @@ void VideoScreen::draw(Gui& gui, WindowPainter& p) {
     p.checkbox(128, 55, hq, "HQ FILTER", 1);
     constexpr std::array<std::string_view, 3> kHqLabels{"2X", "3X", "4X"};
     for (std::size_t i = 0; i < kHqModes.size(); ++i) {
-        p.radio(128 + 30 * static_cast<int>(i), 68, f == kHqModes[i], kHqLabels[i], -1, hq);
+        p.radio(128 + 30 * static_cast<int>(i), 68, f == kHqModes[i], GuiText::label(kHqLabels[i]),
+                -1, hq);
     }
     p.textYellow(13, 80, "SCANLINES:");
     constexpr std::array<std::string_view, 4> kLineLabels{"NONE", "25%", "50%", "FULL"};
     for (std::size_t i = 0; i < kScanlines.size(); ++i) {
         p.radio(18 + 50 * static_cast<int>(i), 87, v.effects.scanlines == kScanlines[i],
-                kLineLabels[i], -1);
+                GuiText::label(kLineLabels[i]), -1);
     }
     p.textYellow(13, 110, "MISC FILTERS:");
     p.checkbox(18, 115, v.effects.grayscale, "GRAYSCALE MODE", 0);
@@ -206,42 +208,42 @@ namespace {
 
 constexpr int kOptionRows = 17;
 
-// One row: the description, then the value right-aligned.
-std::string optionRow(const CoreOptions::Option& o) {
-    std::string name = toGuiText(o.description.empty() ? o.key : o.description);
-    std::string value = toGuiText(o.value);
-    if (value.size() > 12) value = value.substr(0, 12);
-    const std::size_t room = 35 - value.size();
-    if (name.size() > room - 1) name = name.substr(0, room - 1);
-    name.resize(room, ' ');
-    return name + value;
+// One row: the description, then the value right-aligned in a 35-character line.
+void optionRow(Painter& p, int x, int y, const CoreOptions::Option& o) {
+    const std::string_view value = utf8Substr(o.value, 0, 12);
+    const auto valueChars = static_cast<int>(utf8Length(value));
+    const int room = 35 - valueChars;
+    p.text(x, y, o.description.empty() ? o.key : o.description, Ink::Value, {.maxChars = room - 1});
+    p.textGreen(x + 6 * room, y, value);
 }
 
 } // namespace
 
-void CoreOptionsScreen::draw(Gui& gui, WindowPainter& p) {
+void CoreOptionsScreen::draw(Gui& gui, Painter& p) {
     CoreOptions* options = gui.host().coreOptions();
     const int count = options ? static_cast<int>(options->all().size()) : 0;
     cursor_ = std::clamp(cursor_, 0, std::max(count - 1, 0));
 
-    p.textYellow(6, 16,
-                 count > 0 ? std::string("CORE: ") + toGuiText(gui.host().coreName())
-                           : std::string("LOAD A GAME TO SEE ITS CORE'S OPTIONS."));
-    p.sunkenBox(5, 26, 218, 26 + kOptionRows * 8 + 2, 167, false);
+    if (count > 0) {
+        p.textYellow(6, 16, "CORE: " + gui.host().coreName());
+    } else {
+        p.textYellow(6, 16, "LOAD A GAME TO SEE ITS CORE'S OPTIONS.");
+    }
+    p.sunkenBox(5, 26, 218, 26 + kOptionRows * 8 + 2, false);
     p.scrollBar(220, 26, view_, count, kOptionRows, kOptionRows * 8 + 3 + 16);
     if (count > 0) {
-        p.listHighlight(5, 218, (cursor_ - view_) * 8 + 28, 7, 224);
+        p.cursorBar(5, 218, (cursor_ - view_) * 8 + 28, 7);
         for (int row = 0; row < kOptionRows; ++row) {
             const int i = view_ + row;
             if (i >= count) break;
-            p.textGreen(8, 30 + 8 * row, optionRow(options->all()[static_cast<std::size_t>(i)]));
+            optionRow(p, 8, 30 + 8 * row, options->all()[static_cast<std::size_t>(i)]);
         }
         const auto& o = options->all()[static_cast<std::size_t>(cursor_)];
-        std::string info = toGuiText(o.info.empty() ? o.description : o.info);
-        p.text(6, 170, info.substr(0, 39));
-        if (info.size() > 39) p.text(6, 178, info.substr(39, 39));
+        const std::string& info = o.info.empty() ? o.description : o.info;
+        p.text(6, 170, utf8Substr(info, 0, 39));
+        if (utf8Length(info) > 39) p.text(6, 178, utf8Substr(info, 39, 39));
     }
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     p.button(110, 184, 140, 195, "<", gui.pressedButton() == 90, base);
     p.button(145, 184, 175, 195, ">", gui.pressedButton() == 91, base);
     p.button(180, 184, 236, 195, "DEFAULT", gui.pressedButton() == 92, base);

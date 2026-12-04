@@ -7,11 +7,13 @@
 #include "config/Settings.h"
 #include "emu/Cheats.h"
 #include "gui/Canvas.h"
+#include "gui/DisplayList.h"
 #include "gui/Effects.h"
 #include "gui/Menu.h"
 #include "gui/Palette.h"
 #include "gui/Screen.h"
 #include "gui/Snow.h"
+#include "gui/Theme.h"
 #include "gui/Window.h"
 #include "input/Binding.h"
 #include "platform/Platform.h"
@@ -27,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace retroz {
@@ -89,6 +92,8 @@ public:
     virtual void loadState() {}
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
+    // Whether the OS uses a dark appearance (the Blackbird theme's `system` mode).
+    virtual bool systemDarkMode() { return true; }
     // Drives or volumes the Load window lists after the directories.
     virtual std::vector<platform::VolumeRoot> volumeRoots() { return platform::volumeRoots(); }
 };
@@ -126,7 +131,27 @@ public:
     const video::Frame& frame() const { return frame_; } // 256x224, 0xFFRRGGBB
 
     // GUICMessage / GUICTimer: a line of text at the bottom of the GUI for `ticks` (1/36 s).
-    void showMessage(std::string_view text, unsigned ticks = 50);
+    void showMessage(GuiText text, unsigned ticks = 50);
+
+    // The look of everything above the backdrop, which settings().gui.theme picks.
+    // themeChanged() switches to the chosen theme (or ZSNES's, if this build lacks it);
+    // setTheme() puts any theme in its place (tests).
+    void themeChanged();
+    void setTheme(std::unique_ptr<Theme> theme);
+    // The OS switched between light and dark: a theme following it changes.
+    void systemAppearanceChanged();
+
+    // --- High-resolution themes ----------------------------------------------------------------
+    bool highResolution() const { return theme_->highResolution(); }
+    bool systemCursor() const { return theme_->systemCursor(); }
+    // The GUI's size on screen in device pixels, which a high-resolution theme draws at. The app
+    // sets it before each render().
+    void setChromeSize(int width, int height);
+    // What a high-resolution theme drew over frame(): straight-alpha 0xAARRGGBB.
+    const video::Frame& chrome() const { return chrome_; }
+    // Whether render() drew a new chrome since the last call. It only redraws when what the
+    // theme was asked to draw changed.
+    bool takeChromeChanged() { return std::exchange(chromeChanged_, false); }
 
     // Rebuilds the palette after the GUI colors changed (GUISetPal).
     void paletteChanged();
@@ -156,7 +181,7 @@ public:
     // its text). The next press answers it; Esc answers nullopt. While it is up the rest of
     // the GUI ignores input.
     using BindingAnswer = std::function<void(Gui&, std::optional<input::Binding>)>;
-    void promptBinding(std::vector<std::string> lines, BindingAnswer answer, bool large = false);
+    void promptBinding(std::vector<OwnedText> lines, BindingAnswer answer, bool large = false);
     bool waitingForBinding() const { return static_cast<bool>(promptAnswer_); }
     void bindingPressed(std::optional<input::Binding> binding);
 
@@ -178,7 +203,7 @@ public:
     void setMouseVisible(bool visible) { mouseVisible_ = visible; }
     std::string_view message() const {
         if (messageTicks_ == 0) return {};
-        return message_;
+        return message_.text;
     }
     // Window position, for tests and savewinpos.
     std::pair<int, int> windowPosition(WindowId id) const;
@@ -204,12 +229,18 @@ private:
     GuiHost& host_;
     config::Settings& settings_;
     std::array<std::uint32_t, 256> palette_{};
-    Canvas background_; // GUIBufferData: the converted backdrop
+    bool backdropGame_ = false; // the backdrop shows a frozen game
+    Canvas background_;         // GUIBufferData: the converted backdrop
     Canvas canvas_;
     video::Frame frame_;
     MenuBar menuBar_;
     Snow snow_;
     Effects effects_;
+    std::unique_ptr<Theme> theme_; // draws into canvas_, or chrome_ at high resolution
+    video::Frame chrome_;
+    DisplayList chromeList_; // what chrome_ shows
+    bool chromeDirty_ = true;
+    bool chromeChanged_ = false;
     GameInfo gameInfo_;
 
     // Windows (GUIwinorder, GUIwinposx/y).
@@ -217,8 +248,8 @@ private:
     std::array<WindowState, kWindowCount> windowPos_{};
     std::array<std::unique_ptr<Screen>, kWindowCount> screens_;
 
-    std::string message_; // GUICMessage
-    std::vector<std::string> promptLines_;
+    OwnedText message_; // GUICMessage
+    std::vector<OwnedText> promptLines_;
     BindingAnswer promptAnswer_;
 
     // Menu state (GUIcrowpos, GUIcwinpress, GUIOnMenuItm).

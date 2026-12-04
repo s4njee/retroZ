@@ -14,6 +14,7 @@ Definition of Done follow `plan.md` §4, with `Q<n>` for epics and `SQ<n>.<m>` f
 | [Q6](#q6--run-ahead) | Run-ahead (lower input latency) | M | 6 |
 | [Q7](#q7--game-list-conveniences) | Game-list conveniences | S | 7 |
 | [Q8](#q8--retroachievements) | RetroAchievements | L | 8 |
+| [Q9](#q9--retroarch-shader-presets) | RetroArch shader presets (`.slangp`) | L | 9 |
 
 ---
 
@@ -239,3 +240,63 @@ system.
       service requires.
 - [ ] Unlock pop-ups in ZSNES's message style.
 - Needs an HTTP client, like SQ1.7's download story; schedule both together.
+
+## Q9 — RetroArch shader presets
+
+Shaders are a frontend feature, not a core one: libretro cores hand retroZ a frame, and
+RetroArch's CRT, LCD and upscaling shaders run on it afterwards. retroZ has ZSNES's filter set
+as built-in GLSL (M6). This epic adds RetroArch's own preset format, so the
+[slang-shaders](https://github.com/libretro/slang-shaders) collection (CRT-Royale, Guest's CRT,
+LCD grids, xBRZ, ScaleFX and the rest) runs in retroZ too. It lifts the v1.0 non-goal in
+`plan.md` §1.2 for after 1.0.
+
+**Approach:** [librashader](https://github.com/SnowflakePowered/librashader) (MPL-2.0) runs
+`.slangp` presets with RetroArch's semantics. It covers multi-pass, feedback and history
+textures, LUTs, parameters and the frame count. It has a C API and an OpenGL runtime, and
+retroZ draws with OpenGL.
+- It is written in Rust. Its loader header (`librashader_ld.h`) opens the library at run time,
+  the way retroZ opens cores, so neither the build nor CI needs a Rust toolchain: a missing
+  library just means no presets.
+- Check before starting:
+  - prebuilt libraries for Windows and macOS
+  - its OpenGL 3.3 and 4.1 core paths (macOS stops at 4.1)
+  - whether it can be bundled in the AppImage
+
+  If one of these doesn't hold, the fallback is glslang plus SPIRV-Cross with retroZ's own
+  preset runner. That is much more work.
+
+**SQ9.1** As a player, I want to load a RetroArch `.slangp` preset.
+- [ ] VIDEO gets a SHADER tab:
+  - LOAD PRESET… (a file list like LOAD GAME)
+  - the preset's name
+  - CLEAR
+- [ ] The preset runs on the game's native frame in place of the ZSNES filter. Choosing one
+      turns the other off, since ZSNES's filters are themselves single-pass shaders.
+- [ ] Hardware-rendered games (PlayStation, N64) work too, from the core's framebuffer texture.
+- [ ] A preset that fails to compile falls back to no shader and shows librashader's error on
+      the message line. The game keeps running.
+- [ ] The preset is remembered globally, and per system or game with Q4.
+
+**SQ9.2** As a player, I want to tune a preset's parameters.
+- [ ] The SHADER tab lists the preset's `#pragma parameter`s with ZSNES-style sliders and
+      DEFAULT, like CORE OPTIONS.
+- [ ] Changed values save as a small `.slangp` that `#reference`s the original, as RetroArch
+      does.
+
+**SQ9.3** As a player, I want good presets without hunting for them.
+- [ ] A curated set of slang-shaders, chosen by license and installed under `shaders/` in the
+      data folder:
+      - a CRT (crt-guest-advanced or crt-royale)
+      - an LCD grid for the handhelds
+      - xBRZ
+      - ScaleFX
+
+      Or a GET SHADERS download, using the same HTTP client as SQ1.7 and SQ8.1.
+- [ ] Each shader's license ships with it. slang-shaders mixes GPL, MIT and public-domain files.
+
+**SQ9.4** As a player, I want shaders to keep up.
+- [ ] HISTORY and feedback textures survive pause and the GUI. The FILTERED GUI option applies
+      the preset to the paused backdrop too.
+- [ ] The FPS counter shows when a preset can't hold full speed. Heavy presets are labelled in
+      the curated set.
+- [ ] CI runs one preset headlessly on Linux (Mesa) and compares a frame hash.

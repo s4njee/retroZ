@@ -5,6 +5,7 @@
 //
 // These images are retroZ's own renders of its ZSNES port: they catch regressions. Matching
 // them against screenshots of real ZSNES 1.51 is a separate step (docs/zsnes-reference/).
+#include "Golden.h"
 #include "GuiTestHost.h"
 #include "TestUtil.h"
 #include "gui/Gui.h"
@@ -64,35 +65,7 @@ Frame toFrame(const gui::Canvas& canvas, const gui::GuiColors& colors = {}) {
     return f;
 }
 
-void checkGolden(const std::string& name, const Frame& actual) {
-    const fs::path golden = fs::path(RETROZ_GOLDEN_DIR) / (name + ".png");
-    const char* update = SDL_getenv("RETROZ_UPDATE_GOLDEN"); // MSVC deprecates std::getenv
-    if (update && std::string(update) == "1") {
-        REQUIRE(retroz::png::write(golden, actual).empty());
-        MESSAGE("updated " << golden.string());
-        return;
-    }
-    std::string error;
-    const auto expected = retroz::png::read(golden, &error);
-    REQUIRE_MESSAGE(expected, "missing golden " << golden.string() << ": " << error
-                                                << " (run with RETROZ_UPDATE_GOLDEN=1)");
-    REQUIRE(expected->width == actual.width);
-    REQUIRE(expected->height == actual.height);
-    std::size_t diffs = 0;
-    std::size_t first = 0;
-    for (std::size_t i = 0; i < actual.pixels.size(); ++i) {
-        if (actual.pixels[i] != expected->pixels[i]) {
-            if (diffs == 0) first = i;
-            ++diffs;
-        }
-    }
-    if (diffs != 0) {
-        const fs::path out = fs::path(RETROZ_GOLDEN_OUT) / (name + ".png");
-        retroz::png::write(out, actual);
-        FAIL_CHECK(name << ": " << diffs << " pixels differ, first at (" << first % actual.width
-                        << ", " << first / actual.width << "); actual written to " << out.string());
-    }
-}
+using retroz::test::checkGolden;
 
 void render(gui::Gui& g, const std::string& name) {
     g.render();
@@ -237,7 +210,7 @@ gui::Canvas widgetSheet(int depth) {
     gui::Canvas c;
     c.fill(1);
     const gui::WindowStyle style = gui::drawWindowFrame(c, 5, 20, 245, 190, depth, "WIDGETS");
-    gui::WindowPainter p(c, style);
+    gui::ZsnesPainter p(c, style);
 
     static constexpr std::array<std::string_view, 3> kTabs{"BASIC", "MORE", "KEYS"};
     p.tabs(kTabs, 1);
@@ -247,8 +220,8 @@ gui::Canvas widgetSheet(int depth) {
     p.textUnderlined(8, 48, "UNDERLINED SHORTCUT", 0);
     p.textGreen(140, 38, "GREEN VALUE");
 
-    p.button(8, 58, 50, 69, "BUTTON", false, p.buttonTextBase());
-    p.button(60, 58, 102, 69, "PRESSED", true, p.buttonTextBase());
+    p.button(8, 58, 50, 69, "BUTTON", false, gui::ButtonTone::Dialog);
+    p.button(60, 58, 102, 69, "PRESSED", true, gui::ButtonTone::Dialog);
 
     p.checkbox(8, 74, false, "CHECK OFF");
     p.checkbox(100, 74, true, "CHECK ON", 6);
@@ -259,7 +232,7 @@ gui::Canvas widgetSheet(int depth) {
 
     p.sunkenBox(8, 124, 120, 134);
     p.fieldText(10, 128, "C:\\ROMS\\SNES\\SUPER METROID.SFC", 18, true);
-    p.sunkenBox(140, 124, 230, 134, 167, false);
+    p.sunkenBox(140, 124, 230, 134, false);
 
     p.keyField(8, 142, "UP");
     p.keyField(40, 142, "ENT");

@@ -15,7 +15,7 @@ public:
     ResetScreen() : Screen(WindowId::Reset) {}
     std::string_view title() const override { return "RESET GAME"; }
     void opened(Gui&) override { choice_ = 1; } // GUICResetPos: NO
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int id) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
@@ -28,7 +28,7 @@ class AboutScreen final : public Screen {
 public:
     AboutScreen() : Screen(WindowId::About) {}
     std::string_view title() const override { return "ABOUT"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int id) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
@@ -41,7 +41,7 @@ class GuiOptionsScreen final : public Screen {
 public:
     GuiOptionsScreen() : Screen(WindowId::GuiOptions) {}
     std::string_view title() const override { return "GUI OPTIONS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 
@@ -56,7 +56,7 @@ public:
     BiosScreen() : Screen(WindowId::Bios) {}
     std::string_view title() const override { return "BIOS"; }
     void opened(Gui& gui) override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
 
 private:
     std::vector<systems::BiosStatus> status_;

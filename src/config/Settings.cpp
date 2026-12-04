@@ -55,6 +55,11 @@ void visit(S& s, V&& v) {
     v.boolean("gui", "filtered_gui", g.filteredGui);
     v.boolean("gui", "custom_font", g.customFont);
     v.boolean("gui", "save_window_positions", g.saveWindowPositions);
+    v.named("gui", "theme", g.theme, kGuiThemeNames);
+    v.named("gui", "blackbird_mode", g.blackbirdMode, kThemeModeNames);
+    v.named("gui", "blackbird_accent", g.blackbirdAccent, kThemeAccentNames);
+    v.named("gui", "win32_scheme", g.win32Scheme, kWin32SchemeNames);
+    v.boolean("gui", "win32_system_colors", g.win32SystemColors);
     for (std::size_t i = 1; i < g.windowX.size(); ++i) {
         v.integer("gui", std::format("window{}_x", i), g.windowX[i], -256, 512);
         v.integer("gui", std::format("window{}_y", i), g.windowY[i], -256, 512);
@@ -189,6 +194,23 @@ struct Reader {
     void string(std::string_view sec, std::string_view key, std::string& field) {
         if (auto text = ini.get(sec, key)) field = *text;
     }
+    // An enum stored by name; names[i] is the name of value i.
+    template <typename E, std::size_t N>
+    void named(std::string_view sec, std::string_view key, E& field,
+               const std::array<std::string_view, N>& names) {
+        const auto text = ini.get(sec, key);
+        if (!text) return;
+        for (std::size_t i = 0; i < N; ++i) {
+            if (names[i] == *text) {
+                field = static_cast<E>(i);
+                return;
+            }
+        }
+        std::string choices;
+        for (std::string_view n : names) choices += (choices.empty() ? "" : ", ") + std::string(n);
+        warnings.push_back(std::format("[{}] {} = '{}' isn't one of {}; using the default", sec,
+                                       key, *text, choices));
+    }
     void binding(std::string_view sec, std::string_view key, input::Binding& field) {
         const auto text = ini.get(sec, key);
         if (!text) return;
@@ -219,6 +241,11 @@ struct Writer {
     }
     void string(std::string_view sec, std::string_view key, const std::string& field) {
         ini.set(sec, key, field);
+    }
+    template <typename E, std::size_t N>
+    void named(std::string_view sec, std::string_view key, E field,
+               const std::array<std::string_view, N>& names) {
+        ini.set(sec, key, names[static_cast<std::size_t>(field)]);
     }
     void binding(std::string_view sec, std::string_view key, const input::Binding& field) {
         ini.set(sec, key, field.serialize());

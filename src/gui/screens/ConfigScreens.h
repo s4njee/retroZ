@@ -15,7 +15,7 @@ class OptionsScreen final : public Screen {
 public:
     OptionsScreen() : Screen(WindowId::Options) {}
     std::string_view title() const override { return "OPTIONS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
@@ -24,7 +24,7 @@ class SoundScreen final : public Screen {
 public:
     SoundScreen() : Screen(WindowId::Sound) {}
     std::string_view title() const override { return "SOUND CONFIG"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
@@ -36,7 +36,7 @@ class MiscKeysScreen final : public Screen {
 public:
     MiscKeysScreen() : Screen(WindowId::GameKeys) {}
     std::string_view title() const override { return "MISC KEYS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
 };
 
@@ -44,7 +44,7 @@ class PathsScreen final : public Screen {
 public:
     PathsScreen() : Screen(WindowId::Paths) {}
     std::string_view title() const override { return "SETUP PATHS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
     void tick(Gui&) override;
@@ -60,7 +60,7 @@ class SavesScreen final : public Screen {
 public:
     SavesScreen() : Screen(WindowId::Saves) {}
     std::string_view title() const override { return "SAVE OPTIONS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
@@ -69,7 +69,7 @@ class SpeedScreen final : public Screen {
 public:
     SpeedScreen() : Screen(WindowId::Speed) {}
     std::string_view title() const override { return "SPEED OPTIONS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
@@ -79,7 +79,7 @@ public:
     VideoScreen() : Screen(WindowId::Video) {}
     std::string_view title() const override { return "VIDEO CONFIG"; }
     void opened(Gui& gui) override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void drag(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;
@@ -97,7 +97,7 @@ class CoreOptionsScreen final : public Screen {
 public:
     CoreOptionsScreen() : Screen(WindowId::CoreOptions) {}
     std::string_view title() const override { return "CORE OPTIONS"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void drag(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;

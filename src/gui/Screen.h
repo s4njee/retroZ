@@ -4,6 +4,7 @@
 // assets/zsnes/PROVENANCE.md).
 #pragma once
 
+#include "gui/Painter.h"
 #include "gui/Window.h"
 
 #include <cstdint>
@@ -76,7 +77,7 @@ public:
 
     // The window was opened (or reopened from the menu).
     virtual void opened(Gui&) {}
-    virtual void draw(Gui&, WindowPainter&) = 0;
+    virtual void draw(Gui&, Painter&) = 0;
     // A click in the body, window-relative (DisplayGUI*Click). Also called every frame during
     // a slider hold, with the pointer clamped to the slider (GUIHold 2, 5, 6, 7).
     virtual void click(Gui&, int, int) {}

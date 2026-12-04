@@ -795,6 +795,8 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 
 Quality-of-life features (cheats on every system, soft-patching, save safety, per-game
 settings and more) have their own backlog with stories in [docs/backlog.md](docs/backlog.md).
+GUI themes beyond ZSNES's (Blackbird and Win32 Classic) are planned in
+[docs/themes-plan.md](docs/themes-plan.md) as M11.
 
 - Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
 - Rewind, if it isn't in v1.0.
@@ -824,6 +826,7 @@ settings and more) have their own backlog with stories in [docs/backlog.md](docs
 - **retroZ code:** GPLv2-or-later. This keeps it compatible with ZSNES-derived assets (GPLv2) and most cores.
 - **ZSNES-derived code** (`src/gui/`, ported from the ZSNES 1.51 GUI) and data (`assets/zsnes/`) are GPL-2.0-only, as ZSNES is. A build of retroZ is therefore distributed under GPL version 2.
 - **ZSNES-derived assets** (font glyphs, palette values, cursor, layout metrics) come from the GPLv2 ZSNES source. Provenance is recorded in `assets/*/PROVENANCE.md`.
+- **Bundled fonts and libraries:** IBM Plex Sans (SIL OFL 1.1, `assets/fonts/plex-sans/`) is built into the binary for the GUI themes, and stb_truetype (MIT or public domain) draws it. Both licenses ship in the AppImage.
 - **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
 - **Open question:** shipping GPLv3 cores alongside GPLv2-only ZSNES-derived assets. Get a review before the first public release; if needed, prefer GPLv2-compatible default cores.
 - **Never shipped:** BIOS files and ROMs.

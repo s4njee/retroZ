@@ -3,6 +3,7 @@
 #include "gui/Gui.h"
 
 #include "gui/Background.h"
+#include "gui/Themes.h"
 #include "gui/screens/Screens.h"
 #include "platform/Platform.h"
 #include "util/Log.h"
@@ -17,7 +18,7 @@ namespace {
 
 // GUIwinposxo, GUIwinposyo, GUIwinsizex, GUIwinsizey (index 0 unused). The last entries are
 // retroZ's core options window, sized like ZSNES's larger windows, and its BIOS and DISC
-// windows.
+// windows. GUI OPTIONS (10) is 12 rows taller than ZSNES's 150, for retroZ's THEME choice.
 constexpr std::array<int, kWindowCount> kPosX{0,  6,  65, 33, 42, 5,  34, 6,  64, 8, 5, 33, 56,
                                               64, 56, 5,  3,  28, 48, 6,  28, 53, 6, 6, 28};
 constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30, 30, 20, 20, 60,
@@ -26,7 +27,7 @@ constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188
                                                240, 245, 190, 144, 128, 144, 246, 250, 200,
                                                160, 244, 200, 150, 244, 244, 200};
 constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191, 40,
-                                               170, 150, 190, 42,  40,  42,  190, 190, 120,
+                                               170, 162, 190, 42,  40,  42,  190, 190, 120,
                                                100, 190, 168, 180, 190, 175, 150};
 
 std::size_t index(WindowId id) { return static_cast<std::size_t>(id); }
@@ -49,7 +50,8 @@ int Screen::height() const { return kSizeY[index(id())]; }
 static_assert(std::tuple_size_v<decltype(config::Settings::Gui::windowX)> == kWindowCount);
 
 Gui::Gui(GuiHost& host, config::Settings& settings, WindowButtons buttons)
-    : host_(host), settings_(settings), buttons_(buttons) {
+    : host_(host), settings_(settings),
+      theme_(makeTheme(settings.gui, canvas_, host.systemDarkMode())), buttons_(buttons) {
     frame_.width = kGuiWidth;
     frame_.height = kGuiHeight;
     frame_.pixels.assign(static_cast<std::size_t>(kGuiWidth) * kGuiHeight, 0xFF000000u);
@@ -71,7 +73,11 @@ Gui::Gui(GuiHost& host, config::Settings& settings, WindowButtons buttons)
 
 Gui::~Gui() = default;
 
-void Gui::paletteChanged() { palette_ = toXrgb8888(buildPalette565(settings_.gui.colors)); }
+void Gui::paletteChanged() {
+    palette_ = toXrgb8888(buildPalette565(settings_.gui.colors));
+    theme_->backdropPalette(palette_, backdropGame_);
+    chromeDirty_ = true;
+}
 
 Screen& Gui::screen(WindowId id) { return *screens_[index(id)]; }
 
@@ -93,6 +99,8 @@ void Gui::open(const video::Frame* game, bool gameLoaded,
         nonSnes ? ItemState::Disabled : ItemState::Normal; // CHIP CFG
     refreshRecentMenu();
     buildBackground(background_, game, backdropMode);
+    backdropGame_ = game != nullptr && !game->pixels.empty();
+    paletteChanged();
     if (isChristmas()) snow_.setChristmas(true); // OkaySC stays set, as in ZSNES
 
     messageTicks_ = 0;
@@ -117,13 +125,13 @@ void Gui::open(const video::Frame* game, bool gameLoaded,
     for (const WindowId id : windowOrder_) screen(id).guiReopened(*this);
 }
 
-void Gui::showMessage(std::string_view text, unsigned ticks) {
-    message_ = toGuiText(text);
+void Gui::showMessage(GuiText text, unsigned ticks) {
+    message_ = OwnedText(text);
     messageTicks_ = ticks;
 }
 
 void Gui::notAvailable(std::string_view what) {
-    showMessage(std::string(what) + " ISN'T AVAILABLE YET.");
+    showMessage(GuiText::label(std::string(what) + " ISN'T AVAILABLE YET."));
 }
 
 // --- Mouse ------------------------------------------------------------------------------------
@@ -480,7 +488,7 @@ void Gui::tryMenuItem() {
 
 // --- Key prompt -------------------------------------------------------------------------------
 
-void Gui::promptBinding(std::vector<std::string> lines, BindingAnswer answer, bool large) {
+void Gui::promptBinding(std::vector<OwnedText> lines, BindingAnswer answer, bool large) {
     promptLines_ = std::move(lines);
     promptAnswer_ = std::move(answer);
     promptLarge_ = large;
@@ -638,6 +646,30 @@ void Gui::menuKey(GuiKey key, char upper) {
 
 // --- Drawing ----------------------------------------------------------------------------------
 
+void Gui::setTheme(std::unique_ptr<Theme> theme) {
+    theme_ = std::move(theme);
+    paletteChanged();
+}
+
+void Gui::themeChanged() { setTheme(makeTheme(settings_.gui, canvas_, host_.systemDarkMode())); }
+
+void Gui::systemAppearanceChanged() {
+    if (effectiveTheme(settings_.gui.theme) == config::GuiTheme::Blackbird &&
+        settings_.gui.blackbirdMode == config::ThemeMode::System) {
+        themeChanged();
+    }
+}
+
+void Gui::setChromeSize(int width, int height) {
+    const auto w = static_cast<unsigned>(std::max(width, 0));
+    const auto h = static_cast<unsigned>(std::max(height, 0));
+    if (w == chrome_.width && h == chrome_.height) return;
+    chrome_.width = w;
+    chrome_.height = h;
+    chrome_.pixels.assign(static_cast<std::size_t>(w) * h, 0);
+    chromeDirty_ = true;
+}
+
 void Gui::render() {
     canvas_ = background_; // GUIUnBuffer
 
@@ -662,43 +694,40 @@ void Gui::render() {
         effects_.draw(canvas_, settings_.gui.effect);
     }
 
+    // A high-resolution theme gets a recording of the calls below, and draws only when it
+    // changed. The system cursor needs no drawing, so the pointer isn't recorded for it.
+    const bool highRes = theme_->highResolution() && !chrome_.pixels.empty();
+    DisplayList list;
+    RecordingTheme recorder(list);
+    Theme& theme = highRes ? static_cast<Theme&>(recorder) : *theme_;
+
     // DisplayBoxes: back to front; the front window has depth 0.
     const int count = static_cast<int>(windowOrder_.size());
     for (int i = 0; i < count; ++i) {
         const WindowId id = windowOrder_[static_cast<std::size_t>(i)];
         Screen& s = screen(id);
         const WindowState& pos = windowPos_[index(id)];
-        const WindowStyle style =
-            drawWindowFrame(canvas_, pos.x, pos.y, s.width(), s.height(), count - 1 - i, s.title());
-        WindowPainter painter(canvas_, style);
-        s.draw(*this, painter);
+        const auto painter =
+            theme.window(pos.x, pos.y, s.width(), s.height(), count - 1 - i, s.title());
+        s.draw(*this, *painter);
     }
 
-    menuBar_.draw(canvas_, menu_, row_, windowButtonPressed_, buttons_);
+    theme.menuBar(menuBar_, menu_, row_, windowButtonPressed_, buttons_);
     if (waitingForBinding()) {
-        // guipresstest(b): a plain box over everything, and no pointer.
-        const int x1 = promptLarge_ ? 65 : 75;
-        const int y1 = promptLarge_ ? 80 : 95;
-        const int x2 = promptLarge_ ? 194 : 180;
-        const int y2 = promptLarge_ ? 126 : 131;
-        canvas_.box(x1, y1, x2, y2, 160);
-        canvas_.box(x1, y1, x2, y1, 162);
-        canvas_.box(x1, y1, x1, y2, 161);
-        canvas_.box(x2, y1, x2, y2, 159);
-        canvas_.box(x1, y2, x2, y2, 158);
-        int y = y1 + 5;
-        for (const std::string& line : promptLines_) {
-            const std::string text = toGuiText(line);
-            canvas_.menuText(x1 + 6, y + 1, text, 220 - 15);
-            canvas_.menuText(x1 + 5, y, text, 220);
-            y += 10;
-        }
-    } else if (mouseVisible_) {
-        canvas_.mousePointer(mouseX_, mouseY_, settings_.gui.mouseShadow);
+        // The prompt covers everything, and there's no pointer.
+        theme.bindingPrompt(promptLines_, promptLarge_);
+    } else if (mouseVisible_ && !theme_->systemCursor()) {
+        theme.pointer(mouseX_, mouseY_, settings_.gui.mouseShadow);
     }
-    if (messageTicks_ > 0) {
-        canvas_.menuText(21, 211, message_, 50);
-        canvas_.menuText(20, 210, message_, 63);
+    if (messageTicks_ > 0) theme.message(message_.view());
+
+    if (highRes && (chromeDirty_ || list != chromeList_)) {
+        theme_->beginFrame(chrome_, static_cast<float>(chrome_.width) / kGuiWidth);
+        replay(list, *theme_);
+        theme_->endFrame();
+        chromeList_ = std::move(list);
+        chromeDirty_ = false;
+        chromeChanged_ = true;
     }
 
     // vidpastecopyscr: rows 1..224 through the palette.

@@ -30,12 +30,16 @@ add_executable(retroz_tests
     unit/test_file.cpp
     unit/test_frame.cpp
     unit/test_gui.cpp
+    unit/test_gui_blackbird.cpp
     unit/test_gui_canvas.cpp
     unit/test_gui_golden.cpp
+    unit/test_gui_layout.cpp
     unit/test_gui_screens.cpp
+    unit/test_gui_theme.cpp
     unit/test_config.cpp
     unit/test_file_list.cpp
     unit/test_gui_palette.cpp
+    unit/test_gui_raster.cpp
     unit/test_ingame.cpp
     unit/test_input.cpp
     unit/test_lifecycle.cpp
@@ -81,6 +85,14 @@ endif()
 if(WIN32)
     set_tests_properties(video_gl PROPERTIES ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
+endif()
+
+# The Blackbird theme's colors come from the design system's tokens through a generator; fail if
+# the generated header no longer matches them.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME blackbird_tokens
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen-blackbird-tokens.py" --check)
 endif()
 
 # --- CLI checks (no window is ever opened) ------------------------------------------------

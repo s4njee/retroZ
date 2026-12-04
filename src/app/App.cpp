@@ -237,6 +237,8 @@ struct GuiActions final : gui::GuiHost {
     void openUrl(std::string_view url) override {
         if (!SDL_OpenURL(std::string(url).c_str())) log::warn("Could not open {}", url);
     }
+    // An OS that doesn't say counts as dark, Blackbird's default.
+    bool systemDarkMode() override { return SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT; }
 };
 
 // Applies the SOUND settings to a block of interleaved stereo samples.
@@ -568,10 +570,11 @@ int App::runWindowed() {
     }
 
     // --- Subsystems ------------------------------------------------------------------------
-    video::Presenter presenter;    // the game
-    video::Presenter guiPresenter; // the ZSNES GUI
-    video::Presenter osdPresenter; // messages, FPS, clock and the slot picker over the game
-    if (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok()) {
+    video::Presenter presenter;       // the game
+    video::Presenter guiPresenter;    // the ZSNES GUI
+    video::Presenter osdPresenter;    // messages, FPS, clock and the slot picker over the game
+    video::Presenter chromePresenter; // a high-resolution GUI theme, over the GUI backdrop
+    if (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok() || !chromePresenter.ok()) {
         showError(options_, "Could not set up the video renderer");
         return 1;
     }
@@ -1026,9 +1029,10 @@ int App::runWindowed() {
             bool inside = false;
             const auto [gx, gy] = toGuiCoords(event.motion.x, event.motion.y, inside);
             gui.mouseMoved(gx, gy);
-            if (inside != cursorHidden) {
-                cursorHidden = inside;
-                if (inside) {
+            const bool hide = inside && !gui.systemCursor();
+            if (hide != cursorHidden) {
+                cursorHidden = hide;
+                if (hide) {
                     SDL_HideCursor();
                 } else {
                     SDL_ShowCursor();
@@ -1229,6 +1233,7 @@ int App::runWindowed() {
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: configurePacing(); break;
+            case SDL_EVENT_SYSTEM_THEME_CHANGED: gui.systemAppearanceChanged(); break;
             default: break;
             }
             // Leaving the GUI shows the OS cursor again.
@@ -1279,12 +1284,16 @@ int App::runWindowed() {
         // resolution; otherwise it fits the window with square pixels.
         const bool threeD = loadedSystem && (loadedSystem->id == systems::SystemId::PSX ||
                                              loadedSystem->id == systems::SystemId::N64);
-        guiViewport = legacyGui && session.loaded() && frameWidth == 256 && frameHeight == 224
-                          ? gameViewport()
-                          : video::computeViewport(
-                                drawableWidth, drawableHeight, gui::kGuiWidth, gui::kGuiHeight,
-                                threeD && settings.video.keep43 ? 4.0 / 3.0 : 0.0,
-                                video::ScaleMode::AspectFit);
+        // A high-resolution theme always fits the window with square units, so its text isn't
+        // stretched.
+        const bool hiResGui = gui.highResolution();
+        guiViewport =
+            !hiResGui && legacyGui && session.loaded() && frameWidth == 256 && frameHeight == 224
+                ? gameViewport()
+                : video::computeViewport(
+                      drawableWidth, drawableHeight, gui::kGuiWidth, gui::kGuiHeight,
+                      !hiResGui && threeD && settings.video.keep43 ? 4.0 / 3.0 : 0.0,
+                      video::ScaleMode::AspectFit);
 
         bool newGameFrame = false;
         if (life.guiVisible()) {
@@ -1292,12 +1301,17 @@ int App::runWindowed() {
             const std::uint64_t ticks = (now - guiClockNs) * 36 / 1'000'000'000;
             guiClockNs += ticks * 1'000'000'000 / 36;
             gui.advanceTicks(static_cast<unsigned>(ticks));
+            gui.setChromeSize(hiResGui ? guiViewport.width : 0, hiResGui ? guiViewport.height : 0);
             gui.render();
             guiPresenter.upload(gui.frame());
             if (settings.gui.filteredGui) {
                 drawFiltered(guiPresenter, drawableWidth, drawableHeight, guiViewport);
             } else {
                 guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
+            }
+            if (hiResGui) {
+                if (gui.takeChromeChanged()) chromePresenter.upload(gui.chrome());
+                chromePresenter.overlay(drawableHeight, guiViewport);
             }
         } else {
             guiClockNs = SDL_GetTicksNS();

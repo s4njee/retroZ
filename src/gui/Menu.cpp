@@ -110,14 +110,15 @@ MenuBar::MenuBar() {
                   separator(),
                   {"QUIT        ", N}}};
 
+    // retroZ adds CORE OPTS and BIOS below a separator, so the list ends at row 13, and the
+    // drop-down is one character wider than ZSNES's (9, not 8) to fit CORE OPTS.
     menus_[2] = {MenuId::Config,
                  52,
-                 8,
+                 9,
                  54,
                  57,
                  42,
                  13,
-                 // retroZ adds CORE OPTS and BIOS below a separator, so the list ends at row 13.
                  {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 2},
                  {{"INPUT       ", N},
                   separator(),
@@ -179,13 +180,14 @@ void MenuBar::setRecent(const std::vector<std::string>& names, bool freeze) {
     items.clear();
     for (int i = 0; i < 10; ++i) {
         std::string text = std::to_string((i + 1) % 10) + ".";
-        if (static_cast<std::size_t>(i) < names.size()) {
+        const bool used = static_cast<std::size_t>(i) < names.size();
+        if (used) {
             std::string name = toGuiText(names[static_cast<std::size_t>(i)]);
             if (name.size() > 28) name = name.substr(0, 25) + "...";
             text += name;
         }
         text.resize(30, ' ');
-        items.push_back({text, N});
+        items.push_back({text, N, used, used ? names[static_cast<std::size_t>(i)] : std::string{}});
     }
     items.push_back(separator());
     items.push_back({freeze ? "FREEZE DATA: ON    " : "FREEZE DATA: OFF   ", N});
@@ -220,15 +222,13 @@ void MenuBar::draw(Canvas& c, MenuId open, int row, int pressedButton,
     }
 
     // The upper-left box opens the recent-games list.
-    barBox(c, 4, 12, "", open == MenuId::Recent, kMenuBox);
+    barBox(c, kRecentBoxX1, kRecentBoxX2, "", open == MenuId::Recent, kMenuBox);
     c.menuText(4 + 3, 7, "\x19", 44);
     c.menuText(4 + 2, 6, "\x19", 62);
 
-    barBox(c, 17, 47, "GAME  ", open == MenuId::Game, kMenuBox);
-    barBox(c, 52, 94, "CONFIG", open == MenuId::Config, kMenuBox);
-    barBox(c, 99, 135, "CHEAT ", open == MenuId::Cheat, kMenuBox);
-    barBox(c, 140, 188, "NETPLAY", open == MenuId::NetPlay, kMenuBox);
-    barBox(c, 193, 223, "MISC  ", open == MenuId::Misc, kMenuBox);
+    for (const MenuBarItem& item : kMenuBarItems) {
+        barBox(c, item.x1, item.x2, item.label, open == item.id, kMenuBox);
+    }
 
     if (open != MenuId::None) drawDropDown(c, menu(open), row);
 }

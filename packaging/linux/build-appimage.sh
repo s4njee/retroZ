@@ -62,6 +62,8 @@ install -Dm644 "$SOURCE_DIR/LICENSE" "$LICENSES/LICENSE"
 install -Dm644 "$SOURCE_DIR/assets/zsnes/PROVENANCE.md" "$LICENSES/ZSNES-PROVENANCE.md"
 install -Dm644 "$SOURCE_DIR/third_party/miniz/LICENSE" "$LICENSES/third-party/miniz.txt"
 install -Dm644 "$SOURCE_DIR/third_party/snes-ntsc/COPYING.LGPL-2.1" "$LICENSES/third-party/snes_ntsc.txt"
+install -Dm644 "$SOURCE_DIR/third_party/stb/LICENSE" "$LICENSES/third-party/stb_truetype.txt"
+install -Dm644 "$SOURCE_DIR/assets/fonts/plex-sans/LICENSE.txt" "$LICENSES/third-party/IBM-Plex-Sans-OFL.txt"
 SDL_LICENSE=$(find "$BUILD_DIR/_deps" -maxdepth 2 -name LICENSE.txt -path '*sdl3-src*' -print -quit 2>/dev/null || true)
 [[ -n "$SDL_LICENSE" ]] || die "SDL3 license not found under $BUILD_DIR/_deps (is SDL3 built in?)"
 install -Dm644 "$SDL_LICENSE" "$LICENSES/third-party/SDL3.txt"

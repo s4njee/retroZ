@@ -25,6 +25,26 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 
 [Video filter reference and verification](zsnes-reference/video-filters.md)
 
+## GUI theme
+
+The keys below are in `[gui]`. MISC → GUI OPTS → THEME picks the theme, and it changes at once
+([themes plan](themes-plan.md)):
+
+- **ZSNES** is ZSNES 1.51's look, pixel for pixel. Its COLOR sliders tint it.
+- **Blackbird** draws the GUI in the Blackbird design system's look, sharp at any window size,
+  with the system's mouse cursor. While it's the theme, GUI OPTIONS shows MODE (dark, light, or
+  following the OS) and ACCENT in place of the COLOR sliders. The paused game shows in greys
+  behind it.
+- **Win32 Classic** isn't built yet, so it's greyed out.
+
+| Key | Default | Values |
+|---|---:|---|
+| `theme` | `zsnes` | `zsnes`, `blackbird` or `win32`. A theme this build doesn't have yet falls back to `zsnes`, and the setting is kept |
+| `blackbird_mode` | `dark` | `dark`, `light`, or `system` to follow the OS's light or dark appearance (an OS that doesn't say counts as dark) |
+| `blackbird_accent` | `amber` | `amber`, `red`, `blue` or `green` |
+| `win32_scheme` | `2000` | `2000` (Windows 2000 Standard) or `98` (Windows 98 Standard) |
+| `win32_system_colors` | `0` | `1` takes Windows's own colors and dialog font (Windows only) |
+
 ## Analog sticks and rumble
 
 The keys below are in `[input]`. They matter for PlayStation and Nintendo 64 games, which read analog sticks; there is no window for them.

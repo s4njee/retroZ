@@ -4,6 +4,7 @@
 
 #include "emu/CheatCodes.h"
 #include "gui/Gui.h"
+#include "gui/Utf8.h"
 #include "gui/screens/Screens.h"
 
 #include <algorithm>
@@ -59,7 +60,7 @@ void CheatScreen::opened(Gui& gui) {
     view_ = std::clamp(view_, 0, std::max(count - kListRows, 0));
 }
 
-void CheatScreen::draw(Gui& gui, WindowPainter& p) {
+void CheatScreen::draw(Gui& gui, Painter& p) {
     const auto* list = gui.host().cheats();
     const int count = list ? static_cast<int>(list->size()) : 0;
     const auto memory = gui.host().cheatMemory();
@@ -77,10 +78,9 @@ void CheatScreen::draw(Gui& gui, WindowPainter& p) {
                                      : std::string{};
     if (selected.size() > kCodeColumn) {
         p.text(11, 164, "SELECTED CODE:");
-        p.textGreen(11, 172, toGuiText(selected.substr(0, 36)));
-        if (selected.size() > 36) {
-            const std::string rest = selected.substr(36);
-            p.textGreen(11, 180, toGuiText(rest.size() > 36 ? rest.substr(0, 34) + ".." : rest));
+        p.text(11, 172, selected, Ink::Value, {.maxChars = 36});
+        if (utf8Length(selected) > 36) {
+            p.text(11, 180, utf8Substr(selected, 36), Ink::Value, {.maxChars = 36, .dots = true});
         }
     } else {
         p.text(11, 164, "NOTE: YOU MAY HAVE TO RESET THE GAME");
@@ -96,7 +96,7 @@ void CheatScreen::draw(Gui& gui, WindowPainter& p) {
         }
     }
 
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     const int held = gui.pressedButton();
     p.button(5, 113, 47, 124, "REMOVE", held == 5, base);
     p.button(52, 113, 94, 124, "TOGGLE", held == 6, base);
@@ -105,24 +105,22 @@ void CheatScreen::draw(Gui& gui, WindowPainter& p) {
     p.button(193, 113, 235, 124, "FIX", held == 33, base);
     p.button(212, 134, 236, 145, "ADD", held == 9, base);
 
-    p.sunkenBox(5, 20, 229, 108, 167, false);
+    p.sunkenBox(5, 20, 229, 108, false);
     if (focus_ == 0 && count > 0) {
-        p.listHighlight(5, 229, (cursor_ - view_) * kRowHeight + 22, 7, 224);
+        p.cursorBar(5, 229, (cursor_ - view_) * kRowHeight + 22, 7);
     }
     for (int i = 0; list && i < kListRows && view_ + i < count; ++i) {
         const auto index = static_cast<std::size_t>(view_) + static_cast<std::size_t>(i);
-        const std::string row = toGuiText(cheatRow((*list)[index], digits));
-        p.textColor(12, 24 + kRowHeight * i, row, 223);
-        p.textColor(11, 23 + kRowHeight * i, row, p.front() ? 221 : 222);
+        const std::string row = cheatRow((*list)[index], digits);
+        p.textGreen(12, 24 + kRowHeight * i, row);
     }
     p.scrollBar(231, 20, view_, count, kListRows, 89);
 
     // The input boxes; the one with the keyboard is drawn red.
-    const std::uint8_t active = p.front() ? 226 : 227;
-    p.sunkenBox(82, 129, 172, 136, focus_ == 1 ? active : 167);
-    p.sunkenBox(82, 140, 196, 147, focus_ == 2 ? active : 167);
-    p.fieldText(84, 132, toGuiText(code_), 14, focus_ == 1 && cursorOn(gui));
-    p.fieldText(84, 143, toGuiText(desc_), -1, focus_ == 2 && cursorOn(gui));
+    p.sunkenBox(82, 129, 172, 136, true, focus_ == 1);
+    p.sunkenBox(82, 140, 196, 147, true, focus_ == 2);
+    p.fieldText(84, 132, code_, 14, focus_ == 1 && cursorOn(gui));
+    p.fieldText(84, 143, desc_, -1, focus_ == 2 && cursorOn(gui));
 
     p.checkbox(11, 186, gui.settings().cheats.autoLoad, "AUTO-LOAD .CHT FILE AT GAME LOAD",
                focus_ == 0 ? 0 : -1);
@@ -292,17 +290,14 @@ void CheatSearchScreen::guiReopened(Gui&) {
     if (mode_ == 2) mode_ = 1; // StartGUI goes back from the results to the search
 }
 
-void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
+void CheatSearchScreen::draw(Gui& gui, Painter& p) {
     auto* search = gui.host().cheatSearch();
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     const int held = gui.pressedButton();
-    const std::uint8_t green = p.front() ? 221 : 222;
     const auto valueField = [&](int x, int y, bool cursor) {
         // GUIOuttextwin2 twice: the shadow, then the value; red when it's too big.
         const std::string text = input_ + (cursor ? "_" : "");
-        const bool over = overValue();
-        p.textColor(x + 1, y + 1, text, over ? 202 : 223);
-        p.textColor(x, y, text, over ? 207 : green);
+        p.text(x + 1, y + 1, text, overValue() ? Ink::Error : Ink::Value);
     };
 
     if (mode_ == 0) {
@@ -355,24 +350,26 @@ void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
         // Columns move right for addresses longer than SNES's six digits.
         const int pad = std::max(memory.addressDigits() - 6, 0);
         const std::string gap(static_cast<std::size_t>(pad), ' ');
-        p.text(10, 12, previous ? "ADDR   " + gap + "VALUE     PVALUE" : "ADDR   " + gap + "VALUE");
-        p.sunkenBox(5, 20, 171, 108, 167, false);
+        const std::string header =
+            previous ? "ADDR   " + gap + "VALUE     PVALUE" : "ADDR   " + gap + "VALUE";
+        p.text(10, 12, GuiText::label(header));
+        p.sunkenBox(5, 20, 171, 108, false);
         const int count = search ? static_cast<int>(search->count()) : 0;
         if (count > 0) {
-            p.listHighlight(5, 171, (cursor_ - view_) * kRowHeight + 22, 7, 224);
+            p.cursorBar(5, 171, (cursor_ - view_) * kRowHeight + 22, 7);
             const auto entries = search->results(static_cast<std::size_t>(view_), kListRows);
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 const std::uint32_t a = entries[i];
                 const int y = 24 + kRowHeight * static_cast<int>(i);
                 const std::string addr =
                     std::format("{:0{}X}", memory.address(a).value_or(0), memory.addressDigits());
-                for (const auto& [dx, dy, color] :
-                     {std::tuple{10, y, std::uint8_t{223}}, std::tuple{11, y - 1, green}}) {
-                    p.textColor(dx, dy, addr, color);
-                    p.textColor(dx + 42 + 6 * pad, dy, format(memory.read(a, search->bytes())),
-                                color);
-                    if (previous)
-                        p.textColor(dx + 102 + 6 * pad, dy, format(search->previous(a)), color);
+                // ZSNES draws these with the shadow on the left.
+                const TextOptions shadowLeft{.shadowLeft = true};
+                p.text(12, y, addr, Ink::Value, shadowLeft);
+                p.text(54 + 6 * pad, y, format(memory.read(a, search->bytes())), Ink::Value,
+                       shadowLeft);
+                if (previous) {
+                    p.text(114 + 6 * pad, y, format(search->previous(a)), Ink::Value, shadowLeft);
                 }
             }
         }
@@ -386,7 +383,7 @@ void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
     p.text(5, 20, "ENTER NEW VALUE:");
     p.text(5, 45, "ENTER CHEAT DESCRIPTION:");
     const auto memory = gui.host().cheatMemory();
-    p.text(5, 70, memory.snes() ? "PAR CODE EQUIVALENT:" : "CODE EQUIVALENT:");
+    p.text(5, 70, GuiText::label(memory.snes() ? "PAR CODE EQUIVALENT:" : "CODE EQUIVALENT:"));
     // The codes the cheat amounts to, one per byte; GBA, PSX and N64 codes need a wider box.
     std::vector<std::string> codes;
     if (!input_.empty() && !overValue()) {
@@ -405,11 +402,10 @@ void CheatSearchScreen::draw(Gui& gui, WindowPainter& p) {
     p.text(5, 130, "MAX VALUE:");
     p.text(71, 130, format(maxValue()));
     valueField(12, 31, box_ == 0 && cursorOn(gui));
-    p.textGreen(13, 57, toGuiText(desc_ + (box_ == 1 && cursorOn(gui) ? "_" : "")));
+    p.textGreen(13, 57, desc_ + (box_ == 1 && cursorOn(gui) ? "_" : ""));
     for (std::size_t b = 0; b < codes.size(); ++b) {
         const int y = 84 + 9 * static_cast<int>(b);
-        p.textColor(13, y, codes[b], 223);
-        p.textColor(12, y - 1, codes[b], green);
+        p.textGreen(13, y, codes[b]);
     }
 }
 

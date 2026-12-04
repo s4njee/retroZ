@@ -26,6 +26,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
 include(Dependencies)
 include(VideoShaders)
+include(Fonts)
 
 if(RETROZ_SANITIZE)
     if(MSVC)
@@ -44,6 +45,15 @@ endif()
 
 configure_file(src/app/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/app/Version.h" @ONLY)
 retroz_embed_video_shaders("${CMAKE_CURRENT_BINARY_DIR}/generated/video/Embedded.h")
+retroz_embed_fonts("${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
+
+# stb_truetype, for the GUI themes' text. Its implementation is a C file of its own, built
+# without retroZ's warnings.
+add_library(retroz_stb STATIC src/gui/StbTruetype.c)
+target_include_directories(retroz_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
+if(UNIX)
+    target_link_libraries(retroz_stb PUBLIC m)
+endif()
 
 # ZSNES uses snes_ntsc 0.2.2. The C code makes the kernels the GLSL filter samples.
 add_library(retroz_ntsc STATIC third_party/snes-ntsc/snes_ntsc.c)
@@ -76,13 +86,21 @@ add_library(retroz_lib STATIC
     src/emu/StateSlots.cpp
     src/gui/Background.cpp
     src/gui/Canvas.cpp
+    src/gui/DisplayList.cpp
     src/gui/Effects.cpp
+    src/gui/Font.cpp
     src/gui/Gui.cpp
+    src/gui/LabelCase.cpp
     src/gui/Menu.cpp
     src/gui/Osd.cpp
     src/gui/Palette.cpp
+    src/gui/Raster.cpp
+    src/gui/RasterTheme.cpp
     src/gui/Snow.cpp
+    src/gui/Themes.cpp
+    src/gui/Utf8.cpp
     src/gui/Window.cpp
+    src/gui/ZsnesTheme.cpp
     src/gui/screens/CheatScreens.cpp
     src/gui/screens/ConfigScreens.cpp
     src/gui/screens/FileList.cpp
@@ -91,6 +109,7 @@ add_library(retroz_lib STATIC
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
     src/gui/screens/StateScreens.cpp
+    src/gui/themes/BlackbirdTheme.cpp
     src/gui/screens/VideoScreen.cpp
     src/input/Binding.cpp
     src/input/Hotkeys.cpp
@@ -117,6 +136,15 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
+target_link_libraries(retroz_lib PUBLIC retroz_stb)
+target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
+# The themes' pixels must not depend on whether the compiler fuses multiply-adds (ARM does by
+# default), so their golden images match on every platform. MSVC doesn't contract by default.
+if(NOT MSVC)
+    set_source_files_properties(src/gui/Raster.cpp src/gui/Font.cpp src/gui/StbTruetype.c
+        src/gui/RasterTheme.cpp src/gui/themes/BlackbirdTheme.cpp
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 retroz_set_warnings(retroz_lib)
 
 # ---------------------------------------------------------------------------

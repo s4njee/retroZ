@@ -3,6 +3,7 @@
 #include "gui/screens/StateScreens.h"
 
 #include "gui/Gui.h"
+#include "gui/Utf8.h"
 #include "gui/screens/ConfigScreens.h"
 #include "gui/screens/Screens.h"
 
@@ -18,15 +19,14 @@ using widgets::inArea;
 
 // --- STATE CONFIRM ---------------------------------------------------------------------------
 
-void StateConfirmScreen::draw(Gui& gui, WindowPainter& p) {
+void StateConfirmScreen::draw(Gui& gui, Painter& p) {
     // The red box marks the keyboard choice.
-    const std::uint8_t red = p.front() ? 224 : 225;
     if (choice_ != 0) {
-        p.fill(79, 29, 117, 42, red);
+        p.marker(79, 29, 117, 42);
     } else {
-        p.fill(19, 29, 57, 42, red);
+        p.marker(19, 29, 57, 42);
     }
-    const std::uint8_t base = p.buttonTextBase();
+    const auto base = ButtonTone::Dialog;
     p.button(20, 30, 56, 41, "YES", gui.pressedButton() == 10, base);
     p.button(80, 30, 116, 41, "NO", gui.pressedButton() == 11, base);
     p.textYellow(6, 16, gui.stateConfirmLoads() ? "OKAY TO LOAD STATE?" : "OKAY TO SAVE STATE?");
@@ -80,7 +80,7 @@ constexpr int radioY(int digit) { return digit < 5 ? 28 : 43; }
 
 } // namespace
 
-void StateSelectScreen::draw(Gui& gui, WindowPainter& p) {
+void StateSelectScreen::draw(Gui& gui, Painter& p) {
     const int slot = gui.host().stateSlot();
     p.textYellow(6, 16, "SELECT SAVE SLOT:");
     for (int d = 0; d < 10; ++d) {
@@ -91,7 +91,7 @@ void StateSelectScreen::draw(Gui& gui, WindowPainter& p) {
 
     p.sunkenBox(72, 59, 90, 66); // the slot level box
     p.textGreen(83, 61, std::string(1, static_cast<char>('0' + slot / 10)));
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     p.button(94, 59, 102, 67, "+", gui.pressedButton() == 80, base, -2, -1);
     p.button(105, 59, 113, 67, "-", gui.pressedButton() == 81, base, -2, -1);
 }
@@ -155,28 +155,29 @@ constexpr std::array<std::pair<int, config::Hotkey>, 3> kDiscKeys{{
 
 } // namespace
 
-void DiscScreen::draw(Gui& gui, WindowPainter& p) {
+void DiscScreen::draw(Gui& gui, Painter& p) {
     auto& host = gui.host();
     const unsigned count = host.discCount();
     p.textYellow(6, 16, "SELECT DISC:");
     for (unsigned i = 0; i < count && i < kDiscRows; ++i) {
-        std::string label = toGuiText(host.discLabel(i));
+        std::string label = host.discLabel(i);
         for (char& c : label) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        if (label.size() > 27) label = label.substr(0, 24) + "...";
+        if (utf8Length(label) > 27) label = std::string(utf8Substr(label, 0, 24)) + "...";
         p.radio(11, 26 + 10 * static_cast<int>(i), host.discIndex() == i, label);
     }
     const bool open = host.trayOpen();
     p.textYellow(6, 92, "TRAY:");
-    p.text(42, 92, open ? "OPEN" : "CLOSED");
-    const std::uint8_t base = p.front() ? 217 : 211;
-    p.button(110, 88, 190, 99, open ? "CLOSE TRAY" : "OPEN TRAY", gui.pressedButton() == 90, base);
+    p.text(42, 92, GuiText::label(open ? "OPEN" : "CLOSED"));
+    const auto base = ButtonTone::Standard;
+    p.button(110, 88, 190, 99, GuiText::label(open ? "CLOSE TRAY" : "OPEN TRAY"),
+             gui.pressedButton() == 90, base);
     p.textYellow(6, 107, "SHORTCUTS:");
     static constexpr std::array<std::string_view, 3> kLabels{"OPEN/CLOSE TRAY", "NEXT DISC",
                                                              "PREVIOUS DISC"};
     for (std::size_t i = 0; i < kDiscKeys.size(); ++i) {
         const auto [y, hotkey] = kDiscKeys[i];
         p.keyField(10, y, gui.settings().hotkeys[static_cast<std::size_t>(hotkey)].shortName());
-        p.text(40, y + 2, kLabels[i]);
+        p.text(40, y + 2, GuiText::label(kLabels[i]));
     }
 }
 

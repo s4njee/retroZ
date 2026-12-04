@@ -12,7 +12,7 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 | GAME → SAVE STATE, OPEN STATE, PICK STATE | As in ZSNES: STATE CONFIRM asks first, STATE SELECT picks the slot |
 | GAME → DISC | retroZ addition, after PICK STATE (QUIT moves down a row): the DISC window lists a multi-disc game's discs, opens and closes the tray, and holds the disc shortcuts. Greyed out for games whose core can't change discs |
 | CONFIG → DEVICES, CHIP CFG | Say "isn't available yet". ZSNES's SNES mouse, Super Scope and NSS DIP switches need core support retroZ doesn't have yet. CHIP CFG is disabled while a known non-SNES system is loaded. |
-| CONFIG → CORE OPTS | retroZ addition, after SPEED and a separator: the loaded core's own options |
+| CONFIG → CORE OPTS | retroZ addition, after SPEED and a separator: the loaded core's own options. The CONFIG drop-down is one character wider than ZSNES's (9, not 8) so that CORE OPTS fits inside it |
 | CONFIG → BIOS | retroZ addition, after CORE OPTS: the BIOS folder and each BIOS file the default cores use (found, missing or a bad dump, by MD5). It opens by itself when a PlayStation game is opened without a BIOS |
 | CHEAT → ADD CODE, BROWSE, SEARCH | As in ZSNES; see CHEAT and CHEAT SEARCH below |
 | NETPLAY → INTERNET | Greyed out, as in ZSNES 1.51 |
@@ -143,6 +143,8 @@ ZSNES's four steps (size and search type, search, results, add) work as in ZSNES
 | USE CUSTOM FONT | Greyed out (ZSNES read it from a file retroZ doesn't have) |
 | CTRL GUI W/GPAD1 | On by default (ZSNES: off) |
 | FILTERED GUI | Applies the active video effects to the pause menu. In-game messages and the slot picker remain separate overlays |
+| THEME | retroZ addition, on a row below the color sliders (the window is 12 rows taller than ZSNES's): ZSNES (Z), BLACKBIRD (L) and WIN32 (I). Themes this build doesn't have yet are greyed out, and choosing one says so ([themes plan](../themes-plan.md)) |
+| MODE, ACCENT | retroZ additions, shown in place of COLOR and its sliders while Blackbird is the theme. They have no shortcut letters, like the COLOR choices they replace |
 | Windows-only switches | ZSNES's Windows build added TRAP MOUSE CURSOR, WHEEL MICE SCROLL and three MAIN WINDOW OPTIONS; retroZ shows the SDL build's layout on every OS. The mouse wheel always scrolls lists |
 
 ## ABOUT

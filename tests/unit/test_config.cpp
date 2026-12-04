@@ -213,3 +213,40 @@ TEST_CASE("bindings serialize, parse and name themselves like ZSNES") {
     CHECK(Binding::button(0, 0).shortName() == "1A ");     // pad 1, south
     CHECK(Binding::axis(1, 1, true).shortName() == "2LU"); // pad 2, left stick up
 }
+
+TEST_CASE("the GUI theme and its options are stored by name") {
+    using namespace retroz::config;
+    const Settings defaults;
+    CHECK(defaults.gui.theme == GuiTheme::Zsnes);
+    CHECK(defaults.gui.blackbirdMode == ThemeMode::Dark);
+    CHECK(defaults.gui.blackbirdAccent == ThemeAccent::Amber);
+    CHECK(defaults.gui.win32Scheme == Win32Scheme::Windows2000);
+    CHECK_FALSE(defaults.gui.win32SystemColors);
+
+    Settings s;
+    s.gui.theme = GuiTheme::Win32;
+    s.gui.blackbirdMode = ThemeMode::System;
+    s.gui.blackbirdAccent = ThemeAccent::Blue;
+    s.gui.win32Scheme = Win32Scheme::Windows98;
+    s.gui.win32SystemColors = true;
+    const Ini ini = toIni(s);
+    CHECK(ini.get("gui", "theme") == "win32");
+    CHECK(ini.get("gui", "blackbird_mode") == "system");
+    CHECK(ini.get("gui", "blackbird_accent") == "blue");
+    CHECK(ini.get("gui", "win32_scheme") == "98");
+
+    Settings back;
+    CHECK(apply(ini, back).empty());
+    CHECK(back.gui.theme == GuiTheme::Win32);
+    CHECK(back.gui.blackbirdMode == ThemeMode::System);
+    CHECK(back.gui.blackbirdAccent == ThemeAccent::Blue);
+    CHECK(back.gui.win32Scheme == Win32Scheme::Windows98);
+    CHECK(back.gui.win32SystemColors);
+
+    Settings bad;
+    const auto warnings = apply(Ini::parse("[gui]\ntheme = aqua\n"), bad);
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings[0] == "[gui] theme = 'aqua' isn't one of zsnes, blackbird, win32; using the "
+                         "default");
+    CHECK(bad.gui.theme == GuiTheme::Zsnes);
+}

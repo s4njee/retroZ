@@ -5,6 +5,7 @@
 #include "gui/screens/InputScreen.h"
 
 #include "gui/Gui.h"
+#include "gui/Utf8.h"
 #include "gui/screens/Screens.h"
 #include "input/InputManager.h"
 
@@ -78,11 +79,15 @@ bool showsControl(Gui& gui, unsigned player, Control control) {
     }
 }
 
-void drawBindingLabel(Gui& gui, WindowPainter& p, unsigned player, Control control, int x, int y,
+void drawBindingLabel(Gui& gui, Painter& p, unsigned player, Control control, int x, int y,
                       std::string_view fallback, std::size_t maxChars) {
     if (!showsControl(gui, player, control)) return;
-    const auto label = toGuiText(descriptor(gui, player, control));
-    p.text(x, y, !label.empty() && label.size() <= maxChars ? std::string_view(label) : fallback);
+    const std::string_view label = descriptor(gui, player, control);
+    if (!label.empty() && utf8Length(label) <= maxChars) {
+        p.text(x, y, label);
+    } else {
+        p.text(x, y, GuiText::label(fallback));
+    }
 }
 
 // guipresstestb, one key after another. Esc skips a key and keeps its binding.
@@ -97,7 +102,9 @@ void askNext(Gui& gui, std::size_t player, std::size_t step) {
     const auto label = descriptor(gui, port, control);
     gui.promptBinding(
         {"ENTER THE KEY", "OR BUTTON TO USE",
-         label.empty() ? std::string(fallback) : "FOR " + std::string(label.substr(0, 16)),
+         // The control's name is the core's, so it's data; ZSNES's font has no lower case.
+         label.empty() ? OwnedText(GuiText::label(fallback))
+                       : OwnedText("for " + std::string(label.substr(0, 16))),
          "(ESC TO SKIP)"},
         [player, step](Gui& g, std::optional<input::Binding> b) {
             if (b) g.settings().input.players[player][kSetKeys[step].first] = *b;
@@ -120,14 +127,14 @@ void InputScreen::freshSelect(Gui& gui) {
 
 void InputScreen::opened(Gui& gui) { freshSelect(gui); }
 
-void InputScreen::draw(Gui& gui, WindowPainter& p) {
+void InputScreen::draw(Gui& gui, Painter& p) {
     const auto& in = gui.settings().input;
     const config::PlayerInput& pl = player(gui);
 
     static constexpr std::array<std::string_view, 5> kTabs{"#1", "#2", "#3", "#4", "#5"};
     p.tabs(kTabs, tab_);
     p.textYellow(6, 26, "DEVICE:");
-    p.textYellow(60, 83, kDevices[static_cast<std::size_t>(pl.device)]);
+    p.textYellow(60, 83, GuiText::label(kDevices[static_cast<std::size_t>(pl.device)]));
     p.textYellow(6, 83, "CURRENT:");
     p.textYellow(6, 94, "KEYS:");
     const auto port = static_cast<unsigned>(tab_);
@@ -158,16 +165,16 @@ void InputScreen::draw(Gui& gui, WindowPainter& p) {
     p.checkbox(105, 170, in.turbo30hz, "TURBO AT 30HZ", 0);
     p.checkbox(5, 180, in.swap12and34, "USE PL3/4 AS PL1/2", 0);
 
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     p.button(123, 34, 153, 45, "SET", gui.pressedButton() == 14, base);
     p.button(123, 50, 177, 61, "SET KEYS", gui.pressedButton() == 40, base);
 
-    p.sunkenBox(5, 34, 107, 77, 167, false);
-    p.listHighlight(5, 107, (cursor_ - view_) * 8 + 36, 7, 224);
+    p.sunkenBox(5, 34, 107, 77, false);
+    p.cursorBar(5, 107, (cursor_ - view_) * 8 + 36, 7);
     for (int row = 0; row < kDeviceRows; ++row) {
         const int i = view_ + row;
         if (i >= 0 && i < static_cast<int>(kDevices.size())) {
-            p.textGreen(11, 38 + 8 * row, kDevices[static_cast<std::size_t>(i)]);
+            p.textGreen(11, 38 + 8 * row, GuiText::label(kDevices[static_cast<std::size_t>(i)]));
         }
     }
     p.scrollBar(109, 34, view_, static_cast<int>(kDevices.size()), kDeviceRows, 44);
@@ -178,13 +185,13 @@ void InputScreen::draw(Gui& gui, WindowPainter& p) {
         const int x = gui.mouseX() - p.style().x;
         const int y = gui.mouseY() - p.style().y;
         if (!p.front() || !inArea(x, y, box.x - 8, box.y, box.x + 19, box.y + 6)) continue;
-        const std::string label = toGuiText(descriptor(gui, port, box.control));
+        const std::string_view label = descriptor(gui, port, box.control);
         // The area under SET KEYS has room for three lines of the core's full label.
         constexpr std::size_t kLineWidth = 12;
-        for (std::size_t start = 0; start < label.size() && start < kLineWidth * 3;
-             start += kLineWidth) {
+        const std::size_t length = utf8Length(label);
+        for (std::size_t start = 0; start < length && start < kLineWidth * 3; start += kLineWidth) {
             p.textGreen(116, 67 + 8 * static_cast<int>(start / kLineWidth),
-                        std::string_view(label).substr(start, kLineWidth));
+                        utf8Substr(label, start, kLineWidth));
         }
     }
 }
@@ -216,8 +223,8 @@ void InputScreen::click(Gui& gui, int x, int y) {
             const Control control = box.control;
             if (!showsControl(gui, static_cast<unsigned>(playerIndex), control)) continue;
             const auto label = descriptor(gui, static_cast<unsigned>(playerIndex), control);
-            std::vector<std::string> lines{"ENTER THE KEY", "OR BUTTON TO USE"};
-            if (!label.empty()) lines.emplace_back(label.substr(0, 20));
+            std::vector<OwnedText> lines{"ENTER THE KEY", "OR BUTTON TO USE"};
+            if (!label.empty()) lines.emplace_back(std::string(label.substr(0, 20)));
             lines.emplace_back("(ESC TO CLEAR)");
             gui.promptBinding(
                 std::move(lines),

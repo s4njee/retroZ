@@ -6,6 +6,7 @@
 
 #include "app/Version.h"
 #include "gui/Gui.h"
+#include "gui/Themes.h"
 #include "gui/screens/Screens.h"
 #include "platform/Platform.h"
 
@@ -26,15 +27,14 @@ std::string clip(std::string_view s, std::size_t n) { return std::string(s.subst
 
 // --- RESET GAME -------------------------------------------------------------------------------
 
-void ResetScreen::draw(Gui& gui, WindowPainter& p) {
+void ResetScreen::draw(Gui& gui, Painter& p) {
     // The red box marks the keyboard choice.
-    const std::uint8_t red = p.front() ? 224 : 225;
     if (choice_ != 0) {
-        p.fill(79, 29, 118, 42, red);
+        p.marker(79, 29, 118, 42);
     } else {
-        p.fill(19, 29, 58, 42, red);
+        p.marker(19, 29, 58, 42);
     }
-    const std::uint8_t base = p.buttonTextBase();
+    const auto base = ButtonTone::Dialog;
     p.button(20, 30, 56, 41, "YES", gui.pressedButton() == 2, base);
     p.button(80, 30, 116, 41, "NO", gui.pressedButton() == 3, base);
     p.textYellow(6, 16, "RESET: ARE YOU SURE ?");
@@ -82,7 +82,7 @@ std::string_view osVersionText() {
 
 } // namespace
 
-void AboutScreen::draw(Gui& gui, WindowPainter& p) {
+void AboutScreen::draw(Gui& gui, Painter& p) {
     if (easterEgg_) {
         p.text(42, 36, "HIDDEN MESSAGE!");
         p.text(30, 96, "PRESS 'E' TO RETURN ");
@@ -114,7 +114,7 @@ void AboutScreen::draw(Gui& gui, WindowPainter& p) {
     p.text(6, 181, "read 'LICENSE' (GPL v2)");
     p.text(6, 191, "thoroughly before doing so.");
 
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     p.button(90, 22, 175, 32, "PROJECT PAGE", gui.pressedButton() == 65, base);
     p.button(90, 33, 175, 43, "DOCUMENTATION", gui.pressedButton() == 66, base);
 }
@@ -151,6 +151,60 @@ struct EffectButton {
     std::string_view label;
     int underline;
 };
+// The THEME choice (a retroZ addition): its radio button and shortcut letter.
+struct ThemeButton {
+    int x;
+    config::GuiTheme theme;
+    int underline;
+    char key;
+};
+constexpr int kThemeY = 160;
+constexpr std::array<ThemeButton, 3> kThemes{{
+    {48, config::GuiTheme::Zsnes, 0, 'Z'},
+    {98, config::GuiTheme::Blackbird, 1, 'L'},
+    {176, config::GuiTheme::Win32, 1, 'I'},
+}};
+
+// Chooses a theme, if this build has it.
+void chooseTheme(Gui& gui, config::GuiTheme theme) {
+    if (!themeAvailable(theme)) {
+        gui.showMessage(GuiText::label(std::format("{} ISN'T AVAILABLE YET.", themeLabel(theme))));
+        return;
+    }
+    if (gui.settings().gui.theme == theme) return;
+    gui.settings().gui.theme = theme;
+    gui.themeChanged();
+}
+
+// Blackbird's options, in place of the color sliders while it's the theme (retroZ additions).
+struct ModeButton {
+    int x;
+    config::ThemeMode mode;
+    std::string_view label;
+};
+constexpr int kModeY = 108;
+constexpr std::array<ModeButton, 3> kModes{{
+    {48, config::ThemeMode::Dark, "DARK"},
+    {98, config::ThemeMode::Light, "LIGHT"},
+    {148, config::ThemeMode::System, "SYSTEM"},
+}};
+struct AccentButton {
+    int x;
+    config::ThemeAccent accent;
+    std::string_view label;
+};
+constexpr int kAccentY = 122;
+constexpr std::array<AccentButton, 4> kAccents{{
+    {48, config::ThemeAccent::Amber, "AMBER"},
+    {98, config::ThemeAccent::Red, "RED"},
+    {140, config::ThemeAccent::Blue, "BLUE"},
+    {182, config::ThemeAccent::Green, "GREEN"},
+}};
+
+bool blackbirdShown(const config::Settings::Gui& g) {
+    return effectiveTheme(g.theme) == config::GuiTheme::Blackbird;
+}
+
 constexpr std::array<EffectButton, 6> kEffects{{
     {72, 88, config::GuiEffect::None, "NONE", 3},
     {122, 88, config::GuiEffect::Snow, "SNOW", 1},
@@ -162,15 +216,18 @@ constexpr std::array<EffectButton, 6> kEffects{{
 
 } // namespace
 
-void GuiOptionsScreen::draw(Gui& gui, WindowPainter& p) {
+void GuiOptionsScreen::draw(Gui& gui, Painter& p) {
     auto& g = gui.settings().gui;
-    const auto channels = paletteChannels(g.colors, palette_);
-    for (int i = 0; i < 3; ++i) {
-        const int value = *channels[static_cast<std::size_t>(i)];
-        // GUICslidSet / GUICslidText: position value*4+2, the value right-aligned in 2.
-        std::string text = widgets::number(value);
-        if (text.size() < 2) text.insert(0, 2 - text.size(), ' ');
-        p.slider(25, 127, 124 + 12 * i, value * 4 + 2, text);
+    const bool blackbird = blackbirdShown(g);
+    if (!blackbird) {
+        const auto channels = paletteChannels(g.colors, palette_);
+        for (int i = 0; i < 3; ++i) {
+            const int value = *channels[static_cast<std::size_t>(i)];
+            // GUICslidSet / GUICslidText: position value*4+2, the value right-aligned in 2.
+            std::string text = widgets::number(value);
+            if (text.size() < 2) text.insert(0, 2 - text.size(), ' ');
+            p.slider(25, 127, 124 + 12 * i, value * 4 + 2, text);
+        }
     }
 
     p.textYellow(6, 16, "GUI SWITCHES:");
@@ -187,18 +244,36 @@ void GuiOptionsScreen::draw(Gui& gui, WindowPainter& p) {
     p.checkbox(129, 63, g.saveWindowPositions, "SAVE GUI WIN POS", 9);
 
     p.textYellow(6, 91, "BG EFFECTS:");
-    for (const auto& e : kEffects) p.radio(e.x, e.y, g.effect == e.effect, e.label, e.underline);
+    for (const auto& e : kEffects)
+        p.radio(e.x, e.y, g.effect == e.effect, GuiText::label(e.label), e.underline);
 
-    p.textYellow(6, 111, "COLOR:");
-    p.text(60, 111, "BACK");
-    p.text(100, 111, "TITLE");
-    p.text(145, 111, "WIN");
-    p.text(16, 123, "R");
-    p.text(16, 135, "G");
-    p.text(16, 147, "B");
-    p.radio(48, 108, palette_ == 0, "", -1);
-    p.radio(88, 108, palette_ == 1, "", -1);
-    p.radio(133, 108, palette_ == 2, "", -1);
+    if (blackbird) {
+        // Blackbird's own colors replace ZSNES's palette.
+        p.textYellow(6, kModeY + 3, "MODE:");
+        for (const auto& m : kModes)
+            p.radio(m.x, kModeY, g.blackbirdMode == m.mode, GuiText::label(m.label));
+        p.textYellow(6, kAccentY + 3, "ACCENT:");
+        for (const auto& a : kAccents)
+            p.radio(a.x, kAccentY, g.blackbirdAccent == a.accent, GuiText::label(a.label));
+    } else {
+        p.textYellow(6, 111, "COLOR:");
+        p.text(60, 111, "BACK");
+        p.text(100, 111, "TITLE");
+        p.text(145, 111, "WIN");
+        p.text(16, 123, "R");
+        p.text(16, 135, "G");
+        p.text(16, 147, "B");
+        p.radio(48, 108, palette_ == 0, "", -1);
+        p.radio(88, 108, palette_ == 1, "", -1);
+        p.radio(133, 108, palette_ == 2, "", -1);
+    }
+
+    p.textYellow(6, kThemeY + 3, "THEME:");
+    const auto active = effectiveTheme(g.theme);
+    for (const auto& t : kThemes) {
+        p.radio(t.x, kThemeY, active == t.theme, GuiText::label(themeLabel(t.theme)), t.underline,
+                themeAvailable(t.theme));
+    }
 }
 
 void GuiOptionsScreen::click(Gui& gui, int x, int y) {
@@ -213,12 +288,31 @@ void GuiOptionsScreen::click(Gui& gui, int x, int y) {
     for (const auto& e : kEffects) {
         if (hitsRadio(x, y, e.x, e.y)) g.effect = e.effect;
     }
-    if (hitsRadio(x, y, 48, 108)) palette_ = 0;
-    if (hitsRadio(x, y, 88, 108)) palette_ = 1;
-    if (hitsRadio(x, y, 133, 108)) palette_ = 2;
+    const bool blackbird = blackbirdShown(g);
+    if (blackbird) {
+        for (const auto& m : kModes) {
+            if (hitsRadio(x, y, m.x, kModeY) && g.blackbirdMode != m.mode) {
+                g.blackbirdMode = m.mode;
+                gui.themeChanged();
+            }
+        }
+        for (const auto& a : kAccents) {
+            if (hitsRadio(x, y, a.x, kAccentY) && g.blackbirdAccent != a.accent) {
+                g.blackbirdAccent = a.accent;
+                gui.themeChanged();
+            }
+        }
+    } else {
+        if (hitsRadio(x, y, 48, 108)) palette_ = 0;
+        if (hitsRadio(x, y, 88, 108)) palette_ = 1;
+        if (hitsRadio(x, y, 133, 108)) palette_ = 2;
+    }
+    for (const auto& t : kThemes) {
+        if (hitsRadio(x, y, t.x, kThemeY)) chooseTheme(gui, t.theme);
+    }
 
     // The sliders: x 25..152, rows 122..126, 134..138 and 146..150; 4 pixels per step.
-    if (x >= 25 && x <= 25 + 127) {
+    if (!blackbird && x >= 25 && x <= 25 + 127) {
         const auto value = static_cast<std::uint8_t>((x - 25) >> 2);
         const auto channels = paletteChannels(g.colors, palette_);
         for (int i = 0; i < 3; ++i) {
@@ -251,6 +345,13 @@ void GuiOptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
     case 'B': g.effect = config::GuiEffect::WaterB; break;
     case 'R': g.effect = config::GuiEffect::Burn; break;
     case 'K': g.effect = config::GuiEffect::Smoke; break;
+    case 'Z':
+    case 'L':
+    case 'I':
+        for (const auto& t : kThemes) {
+            if (t.key == upper) chooseTheme(gui, t.theme);
+        }
+        break;
     default: return;
     }
     gui.host().settingsChanged();
@@ -265,10 +366,10 @@ void BiosScreen::opened(Gui& gui) {
         status_.push_back(systems::checkBios(dir, bios));
 }
 
-void BiosScreen::draw(Gui& gui, WindowPainter& p) {
+void BiosScreen::draw(Gui& gui, Painter& p) {
     p.textYellow(6, 16, "BIOS FOLDER:");
     p.sunkenBox(6, 26, 232, 33);
-    p.fieldText(8, 28, toGuiText(gui.settings().paths.bios), 37, false);
+    p.fieldText(8, 28, gui.settings().paths.bios, 37, false);
     p.textYellow(6, 42, "SYS FILE          REGION    STATUS");
     const auto manifest = systems::biosManifest();
     for (std::size_t i = 0; i < manifest.size() && i < status_.size(); ++i) {
@@ -282,7 +383,7 @@ void BiosScreen::draw(Gui& gui, WindowPainter& p) {
         for (char& c : file) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         p.text(35, y, file);
         p.text(119, y, bios.region);
-        const auto status = systems::biosStatusName(status_[i]);
+        const auto status = GuiText::label(systems::biosStatusName(status_[i]));
         if (status_[i] == systems::BiosStatus::Found) {
             p.textGreen(179, y, status);
         } else if (status_[i] == systems::BiosStatus::BadHash) {

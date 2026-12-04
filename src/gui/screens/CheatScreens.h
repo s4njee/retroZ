@@ -16,7 +16,7 @@ public:
     CheatScreen() : Screen(WindowId::Cheat) {}
     std::string_view title() const override { return "CHEAT"; }
     void opened(Gui& gui) override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
@@ -44,7 +44,7 @@ public:
     std::string_view title() const override { return "CHEAT SEARCH"; }
     int width() const override;
     int height() const override;
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;

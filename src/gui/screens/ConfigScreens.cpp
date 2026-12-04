@@ -63,7 +63,7 @@ void promptHotkey(Gui& gui, Hotkey hotkey) {
 
 // --- OPTIONS ----------------------------------------------------------------------------------
 
-void OptionsScreen::draw(Gui& gui, WindowPainter& p) {
+void OptionsScreen::draw(Gui& gui, Painter& p) {
     const auto& o = gui.settings().options;
     // ZSNES's Windows build had the SYSTEM switches; retroZ offers them everywhere it can.
     p.textYellow(11, 13, "SYSTEM:");
@@ -140,7 +140,7 @@ void OptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
 
 // --- SOUND CONFIG -----------------------------------------------------------------------------
 
-void SoundScreen::draw(Gui& gui, WindowPainter& p) {
+void SoundScreen::draw(Gui& gui, Painter& p) {
     const auto& s = gui.settings().sound;
     p.textYellow(6, 16, "SOUND SWITCHES:");
     // The core always emulates the SPC700; there is nothing to switch off.
@@ -233,7 +233,7 @@ bool miscKeyAvailable(Hotkey h) {
 
 } // namespace
 
-void MiscKeysScreen::draw(Gui& gui, WindowPainter& p) {
+void MiscKeysScreen::draw(Gui& gui, Painter& p) {
     p.textYellow(6, 16, "BG DISABLES:");
     for (int i = 0; i < 4; ++i) p.text(9 + 45 * i, 25, std::format("BG{}", i + 1));
     p.text(9 + 180, 25, "OBJ");
@@ -300,16 +300,16 @@ const std::array<PathField, 5> kPathFields{{
 
 } // namespace
 
-void PathsScreen::draw(Gui& gui, WindowPainter& p) {
+void PathsScreen::draw(Gui& gui, Painter& p) {
     auto& paths = gui.settings().paths;
     p.text(60, 78, "--BIOS AND CORES--");
     for (std::size_t i = 0; i < kPathFields.size(); ++i) {
         const PathField& f = kPathFields[i];
-        p.text(f.labelX, f.labelY, f.label);
+        p.text(f.labelX, f.labelY, GuiText::label(f.label));
         p.sunkenBox(f.x1, f.y1, f.x2, f.y2);
         const bool active = editing_ == static_cast<int>(i);
         // GUIBlinkCursor: the cursor turns on and off every 30 frames.
-        p.fieldText(f.x1 + 2, f.y1 + 4, toGuiText(paths.*f.value), f.visible,
+        p.fieldText(f.x1 + 2, f.y1 + 4, paths.*f.value, f.visible,
                     active && (blink_ / 30) % 2 == 0);
     }
     ++blink_;
@@ -370,7 +370,7 @@ constexpr std::array<HotkeyBox, 16> kStateBoxes{{
 
 } // namespace
 
-void SavesScreen::draw(Gui& gui, WindowPainter& p) {
+void SavesScreen::draw(Gui& gui, Painter& p) {
     const auto& s = gui.settings().saves;
     p.text(8, 19, "# OF REWIND STATES");
     p.text(8, 31, "1/5 SECONDS PER REWIND");
@@ -401,7 +401,7 @@ void SavesScreen::draw(Gui& gui, WindowPainter& p) {
 
     for (const auto& b : kStateBoxes) p.keyField(b.x, b.y, hotkeyName(gui, b.hotkey));
 
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     const int held = gui.pressedButton();
     p.button(173, 17, 181, 25, "+", held == 70, base, -2, -1);
     p.button(184, 17, 192, 25, "-", held == 71, base, -2, -1);
@@ -461,7 +461,7 @@ std::string speedText(int emuSpeed) {
 
 } // namespace
 
-void SpeedScreen::draw(Gui& gui, WindowPainter& p) {
+void SpeedScreen::draw(Gui& gui, Painter& p) {
     const auto& s = gui.settings().speed;
     const bool autoRate = s.frameskip == 0;
     if (autoRate) {
@@ -499,7 +499,7 @@ void SpeedScreen::draw(Gui& gui, WindowPainter& p) {
     p.sunkenBox(96, 35, 114, 42);
     p.textGreen(101, 37, twoDigits(s.sdRatio + 2, true));
 
-    const std::uint8_t base = p.front() ? 217 : 211;
+    const auto base = ButtonTone::Standard;
     const int held = gui.pressedButton();
     p.button(118, 24, 126, 32, "+", held == 74, base, -2, -1);
     p.button(129, 24, 137, 32, "-", held == 75, base, -2, -1);

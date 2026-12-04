@@ -13,7 +13,7 @@ public:
     StateConfirmScreen() : Screen(WindowId::StateConfirm) {}
     std::string_view title() const override { return "STATE CONFIRM"; }
     void opened(Gui&) override { choice_ = 1; } // GUICStatePos: NO
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
@@ -28,7 +28,7 @@ class StateSelectScreen final : public Screen {
 public:
     StateSelectScreen() : Screen(WindowId::ChooseSave) {}
     std::string_view title() const override { return "STATE SELECT"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
@@ -38,7 +38,7 @@ class DiscScreen final : public Screen {
 public:
     DiscScreen() : Screen(WindowId::Disc) {}
     std::string_view title() const override { return "DISC"; }
-    void draw(Gui& gui, WindowPainter& p) override;
+    void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void buttonReleased(Gui& gui, int button) override;
     void key(Gui& gui, GuiKey key, char character, char upper) override;

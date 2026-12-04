@@ -1,0 +1,10 @@
+# Embeds the GUI themes' fonts in the binary, so every platform and test draws with the same files.
+function(retroz_embed_fonts path)
+    foreach(weight IN ITEMS Regular Medium SemiBold)
+        set(file "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/plex-sans/IBMPlexSans-${weight}.ttf")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+        file(READ "${file}" bytes HEX)
+        string(REGEX REPLACE "(..)" "0x\\1," "plex_${weight}" "${bytes}")
+    endforeach()
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/gui/EmbeddedFonts.cpp.in" "${path}" @ONLY)
+endfunction()
