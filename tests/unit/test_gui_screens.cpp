@@ -1,6 +1,8 @@
 // Behaviour of the M3 windows: what clicks and keys do, checked against ZSNES's handlers.
+#include "CoreOptionsFixture.h"
 #include "GuiTestHost.h"
 #include "TestUtil.h"
+#include "gui/DisplayList.h"
 #include "gui/screens/CheatScreens.h"
 #include "gui/screens/ConfigScreens.h"
 #include "gui/screens/InputScreen.h"
@@ -424,6 +426,90 @@ TEST_CASE("CORE OPTIONS: arrows step a value through the host") {
     h.g.key(GuiKey::Down);
     h.g.key(GuiKey::Enter);
     CHECK(std::string(options.get("x_speed")) == "2");
+    CHECK(h.host.coreOptionChanges.size() == 4);
+}
+
+TEST_CASE("CORE OPTIONS: categories are headings the cursor skips; restarts are announced") {
+    retroz::test::V2Options v2;
+    retroz::CoreOptions options;
+    options.setFromV2(v2.v2());
+    REQUIRE(options.categories().size() == 2);
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "Dolphin";
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::CoreOptions);
+
+    // Uncategorized first, then each category under its heading.
+    gui::DisplayList list;
+    h.g.setTheme(std::make_unique<gui::RecordingTheme>(list));
+    h.g.render();
+    std::vector<std::pair<std::string, gui::Ink>> texts;
+    for (const auto& op : list.ops) {
+        if (const auto* t = std::get_if<gui::ops::Text>(&op); t && t->y >= 30 && t->y < 166) {
+            texts.emplace_back(t->text, t->ink);
+        }
+    }
+    const std::vector<std::string> expected{
+        "CPU Core",        "JIT64",    "Graphics", "Internal Resolution", "1x Native",
+        "Widescreen Hack", "disabled", "Wii",      "Sensor Bar Position", "bottom"};
+    REQUIRE(texts.size() == expected.size());
+    for (std::size_t i = 0; i < texts.size(); ++i) CHECK(texts[i].first == expected[i]);
+    CHECK(texts[2].second == gui::Ink::Heading);
+    CHECK(texts[7].second == gui::Ink::Heading);
+    h.g.themeChanged();
+
+    // Changing an option whose help asks for a restart says how to apply it.
+    h.g.key(GuiKey::Right);
+    CHECK(std::string(options.get("dolphin_cpu_core")) == "Interpreter");
+    CHECK(h.g.message() == "LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT.");
+    // Down skips the "Graphics" heading.
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    // ...and the "Wii" one.
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(std::string(options.get("dolphin_sensor_bar")) == "top");
+    // Up comes back over it.
+    h.g.key(GuiKey::Up);
+    h.g.key(GuiKey::Right);
+    CHECK(std::string(options.get("dolphin_widescreen_hack")) == "enabled");
+}
+
+TEST_CASE("VIDEO's 3D tab sets the loaded core's internal resolution") {
+    retroz::test::V2Options v2;
+    retroz::CoreOptions options;
+    options.setFromV2(v2.v2());
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "Dolphin";
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    // Tab cycles MODES, FILTERS and 3D.
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    // Down and Up step the value, and stop at the ends.
+    h.g.key(GuiKey::Down);
+    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
+    CHECK(std::string(options.get("dolphin_efb_scale")) == "3");
+    h.g.key(GuiKey::Up);
+    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    // A click on a row picks it (the first choice is at row 42).
+    clickIn(h.g, WindowId::Video, 30, 42 + 2);
+    CHECK(std::string(options.get("dolphin_efb_scale")) == "1");
+    // It goes through the host, like CORE OPTIONS, so it's remembered for the core.
+    CHECK(h.host.coreOptionChanges.size() == 4);
+    CHECK(h.host.coreOptionChanges.back() ==
+          std::pair<std::string, std::string>{"dolphin_efb_scale", "1"});
+
+    // A core without one of the known options: nothing to set.
+    retroz::CoreOptions none;
+    h.host.options = &none;
+    h.g.key(GuiKey::Down);
     CHECK(h.host.coreOptionChanges.size() == 4);
 }
 

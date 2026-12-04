@@ -199,6 +199,7 @@ void Session::unload() {
     inputLabels_.clear();
     memoryMaps_.clear();
     lastStatus_.clear();
+    quirks_ = 0;
     disc_ = {};
     if (gRumbleInput == input_ && input_) {
         for (unsigned port = 0; port < 5; ++port) {
@@ -498,6 +499,38 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         return true;
     }
 
+    case envId(RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE): {
+        auto* sensor = static_cast<retro_sensor_interface*>(data);
+        sensor->set_sensor_state = [](unsigned port, retro_sensor_action action, unsigned rate) {
+            return gRumbleInput &&
+                   gRumbleInput->setSensorState(port, static_cast<unsigned>(action), rate);
+        };
+        sensor->get_sensor_input = [](unsigned port, unsigned id) {
+            return gRumbleInput ? gRumbleInput->sensorInput(port, id) : 0.0f;
+        };
+        gRumbleInput = input_;
+        return true;
+    }
+
+    case envId(RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES):
+        // Gamepads (with analog sticks and triggers), the mouse as a mouse, pointer and light
+        // gun, and the keyboard.
+        *static_cast<std::uint64_t*>(data) =
+            (1u << RETRO_DEVICE_JOYPAD) | (1u << RETRO_DEVICE_ANALOG) | (1u << RETRO_DEVICE_MOUSE) |
+            (1u << RETRO_DEVICE_POINTER) | (1u << RETRO_DEVICE_LIGHTGUN) |
+            (1u << RETRO_DEVICE_KEYBOARD);
+        return true;
+
+    case envId(RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE):
+        if (targetRefreshRate <= 0) return false;
+        *static_cast<float*>(data) = static_cast<float>(targetRefreshRate);
+        return true;
+
+    case envId(RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE):
+        if (targetSampleRate == 0) return false;
+        *static_cast<unsigned*>(data) = targetSampleRate;
+        return true;
+
     // --- Discs ---
     case envId(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION):
         *static_cast<unsigned*>(data) = 1;
@@ -517,8 +550,17 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE):
         disc_ = *static_cast<const retro_disk_control_ext_callback*>(data);
         return true;
-    case envId(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT):
-        return hwHost_ != nullptr; // the core always gets its own, shared context
+    case envId(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS): {
+        // 44 is two calls: with the EXPERIMENTAL flag (and no data) it's SET_HW_SHARED_CONTEXT.
+        if ((cmd & RETRO_ENVIRONMENT_EXPERIMENTAL) != 0 || data == nullptr) {
+            return hwHost_ != nullptr; // the core always gets its own, shared context
+        }
+        // retroZ asks for a state's size each time it saves one, so sizes may vary.
+        auto* quirks = static_cast<std::uint64_t*>(data);
+        quirks_ = *quirks;
+        *quirks |= RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE;
+        return true;
+    }
 
     // --- Input ---
     case envId(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS):

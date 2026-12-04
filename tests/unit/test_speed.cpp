@@ -147,6 +147,20 @@ TEST_CASE("rewind restores the newest state, and steps back again within an inte
     CHECK_FALSE(g.rewind.rewind(g.session));
 }
 
+TEST_CASE("rewind turns itself off for a game whose states are too big") {
+    RewindGame g;
+    g.rewind.configure(3, 4);
+    g.rewind.setStateLimit(1); // the test core's states are bigger than a byte
+    g.run(8);
+    CHECK(g.rewind.tooBig());
+    CHECK(g.rewind.stored() == 0);
+    CHECK_FALSE(g.rewind.rewind(g.session));
+    g.rewind.clear(); // a loaded state or a reset doesn't change that...
+    CHECK(g.rewind.tooBig());
+    g.rewind.newGame(); // ...a new game does
+    CHECK_FALSE(g.rewind.tooBig());
+}
+
 TEST_CASE("snapshots take the first free ZSNES-style name, as PNG or BMP") {
     TempDir dir;
     retroz::video::Frame frame{

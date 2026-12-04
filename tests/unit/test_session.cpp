@@ -25,6 +25,14 @@ const std::filesystem::path kBadCore = RETROZ_BADCORE_PATH;
 struct FakeInput : emu::InputSource {
     std::uint16_t buttons = 0;
     int polls = 0;
+    std::vector<std::pair<unsigned, unsigned>> sensorStates; // port, action
+    bool setSensorState(unsigned port, unsigned action, unsigned) override {
+        sensorStates.emplace_back(port, action);
+        return port == 0;
+    }
+    float sensorInput(unsigned port, unsigned id) override {
+        return port == 0 && id == RETRO_SENSOR_ACCELEROMETER_Z ? 1.0f : 0.0f;
+    }
     std::vector<std::tuple<unsigned, bool, std::uint16_t>> rumbles;
     bool setRumble(unsigned port, bool strong, std::uint16_t strength) override {
         rumbles.emplace_back(port, strong, strength);
@@ -304,6 +312,51 @@ TEST_CASE("only one core can be active at a time") {
     REQUIRE(a.load(kTestCore, fx.rom).empty());
     emu::Session b(fx.dirs());
     CHECK(b.load(kTestCore, fx.rom).find("already") != std::string::npos);
+}
+
+TEST_CASE("sensors, input devices, state quirks and the output's rates reach the core") {
+    Fixture f;
+    FakeInput input;
+    emu::Session session(f.dirs());
+    session.setInput(&input);
+    REQUIRE(session.load(kTestCore, f.rom).empty());
+
+    retro_sensor_interface sensor{};
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE, &sensor));
+    CHECK(sensor.set_sensor_state(0, RETRO_SENSOR_ACCELEROMETER_ENABLE, 100));
+    CHECK_FALSE(sensor.set_sensor_state(1, RETRO_SENSOR_GYROSCOPE_ENABLE, 100));
+    CHECK(input.sensorStates.size() == 2);
+    CHECK(sensor.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_Z) == 1.0f);
+
+    std::uint64_t devices = 0;
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES, &devices));
+    for (unsigned d : {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_MOUSE,
+                       RETRO_DEVICE_POINTER, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_KEYBOARD}) {
+        CHECK((devices & (1u << d)) != 0);
+    }
+
+    std::uint64_t quirks = RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks));
+    CHECK(session.serializationQuirks() == RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE);
+    CHECK((quirks & RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE) != 0);
+    // SET_HW_SHARED_CONTEXT shares the number 44, with the EXPERIMENTAL flag: no GL host here.
+    CHECK_FALSE(session.onEnvironment(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr));
+    CHECK(session.serializationQuirks() == RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE);
+
+    // Unknown rates are declined; known ones answered.
+    float hz = 0;
+    unsigned rate = 0;
+    CHECK_FALSE(session.onEnvironment(RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE, &hz));
+    CHECK_FALSE(session.onEnvironment(RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE, &rate));
+    session.targetRefreshRate = 144.0;
+    session.targetSampleRate = 48000;
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE, &hz));
+    REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE, &rate));
+    CHECK(hz == 144.0f);
+    CHECK(rate == 48000);
+
+    session.unload();
+    CHECK(session.serializationQuirks() == 0);
 }
 
 TEST_CASE("rumble from the core reaches the input source, and stops on unload") {

@@ -93,7 +93,7 @@ void InGame::beforeUnload(std::int64_t now) {
         slots_.save(session_, emu::kAutoState, session_.frame(), now); // SaveSecondState
     }
     slots_.detach();
-    rewind_.clear();
+    rewind_.newGame();
     cheats_.clear();
     search_.reset();
     ramCheats_ = false;
@@ -283,8 +283,12 @@ void InGame::handleHotkeys(std::int64_t now) {
             paused_ = true;
         }
     }
-    if (pressed(Hotkey::Rewind) && rewind_.rewind(session_)) {
-        if (settings_.saves.pauseAfterRewind || paused_) paused_ = true; // PauseRewind
+    if (pressed(Hotkey::Rewind)) {
+        if (rewind_.rewind(session_)) {
+            if (settings_.saves.pauseAfterRewind || paused_) paused_ = true; // PauseRewind
+        } else if (rewind_.tooBig()) {
+            osd_.show("REWIND IS OFF: THIS GAME'S STATES ARE TOO BIG.");
+        }
     }
     // DISC: the tray, and the next or previous disc (opening and closing the tray around it).
     if (const unsigned discs = session_.discCount(); discs > 0) {

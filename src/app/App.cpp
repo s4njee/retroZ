@@ -610,9 +610,15 @@ int App::runWindowed() {
     std::uint64_t nextFrameNs = 0;
 
     // Chooses VSync or timer pacing for the current core and display.
+    // What cores asking for the output's rates are told (Dolphin mixes its audio for them).
+    session.targetRefreshRate = displayRefreshRate(sdl.window);
+    session.targetSampleRate =
+        audioAvailable ? static_cast<unsigned>(audio::defaultDeviceSampleRate()) : 0u;
+
     auto configurePacing = [&] {
         const double coreFps = session.loaded() ? session.avInfo().timing.fps : 60.0;
         const double displayHz = displayRefreshRate(sdl.window);
+        session.targetRefreshRate = displayHz;
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
         const bool match = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
         const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;

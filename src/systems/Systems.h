@@ -44,6 +44,10 @@ std::string_view alternateExtension(std::string_view extension);
 // libretro has no license field; this covers the cores retroZ picks by default.
 std::string_view knownCoreLicense(std::string_view libraryName);
 
+// The core options that set a 3D core's internal resolution, for VIDEO's 3D tab: Dolphin's,
+// SwanStation's, Beetle PSX HW's and Mupen64Plus-Next's. A core declares at most one of them.
+std::span<const std::string_view> internalResolutionOptionKeys();
+
 // "snes9x" -> "snes9x_libretro.so" (per-OS suffix).
 std::string coreFileName(std::string_view coreBaseName, platform::Os os);
 

@@ -126,6 +126,62 @@ TEST_CASE("the mouse over the game is libretro's pointer, clamped and offscreen 
     CHECK(mgr.state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0);
 }
 
+TEST_CASE("the mouse is libretro's mouse and light gun, as of each poll") {
+    input::InputManager mgr;
+    mgr.setPointer({.x = 1000, .y = -2000, .inside = true, .down = false});
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.xrel = 12.0f;
+    e.motion.yrel = -3.0f;
+    mgr.handleEvent(e);
+    mgr.handleEvent(e);
+    e = {};
+    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    e.button.button = SDL_BUTTON_MIDDLE;
+    e.button.down = true;
+    mgr.handleEvent(e);
+    e = {};
+    e.type = SDL_EVENT_MOUSE_WHEEL;
+    e.wheel.integer_y = -1;
+    mgr.handleEvent(e);
+    // Nothing reaches the core before the next poll.
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) == 0);
+
+    mgr.poll();
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) == 24);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y) == -6);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_MIDDLE) == 1);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) == 0);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) == 1);
+    CHECK(mgr.state(1, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) == 0); // one mouse
+    CHECK(mgr.state(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X) == 1000);
+    CHECK(mgr.state(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y) == -2000);
+    CHECK(mgr.state(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN) == 0);
+    CHECK(mgr.state(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_AUX_A) == 1);
+
+    // Movement and the wheel are per poll; buttons stay held until released.
+    mgr.poll();
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X) == 0);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) == 0);
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_MIDDLE) == 1);
+    // Closing the GUI forgets everything the mouse did while it was open.
+    mgr.releaseAll();
+    mgr.poll();
+    CHECK(mgr.state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_MIDDLE) == 0);
+}
+
+TEST_CASE("libretro keys map to SDL scancodes") {
+    CHECK(input::scancodeForRetroKey(RETROK_a) == SDL_SCANCODE_A);
+    CHECK(input::scancodeForRetroKey(RETROK_z) == SDL_SCANCODE_Z);
+    CHECK(input::scancodeForRetroKey(RETROK_0) == SDL_SCANCODE_0);
+    CHECK(input::scancodeForRetroKey(RETROK_9) == SDL_SCANCODE_9);
+    CHECK(input::scancodeForRetroKey(RETROK_F12) == SDL_SCANCODE_F12);
+    CHECK(input::scancodeForRetroKey(RETROK_KP5) == SDL_SCANCODE_KP_5);
+    CHECK(input::scancodeForRetroKey(RETROK_LEFT) == SDL_SCANCODE_LEFT);
+    CHECK(input::scancodeForRetroKey(RETROK_RETURN) == SDL_SCANCODE_RETURN);
+    CHECK(input::scancodeForRetroKey(RETROK_UNKNOWN) == SDL_SCANCODE_UNKNOWN);
+}
+
 TEST_CASE("an idle InputManager reports nothing pressed") {
     input::InputManager mgr; // no SDL init needed until poll()
     CHECK(mgr.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK) == 0);

@@ -61,6 +61,16 @@ std::filesystem::path System::dataSubdirectory() const {
 
 std::span<const System> all() { return table(); }
 
+std::span<const std::string_view> internalResolutionOptionKeys() {
+    static constexpr std::array<std::string_view, 4> kKeys{
+        "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
+        "swanstation_GPU_ResolutionScale",   // SwanStation
+        "beetle_psx_hw_internal_resolution", // Beetle PSX HW
+        "mupen64plus-EnableNativeResFactor", // Mupen64Plus-Next (GLideN64): 0 is off
+    };
+    return kKeys;
+}
+
 const System* forExtension(std::string_view extension) {
     for (const System& s : table()) {
         if (std::ranges::find(s.extensions, extension) != s.extensions.end()) return &s;

@@ -14,6 +14,13 @@ constexpr int kBytesPerFrame = 2 * sizeof(std::int16_t);
 
 AudioOutput::~AudioOutput() { close(); }
 
+int defaultDeviceSampleRate() {
+    SDL_AudioSpec spec{};
+    int frames = 0;
+    if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &frames)) return 0;
+    return spec.freq > 0 ? spec.freq : 0;
+}
+
 bool AudioOutput::open(double sampleRate, int latencyMs) {
     close();
     if (sampleRate <= 0.0) return false;

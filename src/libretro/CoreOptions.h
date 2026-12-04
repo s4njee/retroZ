@@ -20,8 +20,18 @@ public:
         std::string info;
         std::string category;
         std::vector<std::string> values;
+        std::vector<std::string> labels; // each value's label, or empty (v1 and v2 options)
         std::string defaultValue;
         std::string value; // current
+
+        // What to show for a value: its label if it has one, else the value itself.
+        std::string_view label(std::string_view of) const;
+    };
+    // A v2 option category (a submenu in RetroArch; a heading in CORE OPTIONS).
+    struct Category {
+        std::string key;
+        std::string description;
+        std::string info;
     };
 
     // Each set*() replaces all previously declared options; values the user had already chosen
@@ -40,12 +50,15 @@ public:
     bool consumeUpdated();
 
     const std::vector<Option>& all() const { return options_; }
+    // The categories, in the order the core declared them (only v2 options have any).
+    const std::vector<Category>& categories() const { return categories_; }
     const Option* find(std::string_view key) const;
 
 private:
     void replace(std::vector<Option> next);
 
     std::vector<Option> options_;
+    std::vector<Category> categories_;
     bool updated_ = false;
 };
 

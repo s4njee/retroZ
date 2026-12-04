@@ -8,9 +8,12 @@
 #include "gui/screens/FileList.h"
 #include "gui/screens/Screens.h"
 #include "libretro/CoreOptions.h"
+#include "systems/Systems.h"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <vector>
 
 namespace retroz::gui {
 namespace {
@@ -28,6 +31,24 @@ using video::Scanlines;
 constexpr std::array kHqModes{Filter::Hq2x, Filter::Hq3x, Filter::Hq4x};
 constexpr std::array kScanlines{Scanlines::None, Scanlines::Quarter, Scanlines::Half,
                                 Scanlines::Full};
+
+// VIDEO's 3D tab (a retroZ addition): the loaded core's internal-resolution option.
+constexpr int kResolutionRows = 16;
+constexpr int kResolutionTop = 42; // the list's first row
+
+CoreOptions::Option const* resolutionOption(Gui& gui) {
+    const CoreOptions* options = gui.host().coreOptions();
+    if (!options) return nullptr;
+    for (const std::string_view key : systems::internalResolutionOptionKeys()) {
+        if (const auto* o = options->find(key); o && !o->values.empty()) return o;
+    }
+    return nullptr;
+}
+
+int valueIndex(const CoreOptions::Option& o) {
+    const auto it = std::ranges::find(o.values, o.value);
+    return it == o.values.end() ? 0 : static_cast<int>(it - o.values.begin());
+}
 
 void selectFilter(config::Settings::Video& video, Filter filter) {
     video.effects.filter = filter;
@@ -60,9 +81,13 @@ void VideoScreen::opened(Gui& gui) {
 
 void VideoScreen::draw(Gui& gui, Painter& p) {
     const auto& v = gui.settings().video;
-    static constexpr std::array<std::string_view, 2> kTabs{"MODES", "FILTERS"};
+    static constexpr std::array<std::string_view, 3> kTabs{"MODES", "FILTERS", "3D"};
     p.tabs(kTabs, tab_);
     const auto base = ButtonTone::Standard;
+    if (tab_ == 2) {
+        drawResolution(gui, p);
+        return;
+    }
 
     if (tab_ == 0) {
         p.button(128, 30, 164, 41, "SET", gui.pressedButton() == 4, base);
@@ -123,6 +148,11 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     // GUIPTabClick 0,39 and 40,91.
     if (inArea(x, y, 1, 11, 38, 22)) tab_ = 0;
     if (inArea(x, y, 41, 11, 90, 22)) tab_ = 1;
+    if (inArea(x, y, 93, 11, 112, 22)) tab_ = 2; // retroZ's 3D tab, after FILTERS
+    if (tab_ == 2) {
+        clickResolution(gui, x, y);
+        return;
+    }
     if (tab_ == 0) {
         // GUIWinControl 5,27,115,187: 8 pixels per mode from row 27.
         if (inArea(x, y, 5, 27, 115, 27 + kModeRows * 8)) {
@@ -179,7 +209,12 @@ void VideoScreen::buttonReleased(Gui& gui, int button) {
 
 void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     if (key == GuiKey::Tab) {
-        tab_ ^= 1;
+        tab_ = (tab_ + 1) % 3;
+        return;
+    }
+    if (tab_ == 2) {
+        if (key == GuiKey::Up) stepResolution(gui, -1);
+        if (key == GuiKey::Down) stepResolution(gui, 1);
         return;
     }
     if (tab_ == 0) {
@@ -202,27 +237,128 @@ void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     gui.host().settingsChanged();
 }
 
+void VideoScreen::drawResolution(Gui& gui, Painter& p) {
+    const CoreOptions::Option* o = resolutionOption(gui);
+    p.textYellow(13, 30, "INTERNAL RESOLUTION:");
+    p.sunkenBox(5, kResolutionTop - 2, 218, kResolutionTop + kResolutionRows * 8, false);
+    const int count = o ? static_cast<int>(o->values.size()) : 0;
+    p.scrollBar(220, kResolutionTop - 2, resView_, count, kResolutionRows,
+                kResolutionRows * 8 + 3 + 16);
+    if (!o) {
+        p.textDisabled(11, kResolutionTop + 2, "NO 3D CORE LOADED.");
+        return;
+    }
+    const int current = valueIndex(*o);
+    resView_ = std::clamp(resView_, std::max(0, current - kResolutionRows + 1), current);
+    p.cursorBar(5, 218, (current - resView_) * 8 + kResolutionTop, 7);
+    for (int row = 0; row < kResolutionRows; ++row) {
+        const int i = resView_ + row;
+        if (i >= count) break;
+        p.textGreen(11, kResolutionTop + 2 + 8 * row,
+                    utf8Substr(o->label(o->values[static_cast<std::size_t>(i)]), 0, 34));
+    }
+    p.text(13, kResolutionTop + kResolutionRows * 8 + 8, "ALSO IN CONFIG > CORE OPTS.");
+}
+
+void VideoScreen::clickResolution(Gui& gui, int x, int y) {
+    const CoreOptions::Option* o = resolutionOption(gui);
+    if (!o) return;
+    const int count = static_cast<int>(o->values.size());
+    const int bottom = kResolutionTop + kResolutionRows * 8;
+    if (inArea(x, y, 5, kResolutionTop, 218, bottom - 1)) {
+        const int index = (y - kResolutionTop) / 8 + resView_;
+        if (index < count && index != valueIndex(*o)) {
+            gui.host().setCoreOption(o->key, o->values[static_cast<std::size_t>(index)]);
+        }
+        return;
+    }
+    if (inArea(x, y, 220, kResolutionTop - 2, 227, kResolutionTop + 5) && resView_ > 0) {
+        --resView_;
+    }
+    if (inArea(x, y, 220, bottom + 1, 227, bottom + 8) && resView_ + kResolutionRows < count) {
+        ++resView_;
+    }
+}
+
+void VideoScreen::stepResolution(Gui& gui, int direction) {
+    const CoreOptions::Option* o = resolutionOption(gui);
+    if (!o) return;
+    const int index = valueIndex(*o) + direction;
+    if (index < 0 || index >= static_cast<int>(o->values.size())) return;
+    gui.host().setCoreOption(o->key, o->values[static_cast<std::size_t>(index)]);
+}
+
 // --- CORE OPTIONS (retroZ) --------------------------------------------------------------------
 
 namespace {
 
 constexpr int kOptionRows = 17;
 
+// A line of the list: an option, or the heading of a v2 category (Dolphin groups its ~120
+// options this way). Options without a category come first.
+struct ListRow {
+    int option = -1; // index into CoreOptions::all(), or -1 for a heading
+    std::string_view heading;
+};
+
+std::vector<ListRow> listRows(const CoreOptions& options) {
+    const auto& all = options.all();
+    const auto& categories = options.categories();
+    const auto known = [&](std::string_view key) {
+        return std::ranges::any_of(categories, [&](const auto& c) { return c.key == key; });
+    };
+    std::vector<ListRow> rows;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (!known(all[i].category)) rows.push_back({static_cast<int>(i), {}});
+    }
+    for (const auto& c : categories) {
+        bool first = true;
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (all[i].category != c.key) continue;
+            if (first) rows.push_back({-1, c.description.empty() ? c.key : c.description});
+            first = false;
+            rows.push_back({static_cast<int>(i), {}});
+        }
+    }
+    return rows;
+}
+
+// The nearest option row from `row` in `direction` (or the other way at the ends).
+int optionRowNear(const std::vector<ListRow>& rows, int row, int direction) {
+    const int n = static_cast<int>(rows.size());
+    row = std::clamp(row, 0, std::max(n - 1, 0));
+    for (int dir : {direction, -direction}) {
+        for (int r = row; r >= 0 && r < n; r += dir) {
+            if (rows[static_cast<std::size_t>(r)].option >= 0) return r;
+        }
+    }
+    return row;
+}
+
 // One row: the description, then the value right-aligned in a 35-character line.
 void optionRow(Painter& p, int x, int y, const CoreOptions::Option& o) {
-    const std::string_view value = utf8Substr(o.value, 0, 12);
+    const std::string_view value = utf8Substr(o.label(o.value), 0, 12);
     const auto valueChars = static_cast<int>(utf8Length(value));
     const int room = 35 - valueChars;
     p.text(x, y, o.description.empty() ? o.key : o.description, Ink::Value, {.maxChars = room - 1});
     p.textGreen(x + 6 * room, y, value);
 }
 
+// Whether an option's help says it takes effect only when the core starts again (Dolphin's
+// "Requires core RESTART.").
+bool needsRestart(const CoreOptions::Option& o) {
+    std::string info = o.info;
+    for (char& c : info) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return info.find("restart") != std::string::npos;
+}
+
 } // namespace
 
 void CoreOptionsScreen::draw(Gui& gui, Painter& p) {
     CoreOptions* options = gui.host().coreOptions();
-    const int count = options ? static_cast<int>(options->all().size()) : 0;
-    cursor_ = std::clamp(cursor_, 0, std::max(count - 1, 0));
+    const auto rows = options ? listRows(*options) : std::vector<ListRow>{};
+    const int count = static_cast<int>(rows.size());
+    cursor_ = optionRowNear(rows, cursor_, 1);
 
     if (count > 0) {
         p.textYellow(6, 16, "CORE: " + gui.host().coreName());
@@ -231,17 +367,25 @@ void CoreOptionsScreen::draw(Gui& gui, Painter& p) {
     }
     p.sunkenBox(5, 26, 218, 26 + kOptionRows * 8 + 2, false);
     p.scrollBar(220, 26, view_, count, kOptionRows, kOptionRows * 8 + 3 + 16);
-    if (count > 0) {
+    if (options && count > 0) {
         p.cursorBar(5, 218, (cursor_ - view_) * 8 + 28, 7);
         for (int row = 0; row < kOptionRows; ++row) {
             const int i = view_ + row;
             if (i >= count) break;
-            optionRow(p, 8, 30 + 8 * row, options->all()[static_cast<std::size_t>(i)]);
+            const ListRow& r = rows[static_cast<std::size_t>(i)];
+            if (r.option < 0) {
+                p.text(8, 30 + 8 * row, r.heading, Ink::Heading, {.maxChars = 35});
+            } else {
+                optionRow(p, 8, 30 + 8 * row, options->all()[static_cast<std::size_t>(r.option)]);
+            }
         }
-        const auto& o = options->all()[static_cast<std::size_t>(cursor_)];
-        const std::string& info = o.info.empty() ? o.description : o.info;
-        p.text(6, 170, utf8Substr(info, 0, 39));
-        if (utf8Length(info) > 39) p.text(6, 178, utf8Substr(info, 39, 39));
+        const int option = rows[static_cast<std::size_t>(cursor_)].option;
+        if (option >= 0) {
+            const auto& o = options->all()[static_cast<std::size_t>(option)];
+            const std::string& info = o.info.empty() ? o.description : o.info;
+            p.text(6, 170, utf8Substr(info, 0, 39));
+            if (utf8Length(info) > 39) p.text(6, 178, utf8Substr(info, 39, 39));
+        }
     }
     const auto base = ButtonTone::Standard;
     p.button(110, 184, 140, 195, "<", gui.pressedButton() == 90, base);
@@ -251,8 +395,12 @@ void CoreOptionsScreen::draw(Gui& gui, Painter& p) {
 
 void CoreOptionsScreen::step(Gui& gui, int direction) const {
     CoreOptions* options = gui.host().coreOptions();
-    if (!options || cursor_ >= static_cast<int>(options->all().size())) return;
-    const auto& o = options->all()[static_cast<std::size_t>(cursor_)];
+    if (!options) return;
+    const auto rows = listRows(*options);
+    if (cursor_ >= static_cast<int>(rows.size())) return;
+    const int option = rows[static_cast<std::size_t>(cursor_)].option;
+    if (option < 0) return;
+    const auto& o = options->all()[static_cast<std::size_t>(option)];
     if (o.values.empty()) return;
     const auto it = std::ranges::find(o.values, o.value);
     const auto n = static_cast<std::ptrdiff_t>(o.values.size());
@@ -260,15 +408,18 @@ void CoreOptionsScreen::step(Gui& gui, int direction) const {
     const std::string value =
         direction == 0 ? o.defaultValue
                        : o.values[static_cast<std::size_t>(((i + direction) % n + n) % n)];
+    if (value == o.value) return;
     gui.host().setCoreOption(o.key, value);
+    if (needsRestart(o)) gui.showMessage("LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT.");
 }
 
 void CoreOptionsScreen::click(Gui& gui, int x, int y) {
     CoreOptions* options = gui.host().coreOptions();
-    const int count = options ? static_cast<int>(options->all().size()) : 0;
+    const auto rows = options ? listRows(*options) : std::vector<ListRow>{};
+    const int count = static_cast<int>(rows.size());
     if (count > 0 && inArea(x, y, 5, 27, 218, 26 + kOptionRows * 8)) {
         const int index = (y - 27) / 8 + view_;
-        if (index <= count - 1) {
+        if (index <= count - 1 && rows[static_cast<std::size_t>(index)].option >= 0) {
             // A second click on the same row steps its value, like a double click.
             if (!gui.holding() && index == cursor_ && gui.doubleClickTicks() != 0) {
                 gui.doubleClickTicks() = 0;
@@ -301,21 +452,31 @@ void CoreOptionsScreen::buttonReleased(Gui& gui, int button) {
 
 void CoreOptionsScreen::key(Gui& gui, GuiKey key, char, char) {
     CoreOptions* options = gui.host().coreOptions();
-    const int count = options ? static_cast<int>(options->all().size()) : 0;
+    const auto rows = options ? listRows(*options) : std::vector<ListRow>{};
+    const int count = static_cast<int>(rows.size());
     if (count == 0) return;
     switch (key) {
-    case GuiKey::Up: cursor_ = std::max(cursor_ - 1, 0); break;
-    case GuiKey::Down: cursor_ = std::min(cursor_ + 1, count - 1); break;
-    case GuiKey::PageUp: cursor_ = std::max(cursor_ - kOptionRows, 0); break;
-    case GuiKey::PageDown: cursor_ = std::min(cursor_ + kOptionRows, count - 1); break;
-    case GuiKey::Home: cursor_ = 0; break;
-    case GuiKey::End: cursor_ = count - 1; break;
+    case GuiKey::Up: cursor_ = optionRowNear(rows, std::max(cursor_ - 1, 0), -1); break;
+    case GuiKey::Down: cursor_ = optionRowNear(rows, std::min(cursor_ + 1, count - 1), 1); break;
+    case GuiKey::PageUp:
+        cursor_ = optionRowNear(rows, std::max(cursor_ - kOptionRows, 0), -1);
+        break;
+    case GuiKey::PageDown:
+        cursor_ = optionRowNear(rows, std::min(cursor_ + kOptionRows, count - 1), 1);
+        break;
+    case GuiKey::Home: cursor_ = optionRowNear(rows, 0, 1); break;
+    case GuiKey::End: cursor_ = optionRowNear(rows, count - 1, -1); break;
     case GuiKey::Left: step(gui, -1); break;
     case GuiKey::Right:
     case GuiKey::Enter: step(gui, 1); break;
     default: break;
     }
+    // Keep the cursor in view, with its category's heading where there's room.
     if (cursor_ < view_) view_ = cursor_;
+    if (cursor_ > 0 && cursor_ - 1 < view_ &&
+        rows[static_cast<std::size_t>(cursor_ - 1)].option < 0) {
+        view_ = cursor_ - 1;
+    }
     if (cursor_ >= view_ + kOptionRows) view_ = cursor_ - kOptionRows + 1;
 }
 

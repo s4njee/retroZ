@@ -25,6 +25,17 @@ std::vector<std::string> collectValues(const Values& values) {
     return out;
 }
 
+// Each value's label (empty where the core gave none), in the same order.
+template <typename Values>
+std::vector<std::string> collectLabels(const Values& values) {
+    std::vector<std::string> out;
+    for (const auto& v : values) {
+        if (!v.value) break;
+        out.emplace_back(str(v.label));
+    }
+    return out;
+}
+
 } // namespace
 
 void CoreOptions::setFromVariables(const retro_variable* vars) {
@@ -60,6 +71,7 @@ void CoreOptions::setFromDefinitions(const retro_core_option_definition* defs) {
         opt.description = str(defs->desc);
         opt.info = str(defs->info);
         opt.values = collectValues(defs->values);
+        opt.labels = collectLabels(defs->values);
         opt.defaultValue = str(defs->default_value);
         next.push_back(std::move(opt));
     }
@@ -67,6 +79,10 @@ void CoreOptions::setFromDefinitions(const retro_core_option_definition* defs) {
 }
 
 void CoreOptions::setFromV2(const retro_core_options_v2& options) {
+    std::vector<Category> categories;
+    for (auto* cat = options.categories; cat && cat->key; ++cat) {
+        categories.push_back({cat->key, str(cat->desc), str(cat->info)});
+    }
     std::vector<Option> next;
     for (auto* def = options.definitions; def && def->key; ++def) {
         Option opt;
@@ -74,11 +90,21 @@ void CoreOptions::setFromV2(const retro_core_options_v2& options) {
         opt.description = str(def->desc);
         opt.info = str(def->info);
         opt.category = str(def->category_key);
+        // Under its category's heading, the shorter name and help the core gives for that
+        // ("CPU Core" rather than "Core > CPU Core").
+        if (!opt.category.empty() && def->desc_categorized && *def->desc_categorized) {
+            opt.description = def->desc_categorized;
+        }
+        if (!opt.category.empty() && def->info_categorized && *def->info_categorized) {
+            opt.info = def->info_categorized;
+        }
         opt.values = collectValues(def->values);
+        opt.labels = collectLabels(def->values);
         opt.defaultValue = str(def->default_value);
         next.push_back(std::move(opt));
     }
     replace(std::move(next));
+    categories_ = std::move(categories);
 }
 
 void CoreOptions::replace(std::vector<Option> next) {
@@ -93,7 +119,15 @@ void CoreOptions::replace(std::vector<Option> next) {
         }
     }
     options_ = std::move(next);
+    categories_.clear(); // setFromV2 sets them again
     updated_ = true;
+}
+
+std::string_view CoreOptions::Option::label(std::string_view of) const {
+    for (std::size_t i = 0; i < values.size() && i < labels.size(); ++i) {
+        if (values[i] == of && !labels[i].empty()) return labels[i];
+    }
+    return of;
 }
 
 const CoreOptions::Option* CoreOptions::find(std::string_view key) const {

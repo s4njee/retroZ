@@ -25,12 +25,17 @@ void Rewind::clear() {
     doubleTimer_ = 1;
 }
 
+void Rewind::newGame() {
+    clear();
+    tooBig_ = false;
+}
+
 int Rewind::stored() const {
     return static_cast<int>(std::ranges::count_if(ring_, [](const auto& s) { return !s.empty(); }));
 }
 
 void Rewind::frame(Session& session) {
-    if (!enabled()) return;
+    if (!enabled() || tooBig_) return;
     --doubleTimer_;
     if (--timer_ <= 0) backup(session);
 }
@@ -41,6 +46,13 @@ void Rewind::backup(Session& session) {
     if (auto err = session.serializeState(slot); !err.empty()) {
         slot.clear();
         timer_ = interval_;
+        return;
+    }
+    if (slot.size() > limit_) {
+        log::info("Rewind is off for this game: its states are {} MB",
+                  slot.size() / (std::size_t{1} << 20U));
+        tooBig_ = true;
+        clear();
         return;
     }
     if (passed_) {
@@ -54,7 +66,7 @@ void Rewind::backup(Session& session) {
 }
 
 bool Rewind::rewind(Session& session) {
-    if (!enabled()) return false;
+    if (!enabled() || tooBig_) return false;
     const int n = static_cast<int>(ring_.size());
     int pos = latest_;
     if (pos != (earliest_ + 1) % n) {

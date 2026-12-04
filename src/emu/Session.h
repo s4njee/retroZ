@@ -108,6 +108,13 @@ public:
     bool supportsStates() const;
     // retro_serialize_size(), called in the core's GL context; 0 without states.
     std::size_t stateSize() const;
+    // The core's RETRO_SERIALIZATION_QUIRK_* flags (SET_SERIALIZATION_QUIRKS).
+    std::uint64_t serializationQuirks() const { return quirks_; }
+
+    // What GET_TARGET_REFRESH_RATE and GET_TARGET_SAMPLE_RATE answer: the display's refresh
+    // rate and the audio device's sample rate. 0 means unknown, and the core is told so.
+    double targetRefreshRate = 0;
+    unsigned targetSampleRate = 0;
     // The core's state (retro_serialize). Returns an error message, empty on success.
     std::string serializeState(std::vector<std::uint8_t>& out) const;
     // Restores a state (retro_unserialize). With `keepSram`, the battery save in memory is put
@@ -197,6 +204,7 @@ private:
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
     std::vector<MemoryDescriptor> memoryMaps_;
+    std::uint64_t quirks_ = 0;
     std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line
     retro_disk_control_ext_callback disc_{}; // the plain interface fills the common fields
     std::chrono::steady_clock::time_point lastAutosave_{};

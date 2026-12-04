@@ -18,6 +18,13 @@ public:
     virtual bool setRumble(unsigned /*port*/, bool /*strong*/, std::uint16_t /*strength*/) {
         return false;
     }
+    // retro_sensor_interface: turns a port's accelerometer or gyroscope on or off (`action` is a
+    // retro_sensor_action, possibly with a sub-device index), and reads one value (in g, or
+    // radians per second). Returns false / 0 where the port has no such sensor.
+    virtual bool setSensorState(unsigned /*port*/, unsigned /*action*/, unsigned /*rate*/) {
+        return false;
+    }
+    virtual float sensorInput(unsigned /*port*/, unsigned /*id*/) { return 0.0f; }
 };
 
 } // namespace retroz::emu

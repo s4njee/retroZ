@@ -63,6 +63,17 @@ struct Pointer {
 // The pointer for a mouse at (`px`, `py`), in the same pixels as the game's `viewport`.
 Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down);
 
+// libretro's mouse (RETRO_DEVICE_MOUSE): movement since the last poll, the buttons and the
+// wheel. Dolphin's Wii Remote binds the buttons to A and B, and the middle one to a shake.
+struct Mouse {
+    float dx = 0, dy = 0;
+    std::uint8_t buttons = 0; // bit (SDL button - 1): left, middle, right, X1, X2
+    int wheelX = 0, wheelY = 0;
+};
+
+// The SDL scancode for a libretro key (RETROK_*), or SDL_SCANCODE_UNKNOWN.
+SDL_Scancode scancodeForRetroKey(unsigned key);
+
 // The players' bound keys and gamepad controls, plus SDL gamepads mapped by position onto the
 // port matching their connection order (the first pad is player 1's).
 class InputManager : public emu::InputSource {
@@ -95,10 +106,15 @@ public:
 
     // Ignores every button that is held at the next poll until it is released (used when the
     // GUI closes, so the Enter or Esc that closed it never reaches the game).
-    void releaseAll() { suppressPending_ = true; }
+    void releaseAll() {
+        suppressPending_ = true;
+        mouseLive_ = Mouse{};
+    }
 
     void poll() override;
     bool setRumble(unsigned port, bool strong, std::uint16_t strength) override;
+    bool setSensorState(unsigned port, unsigned action, unsigned rate) override;
+    float sensorInput(unsigned port, unsigned id) override;
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const override;
 
     const PortState& port(unsigned index) const { return ports_[index]; }
@@ -118,6 +134,8 @@ private:
     bool enabled_ = true;
     Pointer pointerLive_; // from mouse events
     Pointer pointer_;     // as of the last poll
+    Mouse mouseLive_;     // from mouse events since the last poll
+    Mouse mouse_;         // as of the last poll
 };
 
 } // namespace retroz::input

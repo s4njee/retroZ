@@ -11,6 +11,9 @@ namespace retroz::audio {
 
 // Plays the core's 16-bit stereo audio on the default output device.
 // SDL resamples from the core's rate to the device's; RateControl keeps latency steady.
+// The default output device's sample rate, or 0 if SDL can't say (no audio).
+int defaultDeviceSampleRate();
+
 class AudioOutput {
 public:
     AudioOutput() = default;

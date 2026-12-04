@@ -5,6 +5,7 @@
 //
 // These images are retroZ's own renders of its ZSNES port: they catch regressions. Matching
 // them against screenshots of real ZSNES 1.51 is a separate step (docs/zsnes-reference/).
+#include "CoreOptionsFixture.h"
 #include "Golden.h"
 #include "GuiTestHost.h"
 #include "TestUtil.h"
@@ -356,6 +357,28 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         h.g.mouseButton(false);
         h.g.mouseMoved(250, 215);
         render(h.g, "window_video_filters");
+        h.g.mouseMoved(wx + 100, wy + 15); // the 3D tab, without a 3D core
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_video_3d_none");
+    }
+    {
+        // The 3D tab with Dolphin's internal resolution, at 2x.
+        retroz::test::V2Options v2;
+        retroz::CoreOptions options;
+        options.setFromV2(v2.v2());
+        options.set("dolphin_efb_scale", "2");
+        GuiHarness h;
+        h.host.options = &options;
+        h.host.core = "Dolphin";
+        windowScene(h, WindowId::Video, "window_video_modes");
+        const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
+        h.g.mouseMoved(wx + 100, wy + 15);
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_video_3d");
     }
     {
         GuiHarness h;
@@ -421,6 +444,16 @@ TEST_CASE("golden: CORE OPTIONS window") {
     h.host.options = &options;
     h.host.core = "Snes9x";
     windowScene(h, WindowId::CoreOptions, "window_core_options");
+}
+
+TEST_CASE("golden: CORE OPTIONS with option categories") {
+    retroz::test::V2Options v2;
+    retroz::CoreOptions options;
+    options.setFromV2(v2.v2());
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "Dolphin";
+    windowScene(h, WindowId::CoreOptions, "window_core_options_categories");
 }
 
 TEST_CASE("golden: key prompt over the INPUT window") {

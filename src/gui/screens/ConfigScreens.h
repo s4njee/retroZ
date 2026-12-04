@@ -88,9 +88,14 @@ public:
     int cursor() const { return cursor_; }
 
 private:
-    int tab_ = 0;    // GUIVideoTabs - 1: 0 = MODES, 1 = FILTERS
-    int cursor_ = 0; // GUIcurrentvideocursloc
-    int view_ = 0;   // GUIcurrentvideoviewloc
+    void drawResolution(Gui& gui, Painter& p);
+    void clickResolution(Gui& gui, int x, int y);
+    void stepResolution(Gui& gui, int direction);
+
+    int tab_ = 0;     // GUIVideoTabs - 1: 0 = MODES, 1 = FILTERS, 2 = 3D (retroZ)
+    int resView_ = 0; // the 3D tab's first visible choice
+    int cursor_ = 0;  // GUIcurrentvideocursloc
+    int view_ = 0;    // GUIcurrentvideoviewloc
 };
 
 class CoreOptionsScreen final : public Screen {

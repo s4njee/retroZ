@@ -362,55 +362,80 @@ support.
 
 ### E12.4 Frontend support for the core (L)
 
+Done on 2026-12-03, except the microphone. With the pinned core, retroZ now declines only two
+calls: subsystems and the microphone.
+
 **S12.4.1** As a developer, I want retroZ to answer every interface the core uses.
-- [ ] `SET_AUDIO_CALLBACK` and `SET_FRAME_TIME_CALLBACK`:
-  - **Pulling audio:** retroZ calls the core's callbacks from the main loop, and the audio
-    still passes through dynamic rate control.
-  - **Pausing:** pausing for the GUI stops the callbacks.
+- [x] `SET_AUDIO_CALLBACK` and `SET_FRAME_TIME_CALLBACK`: **not needed.** The core's default
+  audio mode ("Sync - per frame") pushes samples every frame like any other core. The callback
+  mode is a core option, and when retroZ declines the callback the core falls back to pushing
+  samples. Supporting it is left for if anyone needs it.
 - [x] `GET_CORE_ASSETS_DIRECTORY`: the core's own directory (decision 6).
 - [x] Decision 6's fallback: when a core ships data beside itself that it reads from the system
   folder, retroZ copies it there before starting the core (`src/emu/CoreAssets.h`). Only
   Dolphin's `dolphin-emu/Sys` is in the table so far. A marker file records the source and
   the installed version, so the copy happens once per version and replaces the old one whole.
-- [ ] The other calls the current core makes that retroZ declines:
-  - `GET_TARGET_REFRESH_RATE` and `GET_TARGET_SAMPLE_RATE`: easy to answer from the display and
-    audio settings
-  - `GET_MICROPHONE_INTERFACE`: shared with the DS's open microphone item (E10.2)
-  - `SET_SUBSYSTEM_INFO`: Dolphin's subsystems, which retroZ doesn't offer
-- [ ] `SET_SERIALIZATION_QUIRKS`:
-  - **Rewind:** turned off for cores whose states vary in size or are too big. Dolphin's are
-    tens of megabytes.
-  - **States in memory:** never assumed to be fixed in size.
-- [ ] `RETRO_DEVICE_MOUSE`, `RETRO_DEVICE_LIGHTGUN` and `RETRO_DEVICE_KEYBOARD` input, on the
-  same mouse mapping as the DS pointer (M10). The keyboard only reaches the core while the
-  game has focus and the GUI is closed.
-- [ ] `GET_SENSOR_INTERFACE`: SDL3 gamepad gyro and accelerometer, turned on when the core
-  asks.
-- [ ] `GET_INPUT_DEVICE_CAPABILITIES`.
-- [ ] Unit tests, each through the test core (`tests/testcore`) gaining the call.
+- [x] `GET_TARGET_REFRESH_RATE` (the display's) and `GET_TARGET_SAMPLE_RATE` (the default
+  audio device's, from `audio::defaultDeviceSampleRate()`). Dolphin now mixes its audio at the
+  device's rate.
+- [ ] `GET_MICROPHONE_INTERFACE`: shared with the DS's open microphone item (E10.2).
+- [x] `SET_SUBSYSTEM_INFO`: Dolphin's subsystems. retroZ doesn't offer subsystems and keeps
+  declining it.
+- [x] `SET_SERIALIZATION_QUIRKS`: recorded (`Session::serializationQuirks()`), and retroZ
+  reports that state sizes may vary, since it asks for the size each time.
+  - **Found on the way:** the call shares the number 44 with `SET_HW_SHARED_CONTEXT`, which
+    carries the EXPERIMENTAL flag. retroZ compared calls without that flag, so Dolphin's quirks
+    were being answered as a shared-context request. The two are now told apart.
+- [x] **Rewind and big states:** the first rewind state over 32 MB turns rewind off for that
+  game, with a log line. Pressing rewind then shows "REWIND IS OFF: THIS GAME'S STATES ARE TOO
+  BIG." An N64 state is about 16 MB and Dolphin's about 88 MB. Rewind is only on while a
+  rewind key is bound, which isn't the default.
+- [x] `RETRO_DEVICE_MOUSE` (movement since the last poll, five buttons, the wheel),
+  `RETRO_DEVICE_LIGHTGUN` (the pointer's position, and the mouse buttons as trigger, reload and
+  aux A) and `RETRO_DEVICE_KEYBOARD` (the keys libretro names).
+  - **Who gets the mouse:** player 1. Dolphin aims the Wii Remote with the pointer, binds the
+    mouse buttons to A and B, and binds the middle one to a Nunchuk shake.
+  - **Closing the GUI:** whatever the mouse did while it was open is dropped.
+- [x] `GET_SENSOR_INTERFACE`: a gamepad's own accelerometer (converted to g) and gyroscope
+  through SDL3, turned on when the core asks. Attachments (sub-devices) aren't offered.
+- [x] `GET_INPUT_DEVICE_CAPABILITIES`: joypad, analog, mouse, pointer, light gun and keyboard.
+- [x] Unit tests: in `test_session.cpp` (the calls), `test_input.cpp` (mouse, light gun, key
+  mapping) and `test_speed.cpp` (rewind's size limit).
 
 **S12.4.2** As a player, I want Dolphin's settings in CORE OPTIONS.
-- [ ] Options v2 categories (graphics, enhancements, CPU, audio, Wii, GameCube) appear as
-  headings or tabs. The window scrolls through about 118 options without slowing down. Golden
-  image.
-- [ ] Options that need a restart say so, in the window and as a message after the change.
+- [x] Options v2 categories appear as headings in the list, in the order the core declares
+  them, after any options without one. The cursor skips headings, and moving to an option keeps
+  its heading in view.
+  - **Under a heading:** options use the short name and help the core gives for categorized
+    menus ("DSP HLE" rather than "Audio > DSP HLE").
+  - **Values:** they show their labels ("HLE (Fast)" rather than a raw value).
+  - **Checked with the real core:** Dolphin's whole list scrolls in the Xvfb container.
+  - **Golden image:** `window_core_options_categories`.
+- [x] Options that need a restart: an option whose help mentions a restart ("Requires core
+  RESTART.") shows "LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT." when changed. The help line
+  under the list already shows the note.
 
 **S12.4.3** As a player, I want to set a 3D core's internal resolution in VIDEO, not hunt for it
 in CORE OPTIONS. *(Decided 2026-12-03.)*
-- [ ] VIDEO gets a third tab, **3D**, after MODES and FILTERS (golden images with and without
-  a 3D core). It lists the core's internal-resolution choices with their own labels
-  ("1x Native (640x528)" … "12x Native (7680x6336) for 8K"), with the cursor bar on the
-  current one.
-- [ ] Which option is the internal resolution comes from a table of core option keys in
-  `src/systems/`: `dolphin_efb_scale` for Dolphin. SwanStation's, Beetle PSX HW's and
-  Mupen64Plus-Next's keys join the table in the same story, so PSX and N64 get the tab too.
-- [ ] Choosing a value sets the core option through the same path as CORE OPTIONS, so it's
-  remembered per core and shows there too. A value that needs a restart says so.
-- [ ] Without a game, or with a core that isn't in the table, the tab says "NO 3D CORE
-  LOADED." and its list is greyed out.
-- [ ] The frame grows with the internal resolution. The GUI, filters and window size keep
-  working with it (the GUI stays 256×224 over any frame, as in M7). A test sets 3x and checks
-  the frame size the core reports.
+- [x] VIDEO gets a third tab, **3D**, after MODES and FILTERS. It lists the core's
+  internal-resolution choices with their own labels ("1x Native (640x528)" … "12x Native
+  (7680x6336) for 8K"), with the cursor bar on the current one.
+  - **Golden images:** `window_video_3d` (with Dolphin's option) and `window_video_3d_none`.
+  - **Updated goldens:** `window_video_modes`, `window_video_filters` and Blackbird's VIDEO
+    show the new tab.
+- [x] Which option is the internal resolution comes from `systems::internalResolutionOptionKeys()`.
+  The keys are read from the cores themselves: `dolphin_efb_scale`,
+  `swanstation_GPU_ResolutionScale`, `beetle_psx_hw_internal_resolution` and
+  `mupen64plus-EnableNativeResFactor`. So PSX and N64 get the tab too.
+- [x] Choosing a value, by clicking a row or with Up and Down, sets the core option through the
+  same path as CORE OPTIONS, so it's remembered per core and shows there too. The tab says
+  "ALSO IN CONFIG > CORE OPTS." None of the four options asks for a restart.
+- [x] Without a game, or with a core that isn't in the table, the tab says "NO 3D CORE LOADED."
+  (greyed) over an empty list.
+- [x] The frame grows with the internal resolution. **Checked with the real core:** choosing 3x
+  made Dolphin's frame 1920×1584 once the game resumed, with the GUI still over it. Unit tests
+  cover the tab's keys, clicks and the host path. A frame-size test needs a 3D core in CI, so
+  it waits for E12.10's test DOL to draw something.
 
 ### E12.5 Systems, content and the LOAD GAME window (M)
 

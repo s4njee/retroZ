@@ -118,6 +118,28 @@ InputManager::~InputManager() {
 void InputManager::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) addGamepad(event.gdevice.which);
     if (event.type == SDL_EVENT_GAMEPAD_REMOVED) removeGamepad(event.gdevice.which);
+    switch (event.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        mouseLive_.dx += event.motion.xrel;
+        mouseLive_.dy += event.motion.yrel;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event.button.button >= 1 && event.button.button <= 5) {
+            const auto mask =
+                static_cast<std::uint8_t>(1U << static_cast<unsigned>(event.button.button - 1));
+            mouseLive_.buttons = event.button.down
+                                     ? (mouseLive_.buttons | mask)
+                                     : (mouseLive_.buttons &
+                                        static_cast<std::uint8_t>(~static_cast<unsigned>(mask)));
+        }
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        mouseLive_.wheelX += static_cast<int>(event.wheel.integer_x);
+        mouseLive_.wheelY += static_cast<int>(event.wheel.integer_y);
+        break;
+    default: break;
+    }
     if (taps_.size() >= 64) return; // nobody is clearing them (no game running)
     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
         taps_.push_back(Binding::key(event.key.scancode));
@@ -263,6 +285,10 @@ Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down) {
 void InputManager::poll() {
     ports_.fill(PortState{});
     pointer_ = enabled_ ? pointerLive_ : Pointer{};
+    mouse_ = enabled_ ? mouseLive_ : Mouse{};
+    // Movement and wheel turns are since the last poll; the buttons stay held.
+    mouseLive_.dx = mouseLive_.dy = 0;
+    mouseLive_.wheelX = mouseLive_.wheelY = 0;
     if (!enabled_) return;
 
     ++turboFrame_;
@@ -359,7 +385,145 @@ std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
         }
     }
 
+    case RETRO_DEVICE_MOUSE: {
+        if (port != 0) return 0; // one mouse, player 1's
+        const auto held = [&](int sdlButton) -> std::int16_t {
+            return (mouse_.buttons & (1U << static_cast<unsigned>(sdlButton - 1))) != 0 ? 1 : 0;
+        };
+        const auto delta = [](float d) {
+            return static_cast<std::int16_t>(std::clamp(std::lround(d), -32767L, 32767L));
+        };
+        switch (id) {
+        case RETRO_DEVICE_ID_MOUSE_X: return delta(mouse_.dx);
+        case RETRO_DEVICE_ID_MOUSE_Y: return delta(mouse_.dy);
+        case RETRO_DEVICE_ID_MOUSE_LEFT: return held(SDL_BUTTON_LEFT);
+        case RETRO_DEVICE_ID_MOUSE_RIGHT: return held(SDL_BUTTON_RIGHT);
+        case RETRO_DEVICE_ID_MOUSE_MIDDLE: return held(SDL_BUTTON_MIDDLE);
+        case RETRO_DEVICE_ID_MOUSE_BUTTON_4: return held(SDL_BUTTON_X1);
+        case RETRO_DEVICE_ID_MOUSE_BUTTON_5: return held(SDL_BUTTON_X2);
+        case RETRO_DEVICE_ID_MOUSE_WHEELUP: return mouse_.wheelY > 0 ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse_.wheelY < 0 ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELUP: return mouse_.wheelX > 0 ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_HORIZ_WHEELDOWN: return mouse_.wheelX < 0 ? 1 : 0;
+        default: return 0;
+        }
+    }
+
+    case RETRO_DEVICE_LIGHTGUN: {
+        // The mouse over the picture, as a light gun aimed at it.
+        if (port != 0) return 0;
+        const auto held = [&](int sdlButton) -> std::int16_t {
+            return (mouse_.buttons & (1U << static_cast<unsigned>(sdlButton - 1))) != 0 ? 1 : 0;
+        };
+        switch (id) {
+        case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X: return pointer_.x;
+        case RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y: return pointer_.y;
+        case RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: return pointer_.inside ? 0 : 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_TRIGGER: return held(SDL_BUTTON_LEFT);
+        case RETRO_DEVICE_ID_LIGHTGUN_RELOAD: return held(SDL_BUTTON_RIGHT);
+        case RETRO_DEVICE_ID_LIGHTGUN_AUX_A: return held(SDL_BUTTON_MIDDLE);
+        default: return 0;
+        }
+    }
+
+    case RETRO_DEVICE_KEYBOARD: {
+        if (!enabled_) return 0;
+        const SDL_Scancode sc = scancodeForRetroKey(id);
+        if (sc == SDL_SCANCODE_UNKNOWN) return 0;
+        int count = 0;
+        const bool* keys = SDL_GetKeyboardState(&count);
+        return keys && static_cast<int>(sc) < count && keys[sc] ? 1 : 0;
+    }
+
     default: return 0;
+    }
+}
+
+bool InputManager::setSensorState(unsigned port, unsigned action, unsigned /*rate*/) {
+    // Only a gamepad's own sensors (sub-device 0): no Nunchuk or other attachment.
+    if (port >= kMaxPorts || (action >> RETRO_SENSOR_INDEX_SHIFT) != 0) return false;
+    SDL_Gamepad* pad = gamepads_[port];
+    if (!pad) return false;
+    const unsigned base = RETRO_SENSOR_BASE(action);
+    SDL_SensorType type = SDL_SENSOR_INVALID;
+    bool enable = false;
+    switch (base) {
+    case RETRO_SENSOR_ACCELEROMETER_ENABLE: type = SDL_SENSOR_ACCEL, enable = true; break;
+    case RETRO_SENSOR_ACCELEROMETER_DISABLE: type = SDL_SENSOR_ACCEL; break;
+    case RETRO_SENSOR_GYROSCOPE_ENABLE: type = SDL_SENSOR_GYRO, enable = true; break;
+    case RETRO_SENSOR_GYROSCOPE_DISABLE: type = SDL_SENSOR_GYRO; break;
+    default: return false;
+    }
+    if (!SDL_GamepadHasSensor(pad, type)) return false;
+    return SDL_SetGamepadSensorEnabled(pad, type, enable);
+}
+
+float InputManager::sensorInput(unsigned port, unsigned id) {
+    if (port >= kMaxPorts || (id >> RETRO_SENSOR_INDEX_SHIFT) != 0) return 0.0f;
+    SDL_Gamepad* pad = gamepads_[port];
+    if (!pad) return 0.0f;
+    const unsigned base = RETRO_SENSOR_BASE(id);
+    const bool accel = base <= RETRO_SENSOR_ACCELEROMETER_Z;
+    if (base > RETRO_SENSOR_GYROSCOPE_Z) return 0.0f;
+    const SDL_SensorType type = accel ? SDL_SENSOR_ACCEL : SDL_SENSOR_GYRO;
+    if (!SDL_GamepadSensorEnabled(pad, type)) return 0.0f;
+    std::array<float, 3> v{};
+    if (!SDL_GetGamepadSensorData(pad, type, v.data(), 3)) return 0.0f;
+    // SDL and libretro use the same axes; SDL's acceleration is in m/s^2, libretro's in g.
+    const float value = v[accel ? base : base - RETRO_SENSOR_GYROSCOPE_X];
+    return accel ? value / SDL_STANDARD_GRAVITY : value;
+}
+
+SDL_Scancode scancodeForRetroKey(unsigned key) {
+    if (key >= RETROK_a && key <= RETROK_z) {
+        return static_cast<SDL_Scancode>(SDL_SCANCODE_A + (key - RETROK_a));
+    }
+    if (key >= RETROK_1 && key <= RETROK_9) {
+        return static_cast<SDL_Scancode>(SDL_SCANCODE_1 + (key - RETROK_1));
+    }
+    if (key >= RETROK_F1 && key <= RETROK_F12) {
+        return static_cast<SDL_Scancode>(SDL_SCANCODE_F1 + (key - RETROK_F1));
+    }
+    if (key >= RETROK_KP1 && key <= RETROK_KP9) {
+        return static_cast<SDL_Scancode>(SDL_SCANCODE_KP_1 + (key - RETROK_KP1));
+    }
+    switch (key) {
+    case RETROK_0: return SDL_SCANCODE_0;
+    case RETROK_KP0: return SDL_SCANCODE_KP_0;
+    case RETROK_RETURN: return SDL_SCANCODE_RETURN;
+    case RETROK_ESCAPE: return SDL_SCANCODE_ESCAPE;
+    case RETROK_BACKSPACE: return SDL_SCANCODE_BACKSPACE;
+    case RETROK_TAB: return SDL_SCANCODE_TAB;
+    case RETROK_SPACE: return SDL_SCANCODE_SPACE;
+    case RETROK_MINUS: return SDL_SCANCODE_MINUS;
+    case RETROK_EQUALS: return SDL_SCANCODE_EQUALS;
+    case RETROK_LEFTBRACKET: return SDL_SCANCODE_LEFTBRACKET;
+    case RETROK_RIGHTBRACKET: return SDL_SCANCODE_RIGHTBRACKET;
+    case RETROK_BACKSLASH: return SDL_SCANCODE_BACKSLASH;
+    case RETROK_SEMICOLON: return SDL_SCANCODE_SEMICOLON;
+    case RETROK_QUOTE: return SDL_SCANCODE_APOSTROPHE;
+    case RETROK_BACKQUOTE: return SDL_SCANCODE_GRAVE;
+    case RETROK_COMMA: return SDL_SCANCODE_COMMA;
+    case RETROK_PERIOD: return SDL_SCANCODE_PERIOD;
+    case RETROK_SLASH: return SDL_SCANCODE_SLASH;
+    case RETROK_UP: return SDL_SCANCODE_UP;
+    case RETROK_DOWN: return SDL_SCANCODE_DOWN;
+    case RETROK_LEFT: return SDL_SCANCODE_LEFT;
+    case RETROK_RIGHT: return SDL_SCANCODE_RIGHT;
+    case RETROK_INSERT: return SDL_SCANCODE_INSERT;
+    case RETROK_DELETE: return SDL_SCANCODE_DELETE;
+    case RETROK_HOME: return SDL_SCANCODE_HOME;
+    case RETROK_END: return SDL_SCANCODE_END;
+    case RETROK_PAGEUP: return SDL_SCANCODE_PAGEUP;
+    case RETROK_PAGEDOWN: return SDL_SCANCODE_PAGEDOWN;
+    case RETROK_LSHIFT: return SDL_SCANCODE_LSHIFT;
+    case RETROK_RSHIFT: return SDL_SCANCODE_RSHIFT;
+    case RETROK_LCTRL: return SDL_SCANCODE_LCTRL;
+    case RETROK_RCTRL: return SDL_SCANCODE_RCTRL;
+    case RETROK_LALT: return SDL_SCANCODE_LALT;
+    case RETROK_RALT: return SDL_SCANCODE_RALT;
+    case RETROK_KP_ENTER: return SDL_SCANCODE_KP_ENTER;
+    default: return SDL_SCANCODE_UNKNOWN;
     }
 }
 
