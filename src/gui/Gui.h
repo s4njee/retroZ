@@ -6,6 +6,7 @@
 
 #include "config/Settings.h"
 #include "emu/Cheats.h"
+#include "emu/Controllers.h"
 #include "gui/Canvas.h"
 #include "gui/DisplayList.h"
 #include "gui/Effects.h"
@@ -68,6 +69,15 @@ public:
     virtual CoreOptions* coreOptions() { return nullptr; }
     virtual std::string coreName() { return {}; }
     virtual std::string_view inputLabel(unsigned, unsigned) { return {}; }
+    // The core's name for a stick axis (port, RETRO_DEVICE_INDEX_ANALOG_*,
+    // RETRO_DEVICE_ID_ANALOG_*).
+    virtual std::string_view analogLabel(unsigned, unsigned, unsigned) { return {}; }
+    // CONFIG > DEVICES: how many ports get a device, the devices the core lets one use (empty
+    // without a game, or when it lists none), and the one it has. The window stores a choice in
+    // the player's coreDevice and calls settingsChanged().
+    virtual unsigned devicePorts() { return 0; }
+    virtual std::vector<emu::ControllerType> deviceChoices(unsigned) { return {}; }
+    virtual unsigned portDevice(unsigned) { return 1; } // RETRO_DEVICE_JOYPAD
     // Savestates (GAME > SAVE STATE, OPEN STATE, PICK STATE): the current slot (0..99,
     // ZSNES's current_zst) and saving or loading it.
     // Cheats (CHEAT menu): the loaded game's list, applied to the game by cheatsChanged().

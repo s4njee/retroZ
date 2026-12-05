@@ -79,8 +79,8 @@ TEST_CASE("diagonal keys press two directions") {
 
 TEST_CASE("turbo buttons pulse: 2 frames on, 2 off at 30 Hz; every other frame otherwise") {
     auto p1 = retroz::config::defaultPlayers()[0];
-    p1[Control::TurboA] = Binding::key(SDL_SCANCODE_Q);
-    const auto held = keysHeld({SDL_SCANCODE_Q});
+    p1[Control::TurboA] = Binding::key(SDL_SCANCODE_KP_1);
+    const auto held = keysHeld({SDL_SCANCODE_KP_1});
     const auto a = bit(RETRO_DEVICE_ID_JOYPAD_A);
     std::string at30, at60;
     for (unsigned frame = 0; frame < 8; ++frame) {
@@ -244,4 +244,60 @@ TEST_CASE("the keyboard stick: 8 directions, half tilt while walking") {
     CHECK(upLeft[0] == -23170);
     CHECK(upLeft[1] == -23170);
     CHECK(keyboardStick(true, true, false, false, false) == std::array<std::int16_t, 2>{0, 0});
+}
+
+TEST_CASE("player 1's extra keys: Q and W for L2 and R2, I J K L for the right stick") {
+    const auto p1 = retroz::config::defaultPlayers()[0];
+    CHECK(p1[Control::L2] == Binding::key(SDL_SCANCODE_Q));
+    CHECK(p1[Control::R2] == Binding::key(SDL_SCANCODE_W));
+    CHECK(p1[Control::L3].empty());
+    CHECK(p1[Control::R3].empty());
+    CHECK(p1[Control::RightStickUp] == Binding::key(SDL_SCANCODE_I));
+    CHECK(p1[Control::RightStickDown] == Binding::key(SDL_SCANCODE_K));
+    CHECK(p1[Control::RightStickLeft] == Binding::key(SDL_SCANCODE_J));
+    CHECK(p1[Control::RightStickRight] == Binding::key(SDL_SCANCODE_L));
+    CHECK(input::retroButtonForControl(Control::L3) == RETRO_DEVICE_ID_JOYPAD_L3);
+    CHECK(input::retroButtonForControl(Control::RightStickUp) == -1);
+}
+
+TEST_CASE("bound keys give L2, R2, L3 and R3, full triggers and the right stick") {
+    auto p1 = retroz::config::defaultPlayers()[0];
+    p1[Control::R3] = Binding::key(SDL_SCANCODE_KP_3);
+    const auto state = input::bindingState(
+        p1, keysHeld({SDL_SCANCODE_Q, SDL_SCANCODE_KP_3, SDL_SCANCODE_I, SDL_SCANCODE_L}), 0, true,
+        false, false);
+    CHECK(state.buttons == (bit(RETRO_DEVICE_ID_JOYPAD_L2) | bit(RETRO_DEVICE_ID_JOYPAD_R3)));
+    CHECK(state.triggers[0] == 0x7FFF);
+    CHECK(state.triggers[1] == 0);
+    // Up and right: a diagonal, at full tilt.
+    const auto& right = state.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT];
+    CHECK(right[0] == 23170);
+    CHECK(right[1] == -23170);
+    CHECK(state.sticks[RETRO_DEVICE_INDEX_ANALOG_LEFT] == std::array<std::int16_t, 2>{0, 0});
+    // Walking halves the tilt; a player with no device gives nothing.
+    CHECK(input::bindingState(p1, keysHeld({SDL_SCANCODE_K}), 0, true, false, true)
+              .sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT][1] == 16384);
+    p1.device = 0;
+    const auto none =
+        input::bindingState(p1, keysHeld({SDL_SCANCODE_Q, SDL_SCANCODE_I}), 0, true, false, false);
+    CHECK(none.buttons == 0);
+    CHECK(none.triggers[0] == 0);
+    CHECK(none.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT][1] == 0);
+}
+
+TEST_CASE("the mouse reaches port 1, and any port given a mouse, gun or pointer") {
+    input::InputManager mgr;
+    mgr.setPointer({.x = 500, .y = 600, .inside = true, .down = true});
+    retroz::config::Settings::Input in;
+    in.players[1].coreDevice = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0); // a Super Scope
+    in.players[2].coreDevice = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1);
+    mgr.configure(in);
+    CHECK(mgr.mousePort(0));
+    CHECK(mgr.mousePort(1));
+    CHECK_FALSE(mgr.mousePort(2));
+    CHECK_FALSE(mgr.mousePort(9));
+    mgr.poll();
+    CHECK(mgr.state(1, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X) == 500);
+    CHECK(mgr.state(2, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X) == 0);
+    CHECK(mgr.state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) == 600);
 }

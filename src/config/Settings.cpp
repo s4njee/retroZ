@@ -25,6 +25,7 @@ void visitInput(Input& in, V& v) {
         auto& player = in.players[n];
         const std::string section = std::format("player{}", n + 1);
         v.integer(section, "device", player.device, 0, 1);
+        v.integer(section, "core_device", player.coreDevice, 0, 0xFFFF);
         for (std::size_t c = 0; c < kControlCount; ++c) {
             v.binding(section, controlKey(static_cast<Control>(c)), player.keys[c]);
         }
@@ -263,10 +264,36 @@ std::optional<std::string> readText(const std::filesystem::path& path) {
 } // namespace
 
 std::string_view controlKey(Control c) {
-    static constexpr std::array<std::string_view, kControlCount> kKeys{
-        "up",      "down",    "left",      "right",      "start",   "select",  "a",       "b",
-        "x",       "y",       "l",         "r",          "turbo_x", "turbo_y", "turbo_l", "turbo_a",
-        "turbo_b", "turbo_r", "down_left", "down_right", "up_left", "up_right"};
+    static constexpr std::array<std::string_view, kControlCount> kKeys{"up",
+                                                                       "down",
+                                                                       "left",
+                                                                       "right",
+                                                                       "start",
+                                                                       "select",
+                                                                       "a",
+                                                                       "b",
+                                                                       "x",
+                                                                       "y",
+                                                                       "l",
+                                                                       "r",
+                                                                       "turbo_x",
+                                                                       "turbo_y",
+                                                                       "turbo_l",
+                                                                       "turbo_a",
+                                                                       "turbo_b",
+                                                                       "turbo_r",
+                                                                       "down_left",
+                                                                       "down_right",
+                                                                       "up_left",
+                                                                       "up_right",
+                                                                       "l2",
+                                                                       "r2",
+                                                                       "l3",
+                                                                       "r3",
+                                                                       "right_stick_up",
+                                                                       "right_stick_down",
+                                                                       "right_stick_left",
+                                                                       "right_stick_right"};
     return kKeys[static_cast<std::size_t>(c)];
 }
 
@@ -379,6 +406,14 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
     p1[Control::Y] = input::Binding::key(4);        // SDL_SCANCODE_A
     p1[Control::L] = input::Binding::key(7);        // SDL_SCANCODE_D
     p1[Control::R] = input::Binding::key(6);        // SDL_SCANCODE_C
+    // retroZ's extra controls: Q and W for L2 and R2 (the GameCube's triggers), I, K, J and L
+    // for the right stick (its C-stick). L3 and R3 start unbound.
+    p1[Control::L2] = input::Binding::key(20);              // SDL_SCANCODE_Q
+    p1[Control::R2] = input::Binding::key(26);              // SDL_SCANCODE_W
+    p1[Control::RightStickUp] = input::Binding::key(12);    // SDL_SCANCODE_I
+    p1[Control::RightStickDown] = input::Binding::key(14);  // SDL_SCANCODE_K
+    p1[Control::RightStickLeft] = input::Binding::key(13);  // SDL_SCANCODE_J
+    p1[Control::RightStickRight] = input::Binding::key(15); // SDL_SCANCODE_L
     return players;
 }
 

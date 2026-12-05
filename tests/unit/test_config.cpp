@@ -88,6 +88,8 @@ TEST_CASE("settings survive a round trip through INI") {
     s.input.players[1].device = 0;
     s.input.players[0][retroz::config::Control::TurboA] = Binding::button(1, 3);
     s.input.players[0][retroz::config::Control::Up] = Binding::axis(0, 1, true);
+    s.input.players[0][retroz::config::Control::RightStickLeft] = Binding::button(0, 2);
+    s.input.players[2].coreDevice = 0x205; // Dolphin's Wii Remote + Nunchuk
     s.sound.volume = 37;
     s.video.mode = 5;
     s.coreOptions["snes9x"]["snes9x_region"] = "pal";
@@ -102,6 +104,8 @@ TEST_CASE("settings survive a round trip through INI") {
     CHECK(back.recent.games[0] == s.recent.games[0]);
     CHECK(back.recent.freeze);
     CHECK(back.input.players[1].device == 0);
+    CHECK(back.input.players[2].coreDevice == 0x205);
+    CHECK(retroz::config::toIni(s).serialize().find("right_stick_left = ") != std::string::npos);
     CHECK(back.input.players == s.input.players);
     CHECK(back.sound.volume == 37);
     CHECK(back.video.mode == 5);

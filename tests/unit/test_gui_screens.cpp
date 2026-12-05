@@ -5,11 +5,14 @@
 #include "gui/DisplayList.h"
 #include "gui/screens/CheatScreens.h"
 #include "gui/screens/ConfigScreens.h"
+#include "gui/screens/DevicesScreen.h"
 #include "gui/screens/InputScreen.h"
 #include "gui/screens/LoadScreen.h"
 #include "platform/Platform.h"
 
+#include <SDL3/SDL_scancode.h>
 #include <doctest.h>
+#include <libretro.h>
 
 #include <fstream>
 #include <string>
@@ -281,6 +284,135 @@ TEST_CASE("INPUT: SET KEYS asks for all twelve buttons in order; Esc skips one")
     CHECK(p1[Control::Up] == Binding::button(0, 0));
     CHECK(p1[Control::Start] == Binding::key(40)); // kept
     CHECK(p1[Control::R] == Binding::button(0, 11));
+}
+
+namespace {
+
+// A GameCube game whose core (Dolphin) names its buttons and C-stick.
+void gameCubeLabels(retroz::test::FakeHost& host) {
+    host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_L2}] = "L";
+    host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R2}] = "R";
+    host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_L3}] = "L-Analog";
+    host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R3}] = "R-Analog";
+    host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R}] = "Z";
+    host.analogLabels[{0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X}] =
+        "C Buttons X";
+    host.analogLabels[{0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y}] =
+        "C Buttons Y";
+}
+
+} // namespace
+
+TEST_CASE("INPUT: MORE KEYS binds L2, R2, L3, R3 and the right stick") {
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Input);
+    auto& input = static_cast<gui::InputScreen&>(h.g.screen(WindowId::Input));
+    CHECK_FALSE(input.moreKeys());           // ZSNES's page without a game
+    clickIn(h.g, WindowId::Input, 107, 164); // MORE KEYS
+    CHECK(input.moreKeys());
+    clickIn(h.g, WindowId::Input, 130, 104); // L2, where TURBO X was
+    REQUIRE(h.g.waitingForBinding());
+    h.g.bindingPressed(Binding::key(SDL_SCANCODE_E));
+    CHECK(h.settings.input.players[0][Control::L2] == Binding::key(SDL_SCANCODE_E));
+    CHECK(h.settings.input.players[0][Control::TurboX].empty());
+    clickIn(h.g, WindowId::Input, 170, 154); // RIGHT STICK RIGHT, where UR was
+    REQUIRE(h.g.waitingForBinding());
+    h.g.bindingPressed(Binding::button(0, 7));
+    CHECK(h.settings.input.players[0][Control::RightStickRight] == Binding::button(0, 7));
+    h.g.key(GuiKey::Character, 'm');
+    CHECK_FALSE(input.moreKeys());
+}
+
+TEST_CASE("INPUT: a GameCube game opens on MORE KEYS; SET KEYS asks for what it uses") {
+    GuiHarness h;
+    h.g.setGameInfo(
+        {"dolphin-emu", "", "", "Nintendo GameCube", retroz::systems::SystemId::GameCube});
+    gameCubeLabels(h.host);
+    h.g.open(nullptr, true);
+    h.g.openWindow(WindowId::Input);
+    auto& input = static_cast<gui::InputScreen&>(h.g.screen(WindowId::Input));
+    CHECK(input.moreKeys());
+    clickIn(h.g, WindowId::Input, 140, 55); // SET KEYS
+    // The twelve, then L2, R2, L3, R3 and the four right-stick directions.
+    for (int i = 0; i < 20; ++i) {
+        REQUIRE(h.g.waitingForBinding());
+        h.g.bindingPressed(Binding::button(0, i));
+    }
+    CHECK_FALSE(h.g.waitingForBinding());
+    const auto& p1 = h.settings.input.players[0];
+    CHECK(p1[Control::R] == Binding::button(0, 11));
+    CHECK(p1[Control::L2] == Binding::button(0, 12));
+    CHECK(p1[Control::R3] == Binding::button(0, 15));
+    CHECK(p1[Control::RightStickUp] == Binding::button(0, 16));
+    CHECK(p1[Control::RightStickRight] == Binding::button(0, 19));
+}
+
+TEST_CASE("INPUT: a core that names none of MORE KEYS hides them") {
+    GuiHarness h;
+    h.g.setGameInfo({"Snes9x", "", "", "Super Nintendo", retroz::systems::SystemId::SNES});
+    h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_A}] = "A";
+    h.g.open(nullptr, true);
+    h.g.openWindow(WindowId::Input);
+    auto& input = static_cast<gui::InputScreen&>(h.g.screen(WindowId::Input));
+    CHECK_FALSE(input.moreKeys());
+    h.g.key(GuiKey::Character, 'm');
+    clickIn(h.g, WindowId::Input, 130, 104); // L2's box, hidden
+    CHECK_FALSE(h.g.waitingForBinding());
+}
+
+TEST_CASE("DEVICES: without a game, or a core listing none, there's nothing to choose") {
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.key(GuiKey::Character, 'c');
+    h.g.key(GuiKey::Character, 'd');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.isOpen(WindowId::AddOns));
+    clickIn(h.g, WindowId::AddOns, 10, 40);
+    h.g.key(GuiKey::Down);
+    CHECK(h.host.settingsChanges == 0);
+}
+
+TEST_CASE("DEVICES: a port's radio buttons choose its device, saved in the input settings") {
+    GuiHarness h;
+    h.host.devices = {
+        {{"WiiMote (upright)", RETRO_DEVICE_JOYPAD},
+         {"WiiMote + Nunchuk", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2)},
+         {"Real WiiMote", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_NONE, 5)},
+         {"GameCube Controller", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5)}},
+        {{"WiiMote (upright)", RETRO_DEVICE_JOYPAD}},
+    };
+    h.g.open(nullptr, true);
+    h.g.openWindow(WindowId::AddOns);
+    auto& devices = static_cast<gui::DevicesScreen&>(h.g.screen(WindowId::AddOns));
+    clickIn(h.g, WindowId::AddOns, 60, 49); // the second row's name
+    CHECK(h.settings.input.players[0].coreDevice == RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2));
+    CHECK(h.host.settingsChanges == 1);
+    // Real WiiMote isn't offered: the third row is the GameCube controller, then None.
+    clickIn(h.g, WindowId::AddOns, 9, 59);
+    CHECK(h.settings.input.players[0].coreDevice == RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5));
+    clickIn(h.g, WindowId::AddOns, 9, 69);
+    CHECK(h.settings.input.players[0].coreDevice == RETRO_DEVICE_NONE);
+    clickIn(h.g, WindowId::AddOns, 9, 79); // below the list
+    CHECK(h.host.settingsChanges == 3);
+
+    // Up and Down move from the device the port has.
+    h.host.portDevices[0] = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2);
+    h.g.key(GuiKey::Down);
+    CHECK(h.settings.input.players[0].coreDevice == RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5));
+    h.host.portDevices[0] = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5); // as App applies it
+    h.g.key(GuiKey::Up);
+    CHECK(h.settings.input.players[0].coreDevice == RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2));
+
+    // Tabs pick the port; there are as many as the core has.
+    clickIn(h.g, WindowId::AddOns, 30, 15);
+    CHECK(devices.port() == 1);
+    clickIn(h.g, WindowId::AddOns, 9, 49); // None
+    CHECK(h.settings.input.players[1].coreDevice == RETRO_DEVICE_NONE);
+    h.g.key(GuiKey::Tab);
+    CHECK(devices.port() == 0);
+    clickIn(h.g, WindowId::AddOns, 52, 15); // no third tab
+    CHECK(devices.port() == 0);
 }
 
 TEST_CASE("INPUT: tabs pick the player; SET applies the highlighted device") {

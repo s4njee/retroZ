@@ -4,6 +4,7 @@
 
 #include "gui/screens/CheatScreens.h"
 #include "gui/screens/ConfigScreens.h"
+#include "gui/screens/DevicesScreen.h"
 #include "gui/screens/InputScreen.h"
 #include "gui/screens/LoadScreen.h"
 #include "gui/screens/SimpleScreens.h"
@@ -18,6 +19,7 @@ std::unique_ptr<Screen> createScreen(WindowId id) {
     case WindowId::About: return std::make_unique<AboutScreen>();
     case WindowId::GuiOptions: return std::make_unique<GuiOptionsScreen>();
     case WindowId::Input: return std::make_unique<InputScreen>();
+    case WindowId::AddOns: return std::make_unique<DevicesScreen>();
     case WindowId::Options: return std::make_unique<OptionsScreen>();
     case WindowId::Video: return std::make_unique<VideoScreen>();
     case WindowId::Sound: return std::make_unique<SoundScreen>();

@@ -31,5 +31,35 @@ right stick moves that cursor and R2 touches.
 | L3 | Left stick click | Microphone (silence: retroZ doesn't pass a microphone through yet) |
 | R3 | Right stick click | Next screen layout |
 
-The INPUT window has ZSNES's twelve buttons, so these four have no keyboard binding yet. The
-screen layout can always be changed in CONFIG → CORE OPTS.
+On the keyboard they're on CONFIG → INPUT's MORE KEYS page: L2 is Q and R2 is W for player 1,
+and L3 and R3 start unbound. The screen layout can always be changed in CONFIG → CORE OPTS.
+
+## GameCube and Wii
+
+**GameCube controller.** Dolphin maps the GameCube pad onto a gamepad by position:
+
+| GameCube | Gamepad | Keyboard (player 1) |
+|---|---|---|
+| Main stick | Left stick | Arrow keys (they also press the D-pad) |
+| C-stick | Right stick | I, K, J, L |
+| A / B / X / Y | South / west / east / north, as the core maps them | X / Z / S / A |
+| Z | Right shoulder | C |
+| L / R triggers | Left / right trigger, analog; a full pull clicks | Q / W (a full pull) |
+| Start | Start | Enter |
+| D-pad | D-pad | Arrow keys |
+
+CONFIG → INPUT opens on its MORE KEYS page for a GameCube game, where the triggers and C-stick can
+be rebound; pointing at a box shows Dolphin's name for it. Rumble reaches gamepads that have it.
+
+**Choosing controllers.** CONFIG → DEVICES lists what Dolphin offers for each port: for a Wii
+game, the Wii Remote upright or sideways, with a Nunchuk, Classic Controller or MotionPlus, or a
+GameCube controller; for a GameCube game, the GameCube controller. Each port can also be set to
+None. A choice applies at once and is saved for the system. Dolphin's own "Device" option (CORE
+OPTS → WiiMote) can force one device on every Wii port; it's "Set per port" by default, which
+leaves the choice to DEVICES.
+
+**The Wii Remote's pointer.** By default the right stick moves it (Dolphin's "Wiimote IR Mode").
+Set that option in CORE OPTS to "Mouse controls pointer" to aim with the mouse over the picture,
+for player 1. Shake is R2 (or the middle mouse button), tilt is on the left stick for an upright
+Wii Remote, and a gamepad with a motion sensor moves the remote too. The other buttons follow Dolphin's mappings for each layout; point at a box in
+CONFIG → INPUT to see what it does. Real Wii Remotes aren't supported.

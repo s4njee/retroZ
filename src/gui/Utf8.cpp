@@ -1,5 +1,10 @@
 #include "gui/Utf8.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <vector>
+
 namespace retroz::gui {
 namespace {
 
@@ -46,6 +51,48 @@ std::string_view utf8Substr(std::string_view utf8, std::size_t start, std::size_
     std::size_t end = i;
     for (std::size_t n = 0; n < count && end < utf8.size(); ++n) end += utf8Step(utf8, end);
     return utf8.substr(i, end - i);
+}
+
+std::string utf8FitWords(std::string_view utf8, std::size_t maxChars) {
+    std::vector<std::string> words;
+    for (std::size_t start = 0; start <= utf8.size();) {
+        const std::size_t space = std::min(utf8.find(' ', start), utf8.size());
+        words.emplace_back(utf8.substr(start, space - start));
+        start = space + 1;
+    }
+    const auto joined = [&] {
+        std::string text;
+        for (const std::string& w : words) {
+            if (!text.empty()) text += ' ';
+            text += w;
+        }
+        return text;
+    };
+    std::string text = joined();
+    while (utf8Length(text) > maxChars) {
+        std::size_t longest = words.size();
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (words[i] == "..") continue;
+            if (longest == words.size() || utf8Length(words[i]) >= utf8Length(words[longest])) {
+                longest = i;
+            }
+        }
+        // Keep at least one word whole; a lone long word is cut below instead.
+        const auto whole =
+            std::ranges::count_if(words, [](const std::string& w) { return w != ".."; });
+        if (longest == words.size() || utf8Length(words[longest]) <= 2 || whole <= 1) break;
+        words[longest] = "..";
+        // Two cut words side by side read as one.
+        if (longest + 1 < words.size() && words[longest + 1] == "..") {
+            words.erase(words.begin() + static_cast<std::ptrdiff_t>(longest) + 1);
+        }
+        if (longest > 0 && words[longest - 1] == "..") {
+            words.erase(words.begin() + static_cast<std::ptrdiff_t>(longest));
+        }
+        text = joined();
+    }
+    if (utf8Length(text) > maxChars) text = std::string(utf8Substr(text, 0, maxChars));
+    return text;
 }
 
 std::u32string decodeUtf8(std::string_view utf8) {

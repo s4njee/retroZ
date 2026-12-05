@@ -21,6 +21,9 @@ public:
 
     int player() const { return tab_; }
     int deviceCursor() const { return cursor_; }
+    // Whether the key boxes show MORE KEYS (L2, R2, L3, R3, the right stick) in place of the
+    // turbo buttons and diagonals.
+    bool moreKeys() const { return more_; }
 
 private:
     config::PlayerInput& player(Gui& gui) const;
@@ -29,6 +32,7 @@ private:
     int tab_ = 0;    // GUIInputTabs - 1 (cplayernum)
     int cursor_ = 1; // GUIcurrentinputcursloc
     int view_ = 0;   // GUIcurrentinputviewloc
+    bool more_ = false;
 };
 
 } // namespace retroz::gui

@@ -51,14 +51,14 @@ static uint32_t seed;
 static uint32_t audio_phase;
 static bool initialized;
 
-static const char *get_option(const char *key) {
+static const char* get_option(const char* key) {
     struct retro_variable var = {key, NULL};
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) return var.value;
     return NULL;
 }
 
 static void read_resolution(void) {
-    const char *res = get_option("testcore_resolution");
+    const char* res = get_option("testcore_resolution");
     if (res && strcmp(res, "512x448") == 0) {
         width = 512;
         height = 448;
@@ -68,7 +68,7 @@ static void read_resolution(void) {
     }
 }
 
-static void write_pixel(uint8_t *row, unsigned x, uint8_t r, uint8_t g, uint8_t b) {
+static void write_pixel(uint8_t* row, unsigned x, uint8_t r, uint8_t g, uint8_t b) {
     switch (pixel_format) {
     case RETRO_PIXEL_FORMAT_XRGB8888: {
         uint32_t p = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
@@ -96,12 +96,14 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     };
     bool can_dupe = false;
     environ_cb = cb;
-    cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)vars);
+    cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)vars);
     cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe);
 }
 
 /* Mesen can only register the video callback after retro_init creates its renderer. */
-RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = initialized ? cb : NULL; }
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) {
+    video_cb = initialized ? cb : NULL;
+}
 RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { audio_cb = cb; }
 RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
@@ -119,7 +121,7 @@ RETRO_API void retro_deinit(void) { initialized = false; }
 
 RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
-RETRO_API void retro_get_system_info(struct retro_system_info *info) {
+RETRO_API void retro_get_system_info(struct retro_system_info* info) {
     memset(info, 0, sizeof(*info));
     info->library_name = "retroZ Test Core";
     info->library_version = "1.0";
@@ -128,7 +130,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     info->block_extract = false;
 }
 
-RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info) {
+RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info) {
     memset(info, 0, sizeof(*info));
     info->geometry.base_width = width;
     info->geometry.base_height = height;
@@ -139,9 +141,11 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info) {
     info->timing.sample_rate = SAMPLE_RATE;
 }
 
+/* Port 0's device goes to SRAM bytes 6..7, so tests see what the frontend set. */
 RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) {
-    (void)port;
-    (void)device;
+    if (port != 0) return;
+    sram[6] = (uint8_t)(device & 0xFF);
+    sram[7] = (uint8_t)((device >> 8) & 0xFF);
 }
 
 RETRO_API void retro_reset(void) { frame_counter = 0; }
@@ -196,7 +200,7 @@ RETRO_API void retro_run(void) {
     bpp = pixel_format == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2;
     pitch = (size_t)width * bpp + PITCH_PADDING;
     for (y = 0; y < height; ++y) {
-        uint8_t *row = framebuffer + y * pitch;
+        uint8_t* row = framebuffer + y * pitch;
         for (x = 0; x < width; ++x) {
             write_pixel(row, x, (uint8_t)(x + frame_counter), (uint8_t)(y + seed),
                         (uint8_t)(x ^ y));
@@ -212,23 +216,23 @@ RETRO_API void retro_run(void) {
 
 RETRO_API size_t retro_serialize_size(void) { return 8; }
 
-RETRO_API bool retro_serialize(void *data, size_t size) {
+RETRO_API bool retro_serialize(void* data, size_t size) {
     if (size < 8) return false;
     memcpy(data, &frame_counter, 4);
-    memcpy((uint8_t *)data + 4, &audio_phase, 4);
+    memcpy((uint8_t*)data + 4, &audio_phase, 4);
     return true;
 }
 
-RETRO_API bool retro_unserialize(const void *data, size_t size) {
+RETRO_API bool retro_unserialize(const void* data, size_t size) {
     if (size < 8) return false;
     memcpy(&frame_counter, data, 4);
-    memcpy(&audio_phase, (const uint8_t *)data + 4, 4);
+    memcpy(&audio_phase, (const uint8_t*)data + 4, 4);
     return true;
 }
 
 RETRO_API void retro_cheat_reset(void) { system_ram[1] = 0; }
 
-RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char* code) {
     size_t i;
     (void)index;
     if (!enabled || !code) return;
@@ -252,26 +256,43 @@ static bool set_image_index(unsigned index) {
     return true;
 }
 static unsigned get_num_images(void) { return 3; }
-static bool get_image_label(unsigned index, char *label, size_t len) {
-    static const char *labels[] = {"Disc One", "Disc Two", "Disc Three"};
+static bool get_image_label(unsigned index, char* label, size_t len) {
+    static const char* labels[] = {"Disc One", "Disc Two", "Disc Three"};
     if (index >= 3 || len == 0) return false;
     strncpy(label, labels[index], len - 1);
     label[len - 1] = 0;
     return true;
 }
 
-RETRO_API bool retro_load_game(const struct retro_game_info *game) {
+RETRO_API bool retro_load_game(const struct retro_game_info* game) {
     struct retro_disk_control_ext_callback discs;
     static const struct retro_input_descriptor descriptors[] = {
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Fire"},
         {1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Jump"},
-        {0, RETRO_DEVICE_ANALOG, 0, 0, "Ignored analog axis"},
+        {0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y,
+         "Camera Y"},
+        {0, RETRO_DEVICE_MOUSE, 0, 0, "Ignored mouse axis"},
         {0, 0, 0, 0, NULL},
     };
-    const char *fmt;
+    /* Port 1 can have a pad, a mouse or a device the frontend can't feed; port 2 a pad. */
+    static const struct retro_controller_description port1[] = {
+        {"Pad", RETRO_DEVICE_JOYPAD},
+        {"Mouse", RETRO_DEVICE_MOUSE},
+        {"Real thing", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_NONE, 0)},
+    };
+    static const struct retro_controller_description port2[] = {
+        {"Pad", RETRO_DEVICE_JOYPAD},
+    };
+    static const struct retro_controller_info ports[] = {
+        {port1, 3},
+        {port2, 1},
+        {NULL, 0},
+    };
+    const char* fmt;
     size_t i;
     if (!video_cb || !game || !game->data || game->size == 0) return false;
-    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)descriptors);
+    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)descriptors);
+    environ_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*)ports);
     memset(&discs, 0, sizeof(discs));
     discs.set_eject_state = set_eject_state;
     discs.get_eject_state = get_eject_state;
@@ -284,7 +305,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &discs);
 
     seed = 0;
-    for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t *)game->data)[i];
+    for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t*)game->data)[i];
 
     fmt = get_option("testcore_pixel_format");
     if (fmt && strcmp(fmt, "rgb565") == 0) {
@@ -302,7 +323,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     return true;
 }
 
-RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info *info,
+RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info* info,
                                        size_t num) {
     (void)type;
     (void)info;
@@ -314,7 +335,7 @@ RETRO_API void retro_unload_game(void) {}
 
 RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
-RETRO_API void *retro_get_memory_data(unsigned id) {
+RETRO_API void* retro_get_memory_data(unsigned id) {
     if (id == RETRO_MEMORY_SYSTEM_RAM) return system_ram;
     return id == RETRO_MEMORY_SAVE_RAM ? sram : NULL;
 }

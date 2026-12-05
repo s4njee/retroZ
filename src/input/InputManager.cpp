@@ -40,6 +40,14 @@ int retroButtonForControl(config::Control control) {
                                                                      -1,
                                                                      -1,
                                                                      -1,
+                                                                     -1,
+                                                                     RETRO_DEVICE_ID_JOYPAD_L2,
+                                                                     RETRO_DEVICE_ID_JOYPAD_R2,
+                                                                     RETRO_DEVICE_ID_JOYPAD_L3,
+                                                                     RETRO_DEVICE_ID_JOYPAD_R3,
+                                                                     -1,
+                                                                     -1,
+                                                                     -1,
                                                                      -1};
     return kButtons[static_cast<std::size_t>(control)];
 }
@@ -69,6 +77,7 @@ std::uint16_t playerButtons(const config::PlayerInput& player,
         }
     };
     addButtons(Control::Up, Control::R);
+    addButtons(Control::L2, Control::R3);
     add(Control::UpLeft, up | left);
     add(Control::UpRight, up | right);
     add(Control::DownLeft, down | left);
@@ -84,6 +93,25 @@ std::uint16_t playerButtons(const config::PlayerInput& player,
         addButtons(Control::TurboX, Control::TurboR);
     }
     return static_cast<std::uint16_t>(mask);
+}
+
+PortState bindingState(const config::PlayerInput& player,
+                       const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
+                       bool turbo30hz, bool allowOpposite, bool walking) {
+    using config::Control;
+    PortState p;
+    p.buttons = playerButtons(player, pressed, turboFrame, turbo30hz, allowOpposite);
+    if (player.device == 0) return p;
+    if (p.buttons & bit(RETRO_DEVICE_ID_JOYPAD_L2)) p.triggers[0] = 0x7FFF;
+    if (p.buttons & bit(RETRO_DEVICE_ID_JOYPAD_R2)) p.triggers[1] = 0x7FFF;
+    const auto held = [&](Control c) {
+        const Binding& b = player[c];
+        return !b.empty() && pressed(b);
+    };
+    p.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT] =
+        keyboardStick(held(Control::RightStickUp), held(Control::RightStickDown),
+                      held(Control::RightStickLeft), held(Control::RightStickRight), walking);
+    return p;
 }
 
 int retroButtonForGamepadButton(SDL_GamepadButton button) {
@@ -297,8 +325,9 @@ void InputManager::poll() {
         // USE PL3/4 AS PL1/2 (pl12s34).
         std::size_t player = port;
         if (input_.swap12and34 && port < 4) player = (port + 2) % 4;
-        ports_[port].buttons = playerButtons(input_.players[player], pressed, turboFrame_,
-                                             input_.turbo30hz, input_.allowOpposite);
+        ports_[port] =
+            bindingState(input_.players[player], pressed, turboFrame_, input_.turbo30hz,
+                         input_.allowOpposite, !input_.walk.empty() && held(input_.walk));
     }
 
     for (std::size_t i = 0; i < gamepads_.size(); ++i) {
@@ -317,12 +346,15 @@ void InputManager::poll() {
             shapeStick({SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)},
                        input_.deadzone, input_.sensitivity);
-        p.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT] =
-            shapeStick({SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
-                        SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)},
-                       input_.deadzone, input_.sensitivity);
-        p.triggers = {SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
-                      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)};
+        // The pad's right stick, unless it's centred and keys are tilting it.
+        const auto right = shapeStick({SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
+                                       SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)},
+                                      input_.deadzone, input_.sensitivity);
+        if (right[0] != 0 || right[1] != 0) p.sticks[RETRO_DEVICE_INDEX_ANALOG_RIGHT] = right;
+        // The further pulled of the pad's trigger and a bound key.
+        p.triggers = {
+            std::max(p.triggers[0], SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)),
+            std::max(p.triggers[1], SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))};
         if (p.triggers[0] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_L2);
         if (p.triggers[1] > kTriggerThreshold) p.buttons |= bit(RETRO_DEVICE_ID_JOYPAD_R2);
     }
@@ -350,6 +382,16 @@ void InputManager::poll() {
     suppressPending_ = false;
 }
 
+bool InputManager::mousePort(unsigned port) const {
+    // The one mouse is player 1's, and any port CONFIG > DEVICES gave a mouse, gun or pointer
+    // (a Super Scope in port 2).
+    if (port == 0) return true;
+    if (port >= kMaxPorts) return false;
+    const auto base = static_cast<unsigned>(input_.players[port].coreDevice) & RETRO_DEVICE_MASK;
+    return base == RETRO_DEVICE_MOUSE || base == RETRO_DEVICE_LIGHTGUN ||
+           base == RETRO_DEVICE_POINTER;
+}
+
 std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
                                  unsigned id) const {
     if (port >= kMaxPorts) return 0;
@@ -373,7 +415,7 @@ std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
 
     case RETRO_DEVICE_POINTER: {
         // One mouse, as the first touch; libretro asks it through port 0.
-        if (port != 0 || index != 0) return 0;
+        if (!mousePort(port) || index != 0) return 0;
         const bool pressed = pointer_.down && pointer_.inside;
         switch (id) {
         case RETRO_DEVICE_ID_POINTER_X: return pointer_.x;
@@ -386,7 +428,7 @@ std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
     }
 
     case RETRO_DEVICE_MOUSE: {
-        if (port != 0) return 0; // one mouse, player 1's
+        if (!mousePort(port)) return 0;
         const auto held = [&](int sdlButton) -> std::int16_t {
             return (mouse_.buttons & (1U << static_cast<unsigned>(sdlButton - 1))) != 0 ? 1 : 0;
         };
@@ -411,7 +453,7 @@ std::int16_t InputManager::state(unsigned port, unsigned device, unsigned index,
 
     case RETRO_DEVICE_LIGHTGUN: {
         // The mouse over the picture, as a light gun aimed at it.
-        if (port != 0) return 0;
+        if (!mousePort(port)) return 0;
         const auto held = [&](int sdlButton) -> std::int16_t {
             return (mouse_.buttons & (1U << static_cast<unsigned>(sdlButton - 1))) != 0 ? 1 : 0;
         };

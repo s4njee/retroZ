@@ -222,6 +222,20 @@ struct GuiActions final : gui::GuiHost {
     std::string_view inputLabel(unsigned port, unsigned button) override {
         return inputLabelFn ? inputLabelFn(port, button) : std::string_view{};
     }
+    std::string_view analogLabel(unsigned port, unsigned index, unsigned id) override {
+        return session ? session->analogLabel(port, index, id) : std::string_view{};
+    }
+    unsigned devicePorts() override {
+        return session && session->loaded()
+                   ? std::min(session->devicePorts(), static_cast<unsigned>(config::kPlayers))
+                   : 0;
+    }
+    std::vector<emu::ControllerType> deviceChoices(unsigned port) override {
+        return session ? session->deviceChoices(port) : std::vector<emu::ControllerType>{};
+    }
+    unsigned portDevice(unsigned port) override {
+        return session ? session->portDevice(port) : RETRO_DEVICE_JOYPAD;
+    }
     void setCoreOption(const std::string& key, const std::string& value) override {
         if (setCoreOptionFn) setCoreOptionFn(key, value);
     }
@@ -743,6 +757,16 @@ int App::runWindowed() {
         nextFrameNs = SDL_GetTicksNS();
     };
 
+    // Tells the core each port's device from the input settings (CONFIG > DEVICES); the
+    // Session skips ports whose device doesn't change.
+    const auto applyPortDevices = [&] {
+        if (!session.loaded()) return;
+        for (unsigned port = 0; port < config::kPlayers; ++port) {
+            session.setPortDevice(port,
+                                  static_cast<unsigned>(settings.input.players[port].coreDevice));
+        }
+    };
+
     // Adds a game loaded from outside the Load window (command line, drag and drop) to the
     // recent-games list, as the Load window does for its own.
     auto rememberGame = [&](const fs::path& rom) {
@@ -857,6 +881,7 @@ int App::runWindowed() {
             editingGameInput = gameSettings.input.gameSpecific;
             settings.input = editingGameInput ? gameSettings.input : systemInput;
             input.configure(settings.input);
+            applyPortDevices();
         }
         configureAudio();
         const int scale = config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].scale;
@@ -939,6 +964,7 @@ int App::runWindowed() {
             if (!editingGameInput) systemInput = settings.input;
         }
         input.configure(settings.input);
+        applyPortDevices();
         session.setSramWritable(!settings.saves.noSaveSram);
         session.setAutoPatch(settings.options.autoPatch);
     };

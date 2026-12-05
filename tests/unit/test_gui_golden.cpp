@@ -668,3 +668,55 @@ TEST_CASE("golden: the GUI over a 640x480 3D frame keeps its 256x224 size and fi
     h.g.mouseMoved(250, 215);
     render(h.g, "gui_paused_n64");
 }
+
+TEST_CASE("golden: GameCube input on the MORE KEYS page, and the DEVICES window") {
+    {
+        GuiHarness h;
+        const auto game = fakeGame(640, 528);
+        h.g.setGameInfo(
+            {"dolphin-emu", "", "", "Nintendo GameCube", retroz::systems::SystemId::GameCube});
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_L2}] = "L";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R2}] = "R";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_L3}] = "L-Analog";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R3}] = "R-Analog";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_R}] = "Z";
+        h.host.analogLabels[{0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X}] =
+            "C Buttons X";
+        h.host.analogLabels[{0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y}] =
+            "C Buttons Y";
+        h.g.open(&game, true, retroz::video::ScaleMode::Integer);
+        h.g.openWindow(WindowId::Input);
+        const auto [x, y] = h.g.windowPosition(WindowId::Input);
+        h.g.mouseMoved(x + 129, y + 144); // RIGHT STICK UP: the core's axis name
+        render(h.g, "window_input_more");
+    }
+    const std::vector<retroz::emu::ControllerType> wii{
+        {"WiiMote (upright)", RETRO_DEVICE_JOYPAD},
+        {"WiiMote (sideways)", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)},
+        {"WiiMote + Nunchuk", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2)},
+        {"WiiMote + Classic Controller", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 3)},
+        {"WiiMote + Classic Controller Pro", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 4)},
+        {"WiiMote + MotionPlus", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 6)},
+        {"WiiMote + MotionPlus (sideways)", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 7)},
+        {"WiiMote + MotionPlus + Nunchuk", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 8)},
+        {"WiiMote + MotionPlus + Classic Controller",
+         RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 9)},
+        {"WiiMote + MotionPlus + Classic Controller Pro",
+         RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 10)},
+        {"Real WiiMote", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_NONE, 5)},
+        {"GameCube Controller", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5)},
+    };
+    {
+        GuiHarness h;
+        h.host.devices = {wii, wii, wii, wii};
+        h.host.portDevices[0] = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2);
+        windowScene(h, WindowId::AddOns, "window_devices");
+    }
+    {
+        GuiHarness h;
+        h.g.open(nullptr, false);
+        h.g.openWindow(WindowId::AddOns);
+        h.g.mouseMoved(250, 215);
+        render(h.g, "window_devices_no_game");
+    }
+}

@@ -77,6 +77,7 @@ add_library(retroz_lib STATIC
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
@@ -105,6 +106,7 @@ add_library(retroz_lib STATIC
     src/gui/screens/CheatScreens.cpp
     src/gui/screens/ConfigScreens.cpp
     src/gui/screens/FileList.cpp
+    src/gui/screens/DevicesScreen.cpp
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
     src/gui/screens/Screens.cpp

@@ -11,7 +11,8 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 |---|---|
 | GAME → SAVE STATE, OPEN STATE, PICK STATE | As in ZSNES: STATE CONFIRM asks first, STATE SELECT picks the slot |
 | GAME → DISC | retroZ addition, after PICK STATE (QUIT moves down a row): the DISC window lists a multi-disc game's discs, opens and closes the tray, and holds the disc shortcuts. Greyed out for games whose core can't change discs |
-| CONFIG → DEVICES, CHIP CFG | Say "isn't available yet". ZSNES's SNES mouse, Super Scope and NSS DIP switches need core support retroZ doesn't have yet. CHIP CFG is disabled while a known non-SNES system is loaded. |
+| CONFIG → DEVICES | retroZ's own window (see DEVICES below), in place of ZSNES's SNES mouse, Super Scope and multitap choices |
+| CONFIG → CHIP CFG | Says "isn't available yet": ZSNES's NSS DIP switches need core support retroZ doesn't have yet. Disabled while a known non-SNES system is loaded |
 | CONFIG → CORE OPTS | retroZ addition, after SPEED and a separator: the loaded core's own options. The CONFIG drop-down is one character wider than ZSNES's (9, not 8) so that CORE OPTS fits inside it |
 | CONFIG → BIOS | retroZ addition, after CORE OPTS: the BIOS folder and each BIOS file the default cores use (found, missing or a bad dump, by MD5). It opens by itself when a PlayStation game is opened without a BIOS |
 | CHEAT → ADD CODE, BROWSE, SEARCH | As in ZSNES; see CHEAT and CHEAT SEARCH below |
@@ -39,6 +40,11 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 | Gamepads | Besides the bound controls, each player's gamepad (by connection order) works with the usual layout, so pads need no setup |
 | GAME SPECIFIC | Keeps this game's layout in `games/<game>.cfg` in the data directory |
 | Button labels | Always the SNES's; other systems' labels arrive with them (M4, M7) |
+| MORE KEYS | retroZ addition: a check box that swaps the TURBO and DIAGONALS boxes for the RetroPad's L2, R2, L3 and R3 and the four right-stick directions (the GameCube's triggers and C-stick). The window opens on this page when the game's core names any of them; boxes the core doesn't name are hidden. SET KEYS also asks for them on this page |
+
+## DEVICES (retroZ)
+
+ZSNES 1.51's CONFIG → DEVICES chose SNES add-ons. retroZ asks the loaded core which devices each controller port can have (libretro's controller info) and lists them as radio buttons, one tab per port: Dolphin's GameCube Controller, Wii Remote and Nunchuk, Classic Controller and so on, or a SNES core's mouse and Super Scope. A choice applies at once and is saved with the system's input settings (or the game's, with GAME SPECIFIC). The window is 250×188 pixels rather than ZSNES's 200×120, to fit Dolphin's twelve Wii devices; long names drop their longest words ("WIIMOTE + MOTIONPLUS + CLASSIC .. PRO"). Up and Down step through the list and Tab picks the next port. Devices the frontend can't feed (Dolphin's Real Wii Remote) aren't listed.
 
 ## OPTIONS
 

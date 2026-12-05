@@ -303,10 +303,11 @@ TEST_CASE("unimplemented items show a message instead of doing nothing") {
     g.open(nullptr, false);
     g.key(GuiKey::Character, 'c');
     g.key(GuiKey::Character, 'd');
-    g.key(GuiKey::Enter); // DEVICES
+    g.key(GuiKey::Down);
+    g.key(GuiKey::Enter); // CHIP CFG, below DEVICES
     CHECK(g.openMenu() == MenuId::Config);
     CHECK(g.windows().empty());
-    CHECK(g.message() == "DEVICES ISN'T AVAILABLE YET.");
+    CHECK(g.message() == "CHIP CFG ISN'T AVAILABLE YET.");
     g.render();
     // The message is drawn at row 210; something other than the backdrop is there now.
     bool drawn = false;

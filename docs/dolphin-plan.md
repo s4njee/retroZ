@@ -512,28 +512,41 @@ Done on 2026-12-03, except an unclean-exit check (it needs a real game) and the 
 
 ### E12.6 Controllers (L)
 
+Done on 2026-12-03, except trying a Wii game with each controller (there's no Wii test program
+yet; the Wii device list was checked with Dolphin's own tables).
+
 **S12.6.1** As a player, I want a GameCube controller on my gamepad.
-- [ ] The default mapping:
-  - **Analog:** main stick and C-stick on the two sticks; L and R as analog triggers, with
-    the click past full press.
-  - **Buttons:** A, B, X, Y, Z and Start; Z on a shoulder button.
-- [ ] Keyboard bindings for everything the GameCube pad has. This needs the INPUT window's
-  extra rows (the open L2/R2 item in E10.2). Keys give the triggers full press.
-- [ ] Rumble works (existing interface).
+- [x] The default mapping is Dolphin's own, which already matches the plan:
+  - **Analog:** main stick and C-stick on the two sticks; L and R on the analog triggers, with
+    the click past full press. retroZ passes trigger travel as `RETRO_DEVICE_INDEX_ANALOG_BUTTON`.
+  - **Buttons:** A, B, X, Y and Start; Z on the right shoulder.
+- [x] Keyboard bindings for everything the GameCube pad has. `config::Control` gained L2, R2,
+  L3, R3 and the four right-stick directions (`l2`, `right_stick_up`, ... in `[playerN]`). The
+  INPUT window's MORE KEYS check box swaps the TURBO and DIAGONALS boxes for them, and opens on
+  that page when the core names any. A bound L2 or R2 is a full pull. Player 1's defaults: Q and
+  W for L2 and R2, I, K, J and L for the C-stick. (This also closes the DS's L2/R2/L3/R3 item
+  from E10.2.)
+- [x] Rumble works (existing interface; Dolphin's rumble motor per port).
 
 **S12.6.2** As a player, I want to play Wii games with a mouse and a gamepad.
-- [ ] CONFIG → DEVICES becomes a real window (in ZSNES's style, golden image). For each port it
-  picks one of the core's device types (`SET_CONTROLLER_INFO`):
+- [x] CONFIG → DEVICES is a real window (golden images `window_devices` and
+  `window_devices_no_game`), 250×188 to fit Dolphin's list. For each port it picks one of the
+  core's device types (`SET_CONTROLLER_INFO`, kept by `Session`), saved as `core_device` with
+  the system's input settings and applied once the game's input profile is loaded:
   - GameCube Controller
-  - Wii Remote
-  - Wii Remote + Nunchuk
-  - Classic Controller
-  - None
-- [ ] The Wii Remote's pointer (IR) follows the mouse over the picture, or the right stick, as
-  the core's options allow. Shake, tilt and swing come from the gamepad's gyro (S12.4.1) or
-  from bound buttons.
-- [ ] Sideways Wii Remote and Nunchuk layouts follow the core's own mappings; retroZ doesn't
-  invent its own.
+  - Wii Remote (upright or sideways), + Nunchuk, + Classic Controller (or Pro), each with or
+    without MotionPlus
+  - None, which retroZ adds as RetroArch does
+  - Not Dolphin's "Real WiiMote": subclasses of `RETRO_DEVICE_NONE` aren't listed.
+- [x] The Wii Remote's pointer (IR) follows the right stick by default, or the mouse over the
+  picture with Dolphin's "Wiimote IR Mode" set to the mouse (libretro's pointer, player 1).
+  Shake is R2 or the middle mouse button; tilt is on the left stick, and the gamepad's gyro and
+  accelerometer (S12.4.1) move the remote's motion sensors.
+- [x] Sideways Wii Remote and Nunchuk layouts follow the core's own mappings; retroZ doesn't
+  invent its own. Its button names show in the INPUT window.
+- [x] The mouse also reaches any port whose chosen device is a mouse, light gun or pointer (a
+  SNES core's Super Scope in port 2), not only port 1.
+- [ ] Play a Wii game with a Wii Remote + Nunchuk and with a Classic Controller.
 - [ ] **Out of scope:**
   - real Wii Remotes over Bluetooth, which are in the backlog as
     [Q10](backlog.md#q10--real-wii-remotes) *(decided 2026-12-03)*

@@ -36,6 +36,19 @@ std::uint16_t playerButtons(const config::PlayerInput& player,
                             const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
                             bool turbo30hz, bool allowOpposite);
 
+struct PortState {
+    std::uint16_t buttons = 0;
+    std::array<std::array<std::int16_t, 2>, 2> sticks{}; // [left/right][x/y]
+    std::array<std::int16_t, 2> triggers{};              // L2, R2 (0..32767)
+};
+
+// What one player's bindings give a port: playerButtons; a bound L2 or R2 as its trigger pulled
+// all the way; and the right stick tilted by its four bindings (half way while `walking`).
+// Gamepad sticks and triggers are added to this by poll().
+PortState bindingState(const config::PlayerInput& player,
+                       const std::function<bool(const Binding&)>& pressed, unsigned turboFrame,
+                       bool turbo30hz, bool allowOpposite, bool walking);
+
 // The RetroPad button an SDL gamepad button maps to, by position (south = B, east = A, ...),
 // or -1 if it has none. Triggers are axes and are handled separately.
 int retroButtonForGamepadButton(SDL_GamepadButton button);
@@ -46,11 +59,6 @@ int retroButtonForGamepadButton(SDL_GamepadButton button);
 std::uint16_t applySuppression(std::uint16_t raw, std::uint16_t& suppressed);
 
 // The controller state of one port, captured at poll time.
-struct PortState {
-    std::uint16_t buttons = 0;
-    std::array<std::array<std::int16_t, 2>, 2> sticks{}; // [left/right][x/y]
-    std::array<std::int16_t, 2> triggers{};              // L2, R2 (0..32767)
-};
 
 // libretro's pointer (RETRO_DEVICE_POINTER): where the mouse is over the game image, which a
 // core such as melonDS DS treats as a touchscreen.
@@ -118,6 +126,8 @@ public:
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const override;
 
     const PortState& port(unsigned index) const { return ports_[index]; }
+    // Whether `port` reads the mouse as a mouse, light gun or pointer.
+    bool mousePort(unsigned port) const;
 
 private:
     void addGamepad(SDL_JoystickID id);

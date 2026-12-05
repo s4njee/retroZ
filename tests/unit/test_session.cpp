@@ -359,6 +359,45 @@ TEST_CASE("sensors, input devices, state quirks and the output's rates reach the
     CHECK(session.serializationQuirks() == 0);
 }
 
+TEST_CASE("the core's controller types choose each port's device") {
+    Fixture fx;
+    {
+        emu::Session s(fx.dirs());
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        // The test core lists two ports; the frontend still sets at least two.
+        CHECK(s.devicePorts() == 2);
+        const auto port1 = s.deviceChoices(0);
+        // Its "Real thing" is a subclass of NONE, which the frontend can't feed; None is added.
+        REQUIRE(port1.size() == 3);
+        CHECK(port1[0] == emu::ControllerType{"Pad", RETRO_DEVICE_JOYPAD});
+        CHECK(port1[1] == emu::ControllerType{"Mouse", RETRO_DEVICE_MOUSE});
+        CHECK(port1[2] == emu::ControllerType{"None", RETRO_DEVICE_NONE});
+        CHECK(s.deviceChoices(1).size() == 2);
+        CHECK(s.deviceChoices(2).empty());
+        CHECK(s.portDevice(0) == RETRO_DEVICE_JOYPAD);
+
+        s.setPortDevice(0, RETRO_DEVICE_MOUSE);
+        CHECK(s.portDevice(0) == RETRO_DEVICE_MOUSE);
+        // A device the port doesn't list gives it the RetroPad.
+        s.setPortDevice(1, RETRO_DEVICE_LIGHTGUN);
+        CHECK(s.portDevice(1) == RETRO_DEVICE_JOYPAD);
+        s.setPortDevice(3, RETRO_DEVICE_MOUSE); // beyond the ports the core lists
+        CHECK(s.portDevice(3) == RETRO_DEVICE_JOYPAD);
+
+        // Stick axes keep the core's names too.
+        CHECK(s.analogLabel(0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) ==
+              "Camera Y");
+        CHECK(s.analogLabel(0, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X).empty());
+    } // the test core keeps port 1's device in SRAM bytes 6..7, written on unload
+    const auto data = retroz::file::readAll(fx.dir / "saves" / "Sample Game.srm");
+    REQUIRE(data);
+    CHECK(((*data)[6] | ((*data)[7] << 8)) == RETRO_DEVICE_MOUSE);
+
+    emu::Session s(fx.dirs());
+    CHECK(s.deviceChoices(0).empty()); // nothing loaded
+    CHECK(s.devicePorts() == 2);
+}
+
 TEST_CASE("rumble from the core reaches the input source, and stops on unload") {
     Fixture f;
     FakeInput input;

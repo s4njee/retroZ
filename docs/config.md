@@ -59,6 +59,14 @@ The keys below are in `[input]`. They matter for PlayStation and Nintendo 64 gam
 
 Nintendo 64 C-buttons are on the right stick by default (Mupen64Plus-Next's own mapping); the core's options can move them to face buttons.
 
+Each `[playerN]` section holds that player's bindings, named after the INPUT window's boxes (`up`, `a`, `turbo_x`, `down_left`, ...), and these retroZ keys:
+
+| Key | Default | Values |
+|---|---:|---|
+| `l2`, `r2`, `l3`, `r3` | `key 20`, `key 26` (Q, W) for player 1 | Bindings for the RetroPad's other buttons (INPUT → MORE KEYS). A bound L2 or R2 is its trigger pulled all the way |
+| `right_stick_up`, `right_stick_down`, `right_stick_left`, `right_stick_right` | `key 12`, `key 14`, `key 13`, `key 15` (I, K, J, L) for player 1 | Bindings that tilt the right stick, when the gamepad's right stick is centred |
+| `core_device` | `1` | The libretro device id CONFIG → DEVICES chose for this port (`1` is the plain RetroPad, `0` none). A device the loaded core doesn't list for the port falls back to the RetroPad |
+
 ## Games
 
 | Key | Default | Values |

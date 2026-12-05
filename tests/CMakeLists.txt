@@ -25,6 +25,7 @@ add_executable(retroz_tests
     unit/test_cheats.cpp
     unit/test_command_line.cpp
     unit/test_content.cpp
+    unit/test_controllers.cpp
     unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
     unit/test_core_options.cpp

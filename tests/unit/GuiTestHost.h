@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace retroz::test {
@@ -44,6 +45,23 @@ struct FakeHost final : gui::GuiHost {
     std::string_view inputLabel(unsigned port, unsigned button) override {
         const auto label = inputLabels.find({port, button});
         return label != inputLabels.end() ? std::string_view(label->second) : std::string_view{};
+    }
+    std::map<std::tuple<unsigned, unsigned, unsigned>, std::string> analogLabels;
+    std::string_view analogLabel(unsigned port, unsigned index, unsigned id) override {
+        const auto label = analogLabels.find({port, index, id});
+        return label != analogLabels.end() ? std::string_view(label->second) : std::string_view{};
+    }
+    // CONFIG > DEVICES: per port, what the core lists and what it has.
+    std::vector<std::vector<emu::ControllerType>> devices;
+    std::map<unsigned, unsigned> portDevices;
+    unsigned devicePorts() override { return static_cast<unsigned>(devices.size()); }
+    std::vector<emu::ControllerType> deviceChoices(unsigned port) override {
+        return port < devices.size() ? emu::deviceChoices(devices[port])
+                                     : std::vector<emu::ControllerType>{};
+    }
+    unsigned portDevice(unsigned port) override {
+        const auto d = portDevices.find(port);
+        return d != portDevices.end() ? d->second : 1;
     }
     void setCoreOption(const std::string& key, const std::string& value) override {
         coreOptionChanges.emplace_back(key, value);

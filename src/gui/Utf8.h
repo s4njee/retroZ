@@ -18,6 +18,11 @@ std::size_t utf8Length(std::string_view utf8);
 std::string_view utf8Substr(std::string_view utf8, std::size_t start,
                             std::size_t count = std::string_view::npos);
 
+// At most `maxChars` characters: the text, or the text with its longest words (the later of
+// equal ones) replaced by "..", so names alike at either end stay apart
+// ("WIIMOTE + MOTIONPLUS + CLASSIC .. PRO"). A text that is still too long is cut.
+std::string utf8FitWords(std::string_view utf8, std::size_t maxChars);
+
 // Code points; a malformed byte becomes U+FFFD.
 std::u32string decodeUtf8(std::string_view utf8);
 std::string encodeUtf8(std::u32string_view text);

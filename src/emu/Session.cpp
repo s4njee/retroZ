@@ -149,9 +149,8 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
                   hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
                   hwRequest_.version_major, hwRequest_.version_minor);
     }
-    for (unsigned port = 0; port < 2; ++port) {
-        core_->api().set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
-    }
+    // The frontend's settings choose other devices once loaded (App, CONFIG > DEVICES).
+    for (unsigned port = 0; port < devicePorts(); ++port) setPortDevice(port, RETRO_DEVICE_JOYPAD);
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
     const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
@@ -200,6 +199,9 @@ void Session::unload() {
     content_ = Content{};
     system_ = nullptr;
     inputLabels_.clear();
+    analogLabels_.clear();
+    controllerInfo_.clear();
+    portDevices_ = filledPorts();
     memoryMaps_.clear();
     lastStatus_.clear();
     quirks_ = 0;
@@ -364,6 +366,36 @@ void Session::applyOptionOverrides() {
             log::warn("Core option {} has no value \"{}\"; using the default", key, value);
         }
     }
+}
+
+std::string_view Session::analogLabel(unsigned port, unsigned index, unsigned id) const {
+    const auto labels = analogLabels_.find(port);
+    if (labels == analogLabels_.end() || index > 1 || id > 1) return {};
+    return labels->second[index * 2 + id];
+}
+
+std::vector<ControllerType> Session::deviceChoices(unsigned port) const {
+    if (port >= controllerInfo_.size()) return {};
+    return emu::deviceChoices(controllerInfo_[port]);
+}
+
+unsigned Session::devicePorts() const {
+    const auto listed = static_cast<unsigned>(controllerInfo_.size());
+    return std::min(std::max(listed, 2U), static_cast<unsigned>(portDevices_.size()));
+}
+
+void Session::setPortDevice(unsigned port, unsigned device) {
+    if (!core_ || port >= devicePorts()) return;
+    const unsigned resolved = resolvePortDevice(deviceChoices(port), device);
+    if (portDevices_[port] == resolved) return;
+    portDevices_[port] = resolved;
+    log::debug("Port {} device: {:#x}", port + 1, resolved);
+    core_->api().set_controller_port_device(port, resolved);
+}
+
+unsigned Session::portDevice(unsigned port) const {
+    if (port >= portDevices_.size() || portDevices_[port] == kNoDevice) return RETRO_DEVICE_JOYPAD;
+    return portDevices_[port];
 }
 
 std::string_view Session::inputLabel(unsigned port, unsigned button) const {
@@ -566,15 +598,23 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
 
     // --- Input ---
-    case envId(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS):
-    case envId(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO): return true;
+    case envId(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS): return true;
+    case envId(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO):
+        controllerInfo_ = copyControllerInfo(static_cast<const retro_controller_info*>(data));
+        return true;
     case envId(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS): {
         inputLabels_.clear();
+        analogLabels_.clear();
         const auto* descriptor = static_cast<const retro_input_descriptor*>(data);
         for (; descriptor && descriptor->description; ++descriptor) {
             if (descriptor->device == RETRO_DEVICE_JOYPAD && descriptor->index == 0 &&
                 descriptor->id < 16) {
                 inputLabels_[descriptor->port][descriptor->id] = descriptor->description;
+            } else if (descriptor->device == RETRO_DEVICE_ANALOG &&
+                       descriptor->index <= RETRO_DEVICE_INDEX_ANALOG_RIGHT &&
+                       descriptor->id <= RETRO_DEVICE_ID_ANALOG_Y) {
+                analogLabels_[descriptor->port][descriptor->index * 2 + descriptor->id] =
+                    descriptor->description;
             }
         }
         return true;

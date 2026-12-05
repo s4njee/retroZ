@@ -2,6 +2,7 @@
 
 #include "emu/CheatMemory.h"
 #include "emu/Content.h"
+#include "emu/Controllers.h"
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
 #include "emu/Sram.h"
@@ -87,6 +88,19 @@ public:
 
     void setInput(InputSource* input) { input_ = input; }
     std::string_view inputLabel(unsigned port, unsigned button) const;
+    // The core's name for a stick axis (RETRO_DEVICE_INDEX_ANALOG_LEFT/RIGHT, _X/_Y).
+    std::string_view analogLabel(unsigned port, unsigned index, unsigned id) const;
+
+    // The devices the core lets `port` use (deviceChoices of its SET_CONTROLLER_INFO list),
+    // empty when it lists none.
+    std::vector<ControllerType> deviceChoices(unsigned port) const;
+    // How many ports get a device set: those the core lists, at least two.
+    unsigned devicePorts() const;
+    // Tells the core `port` has `device`, or what resolvePortDevice puts in its place, unless it
+    // has that already.
+    void setPortDevice(unsigned port, unsigned device);
+    // The device `port` was last set to (RETRO_DEVICE_JOYPAD before any).
+    unsigned portDevice(unsigned port) const;
 
     // --- Saves ----------------------------------------------------------------------------
     // Writes SRAM if it changed and at least `interval` passed since the last check.
@@ -203,6 +217,15 @@ private:
 
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
+    std::map<unsigned, std::array<std::string, 4>> analogLabels_; // [index * 2 + id]
+    std::vector<std::vector<ControllerType>> controllerInfo_;
+    static constexpr unsigned kNoDevice = ~0U;
+    std::array<unsigned, 8> portDevices_ = filledPorts();
+    static constexpr std::array<unsigned, 8> filledPorts() {
+        std::array<unsigned, 8> a{};
+        a.fill(kNoDevice);
+        return a;
+    }
     std::vector<MemoryDescriptor> memoryMaps_;
     std::uint64_t quirks_ = 0;
     std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line

@@ -85,6 +85,16 @@ enum class Control : std::uint8_t {
     DownRight,
     UpLeft,
     UpRight,
+    // retroZ: the RetroPad's other buttons and the right stick, which ZSNES's pad lacks (the
+    // GameCube's analog triggers and C-stick, the DS's extra buttons).
+    L2,
+    R2,
+    L3,
+    R3,
+    RightStickUp,
+    RightStickDown,
+    RightStickLeft,
+    RightStickRight,
     Count
 };
 inline constexpr std::size_t kControlCount = static_cast<std::size_t>(Control::Count);
@@ -95,6 +105,9 @@ std::string_view controlKey(Control c);
 
 struct PlayerInput {
     int device = 1; // plNcontrl: 0 = none, 1 = keyboard/gamepad
+    // The device the core is told this port has (retro_set_controller_port_device), from the
+    // ones it lists; CONFIG > DEVICES picks it. RETRO_DEVICE_JOYPAD (1) unless chosen.
+    int coreDevice = 1;
     std::array<input::Binding, kControlCount> keys{};
 
     input::Binding& operator[](Control c) { return keys[static_cast<std::size_t>(c)]; }
