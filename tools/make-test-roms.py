@@ -5,9 +5,10 @@ Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
-loop.nds (Nintendo DS), loop.dol (GameCube) and loop.nro (Switch). The DS ROM has the logo's
-fixed checksum but no Nintendo logo; melonDS DS boots it directly. The GameCube program counts
-in RAM at 0x80400000 and the NRO prints a boot marker using OutputDebugString. All are written
+loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii) and loop.nro (Switch).
+The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
+The GameCube and Wii programs count in RAM at 0x80400000. The NRO prints a boot marker
+using OutputDebugString. All are written
 from scratch for retroZ's packaging tests and contain no third-party code or data.
 """
 
@@ -116,6 +117,25 @@ def gamecube():
     return bytes(header) + code
 
 
+def wii():
+    """A big-endian PowerPC ELF that skips a Wii HID4 marker and runs the DOL loop."""
+    code = struct.pack(">II", 0x48000008, 0x7C13FBA6) + gamecube()[0x100:]
+    addr, text_offset, names_offset, section_offset = 0x80004000, 0x100, 0x140, 0x180
+    elf = bytearray(section_offset + 3 * 40)
+    elf[:16] = b"\x7fELF\x01\x02\x01" + bytes(9)
+    struct.pack_into(">HHIIIIIHHHHHH", elf, 16, 2, 20, 1, addr, 52, section_offset, 0,
+                     52, 32, 1, 40, 3, 2)
+    struct.pack_into(">8I", elf, 52, 1, text_offset, addr, addr, len(code), len(code), 5, 4)
+    elf[text_offset:text_offset + len(code)] = code
+    names = b"\0.text\0.shstrtab\0"
+    elf[names_offset:names_offset + len(names)] = names
+    struct.pack_into(">10I", elf, section_offset + 40, 1, 1, 6, addr, text_offset,
+                     len(code), 0, 0, 4, 0)
+    struct.pack_into(">10I", elf, section_offset + 80, 7, 3, 0, 0, names_offset,
+                     len(names), 0, 0, 1, 0)
+    return bytes(elf)
+
+
 def switch():
     """An AArch64 homebrew NRO that proves the guest reached its entry point."""
     rom = bytearray(0x3000)
@@ -146,7 +166,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()), ("loop.dol", gamecube()),
-                       ("loop.nro", switch())):
+                       ("wii-loop.elf", wii()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
 
 

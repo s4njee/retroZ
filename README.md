@@ -390,6 +390,17 @@ ctest --preset macos-debug
 ./build/macos-debug/retroz
 ```
 
+For a local app bundle with no bundled cores, build with the pinned static SDL3:
+
+```bash
+cmake --preset macos-release -DRETROZ_FETCH_SDL3=ON
+cmake --build --preset macos-release
+packaging/macos/build-app.sh build/macos-release out/retroZ.app
+```
+
+The script signs the app for local use and leaves any existing app untouched. Copy it to
+`~/Applications` to use it with the cores already installed in your retroZ data folder.
+
 ### Dolphin's source
 
 GameCube and Wii support comes from Dolphin, whose source is a git submodule at

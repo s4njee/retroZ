@@ -103,6 +103,9 @@ places:
     renderer.
   - **Windows and macOS CI:** the jobs are still experimental. The checkout installer has
     been verified locally on Apple Silicon with GameCube and Wii homebrew using OpenGL.
+    Repeat the test in a desktop session with
+    `python3 packaging/macos/dolphin-smoke-test.py ~/Applications/retroZ.app CORE_DIR`,
+    where `CORE_DIR` is the directory printed by the checkout installer.
     On macOS the installer uses bundled curl's `pipe()` fallback because the macOS 27 SDK
     exposes `pipe2()` even when building for older macOS versions.
 - **The packaging container:** `build-in-container.sh` with `WITH_DOLPHIN=1` also builds the

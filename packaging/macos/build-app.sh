@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Make a locally signed app from a macOS build linked with static SDL3.
+set -euo pipefail
+
+if [[ $(uname -s) != Darwin || $# != 2 || $2 != *.app ]]; then
+    echo "Usage on macOS: $0 BUILD_DIR OUTPUT.app" >&2
+    exit 2
+fi
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+build=$1
+app=$2
+binary="$build/retroz"
+sdl_license="$build/_deps/sdl3-src/LICENSE.txt"
+if [[ ! -x "$binary" || ! -f "$sdl_license" ]]; then
+    echo "Build retroZ first with -DRETROZ_FETCH_SDL3=ON." >&2
+    exit 1
+fi
+if [[ -e "$app" || -L "$app" ]]; then
+    echo "Output already exists: $app" >&2
+    exit 1
+fi
+
+parent=$(dirname "$app")
+mkdir -p "$parent"
+stage=$(mktemp -d "$parent/.retroz-staging.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+bundle="$stage/retroZ.app"
+contents="$bundle/Contents"
+iconset="$stage/retroZ.iconset"
+mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
+install -m 755 "$binary" "$contents/MacOS/retroz"
+install -m 644 "$repo/LICENSE" "$contents/Resources/LICENSE.txt"
+install -m 644 "$sdl_license" "$contents/Resources/SDL-LICENSE.txt"
+version=$("$binary" --version | awk 'NR == 1 {print $2}')
+minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')
+python3 - "$contents/Info.plist" "$version" "$minimum" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+output, version, minimum = sys.argv[1:]
+Path(output).write_bytes(plistlib.dumps(dict(
+    CFBundleExecutable="retroz", CFBundleIdentifier="io.github.s4njee.retroz",
+    CFBundleName="retroZ", CFBundleDisplayName="retroZ", CFBundlePackageType="APPL",
+    CFBundleShortVersionString=version, CFBundleVersion=version, CFBundleIconFile="retroZ",
+    LSMinimumSystemVersion=minimum, NSHighResolutionCapable=True)))
+PY
+
+for side in 16 32 128 256 512; do
+    sips -z "$side" "$side" "$repo/packaging/linux/retroz.png" \
+        --out "$iconset/icon_${side}x${side}.png" >/dev/null
+    double=$((side * 2))
+    sips -z "$double" "$double" "$repo/packaging/linux/retroz.png" \
+        --out "$iconset/icon_${side}x${side}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$contents/Resources/retroZ.icns"
+plutil -lint "$contents/Info.plist"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
+mv "$bundle" "$app"
+printf 'Built %s\n' "$app"
