@@ -119,6 +119,7 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
 
     PartType (*single)(std::string_view) = nullptr;
     switch (*system) {
+    case SystemId::PSP: return std::nullopt; // PPSSPP reads its own CWCheat files.
     case SystemId::SNES: single = snesPart; break;
     case SystemId::NES: single = nesPart; break;
     case SystemId::GB:
@@ -169,6 +170,7 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
 std::string_view codeFormats(std::optional<SystemId> system) {
     if (!system) return "WHAT THE CORE ACCEPTS";
     switch (*system) {
+    case SystemId::PSP: return "USE PPSSPP CWCHEAT FILES";
     case SystemId::SNES: return "GAME GENIE AND PAR";
     case SystemId::NES: return "GAME GENIE, PAR, AAAA:VV";
     case SystemId::GB:

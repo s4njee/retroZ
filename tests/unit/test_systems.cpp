@@ -148,6 +148,69 @@ TEST_CASE("extensions route all eight systems") {
     CHECK(systems::forExtension("") == nullptr);
 }
 
+TEST_CASE("PSP routing keeps PS1 PBP and CHD defaults and distinguishes Wii homebrew") {
+    using enum systems::SystemId;
+    CHECK(system("cso", {})->id == PSP);
+    CHECK(system("prx", {})->id == PSP);
+    CHECK(system("chd", {})->id == PSX);
+    CHECK(system("cso", {})->handheld());
+    CHECK(system("cso", {})->dataSubdirectory() == "psp");
+    CHECK(system("cso", {})->cores.front() == "ppsspp");
+
+    std::vector<std::uint8_t> elf(52, 0);
+    putText(elf, 0, "\x7f" "ELF\x01\x01\x01");
+    elf[18] = 8;
+    CHECK(system("elf", elf)->id == PSP);
+    CHECK(systems::sniffExtension(elf) == "prx");
+
+    std::vector<std::uint8_t> pbp(120, 0);
+    putText(pbp, 0, std::string_view("\0PBP", 4));
+    put32le(pbp, 8, 40);
+    put32le(pbp, 12, 120);
+    putText(pbp, 40, std::string_view("\0PSF", 4));
+    put32le(pbp, 48, 36); // key table relative to SFO
+    put32le(pbp, 52, 48); // value table
+    put32le(pbp, 56, 1);  // entry count
+    put32le(pbp, 64, 3);  // CATEGORY string size
+    putText(pbp, 76, "CATEGORY");
+    putText(pbp, 88, "MG");
+    CHECK(system("pbp", pbp)->id == PSP);
+    putText(pbp, 88, "ME");
+    CHECK(system("pbp", pbp)->id == PSX);
+    put32le(pbp, 52, 0xFFFFFFFFu);
+    CHECK(system("pbp", pbp)->id == PSX);
+}
+
+TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a late extent") {
+    using enum systems::SystemId;
+    constexpr std::size_t pvd = 16 * 2048;
+    constexpr std::size_t root = pvd + 156;
+    constexpr std::uint32_t extent = 48;
+    std::vector<std::uint8_t> iso((extent + 1) * 2048);
+    putText(iso, pvd, "\x01" "CD001\x01");
+    putText(iso, pvd + 8, "PSP GAME");
+    CHECK(system("iso", iso)->id == PSP);
+    putText(iso, pvd + 8, "        ");
+    iso[root] = 34;
+    iso[root + 25] = 2;
+    put32le(iso, root + 2, extent);
+    put32le(iso, root + 10, 2048);
+    CHECK(system("iso", iso)->id == PSX); // a generic ISO still keeps the old default
+    const auto dir = extent * 2048;
+    iso[dir] = 42;
+    iso[dir + 25] = 2;
+    iso[dir + 32] = 8;
+    putText(iso, dir + 33, "PSP_GAME");
+    CHECK(system("iso", iso)->id == PSP);
+    TempDir work;
+    const auto path = work.path() / "PSP disc.iso";
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::systemForFile(path, "iso")->id == PSP);
+    put32le(iso, root + 2, 0xFFFFFFFFu);
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::systemForFile(path, "iso")->id == PSX);
+}
+
 TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") {
     CHECK(systems::sniffExtension(bytes("NES\x1A")) == "nes");
     CHECK(systems::sniffExtension(bytes("FDS\x1A")) == "fds");

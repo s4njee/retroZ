@@ -21,8 +21,9 @@ struct MirroredAssets {
     std::string_view stamp; // a file beside the core that changes with each version
 };
 
-constexpr std::array<MirroredAssets, 1> kMirrored{{
+constexpr std::array<MirroredAssets, 2> kMirrored{{
     {"dolphin_libretro", "dolphin-emu/Sys", "dolphin_libretro.json"},
+    {"ppsspp_libretro", "PPSSPP", "ppsspp_libretro.json"},
 }};
 
 // What the copy in the system folder was made from: the source folder and its version.

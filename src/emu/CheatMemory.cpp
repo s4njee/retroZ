@@ -24,6 +24,7 @@ struct Layout {
 Layout layoutFor(std::optional<SystemId> system) {
     if (!system) return {};
     switch (*system) {
+    case SystemId::PSP: return {{}, 0x08000000};
     case SystemId::SNES: return {{{0x7E0000, 0x800000}}, 0x7E0000};
     // Internal RAM (not its mirrors) and the cartridge's work RAM.
     case SystemId::NES: return {{{0x0000, 0x0800}, {0x6000, 0x8000}}, 0x0000};

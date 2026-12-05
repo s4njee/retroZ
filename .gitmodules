@@ -6,3 +6,7 @@
 	path = eden
 	url = https://git.eden-emu.dev/eden-emu/eden.git
 	shallow = true
+[submodule "cores/ppsspp/source"]
+	path = cores/ppsspp/source
+	url = https://github.com/hrydgard/ppsspp.git
+	shallow = true

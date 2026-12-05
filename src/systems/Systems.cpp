@@ -44,6 +44,8 @@ const std::vector<System>& table() {
          "wii",
          {"wbfs", "wad", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
          {"dolphin"}},
+        {SystemId::PSP, "PlayStation Portable", "psp", {"cso", "prx", "iso", "pbp", "elf", "chd"},
+         {"ppsspp"}},
     };
     return systems;
 }
@@ -76,6 +78,87 @@ std::uint32_t le32(std::span<const std::uint8_t> b, std::size_t offset) {
     return static_cast<std::uint32_t>(b[offset]) | static_cast<std::uint32_t>(b[offset + 1]) << 8u |
            static_cast<std::uint32_t>(b[offset + 2]) << 16u |
            static_cast<std::uint32_t>(b[offset + 3]) << 24u;
+}
+
+bool pspElf(std::span<const std::uint8_t> b) {
+    return matches(b, 0, "\x7f" "ELF\x01\x01\x01") && b.size() >= 20 &&
+           b[18] == 8 && b[19] == 0; // ELF32 little-endian MIPS, unlike Dolphin's PowerPC ELF
+}
+
+bool pspPbp(std::span<const std::uint8_t> b) {
+    if (!matches(b, 0, std::string_view("\0PBP", 4)) || b.size() < 40) return false;
+    const auto start = le32(b, 8);
+    const auto end = le32(b, 12);
+    if (start < 40 || end < start || end > b.size()) return false;
+    const auto sfo = b.subspan(start, end - start);
+    if (!matches(sfo, 0, std::string_view("\0PSF", 4)) || sfo.size() < 20) return false;
+    const auto keys = le32(sfo, 8);
+    const auto values = le32(sfo, 12);
+    const auto entries = le32(sfo, 16);
+    if (keys > values || values > sfo.size() || entries > (sfo.size() - 20) / 16 ||
+        keys < 20 + entries * 16) return false;
+    for (std::size_t i = 0; i < entries; ++i) {
+        const auto entry = 20 + i * 16;
+        const auto key = static_cast<std::size_t>(sfo[entry] | (sfo[entry + 1] << 8));
+        if (key > values - keys || 9 > values - keys - key ||
+            !matches(sfo, keys + key, std::string_view("CATEGORY\0", 9))) continue;
+        const auto value = le32(sfo, entry + 12);
+        if (le32(sfo, entry + 4) < 3 || value > sfo.size() - values) return false;
+        for (const auto category : {"MG", "EG", "UG"}) {
+            if (matches(sfo, values + value, std::string_view(category, 3))) return true;
+        }
+        return false; // ME (PSone Classics) and unknown categories keep the PS1 default.
+    }
+    return false;
+}
+
+constexpr std::size_t kIsoSector = 2048;
+constexpr std::size_t kIsoDescriptor = 16 * kIsoSector;
+
+bool isIso9660(std::span<const std::uint8_t> b) {
+    return matches(b, kIsoDescriptor, "\x01" "CD001\x01");
+}
+
+struct IsoRoot {
+    std::uint64_t offset;
+    std::size_t size;
+};
+
+std::optional<IsoRoot> isoRoot(std::span<const std::uint8_t> b) {
+    constexpr auto root = kIsoDescriptor + 156;
+    if (!isIso9660(b) || b.size() < root + 34 || b[root] < 34 ||
+        !(b[root + 25] & 2)) return std::nullopt;
+    const auto extent = le32(b, root + 2);
+    const auto length = le32(b, root + 10);
+    if (!extent || !length) return std::nullopt;
+    return IsoRoot{static_cast<std::uint64_t>(extent) * kIsoSector,
+                   std::min<std::size_t>(length, kHeaderBytes)};
+}
+
+bool pspIsoDirectory(std::span<const std::uint8_t> root) {
+    for (std::size_t pos = 0; pos < root.size();) {
+        const auto length = root[pos];
+        if (!length) {
+            pos = (pos / kIsoSector + 1) * kIsoSector;
+            continue;
+        }
+        if (length < 34 || length > root.size() - pos) return false;
+        const auto record = root.subspan(pos, length);
+        if (record[32] == 8 && (record[25] & 2) && matches(record, 33, "PSP_GAME")) return true;
+        if (record[32] == 14 && !(record[25] & 2) && matches(record, 33, "UMD_DATA.BIN;1"))
+            return true;
+        pos += length;
+    }
+    return false;
+}
+
+bool pspIso(std::span<const std::uint8_t> b) {
+    if (!isIso9660(b)) return false;
+    if (matches(b, kIsoDescriptor + 8, "PSP GAME")) return true;
+    const auto root = isoRoot(b);
+    if (!root || root->offset >= b.size()) return false;
+    const auto offset = static_cast<std::size_t>(root->offset);
+    return pspIsoDirectory(b.subspan(offset, std::min(root->size, b.size() - offset)));
 }
 
 // A GameCube or Wii disc header at `offset`: the magic words at 0x1C and 0x18.
@@ -158,6 +241,7 @@ std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> b) {
     // CISO: a 32 KB block map, then the disc's first block.
     if (matches(b, 0, "CISO")) return discAt(b, 0x8000);
     if (matches(b, 0, "WBFS")) return SystemId::Wii;
+    if (pspIso(b) || pspPbp(b) || pspElf(b)) return SystemId::PSP;
     // A PlayStation disc (the same checks as sniffExtension's).
     if (sniffExtension(b) == "iso") return SystemId::PSX;
     return std::nullopt;
@@ -185,9 +269,9 @@ const System* systemFor(std::string_view extension, std::span<const std::uint8_t
     if (candidates.size() == 1) return candidates.front();
     // Homebrew has no disc header: GameCube unless its code is Wii-only (Dolphin decides the
     // same way, and runs either).
-    const auto id = extension == "dol"   ? dolSystem(header)
-                    : extension == "elf" ? elfSystem(header)
-                                         : sniffSystem(header);
+    const auto id = extension == "dol"                      ? dolSystem(header)
+                    : extension == "elf" && !pspElf(header) ? elfSystem(header)
+                                                            : sniffSystem(header);
     if (id) {
         for (const System* s : candidates) {
             if (s->id == *id) return s;
@@ -196,8 +280,27 @@ const System* systemFor(std::string_view extension, std::span<const std::uint8_t
     return candidates.front(); // the first listed (a PlayStation .iso or .m3u, as before)
 }
 
+const System* systemForFile(const std::filesystem::path& path, std::string_view extension) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) return systemFor(extension, {});
+    std::array<std::uint8_t, kHeaderBytes> buffer;
+    stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+    const auto header = std::span(buffer).first(static_cast<std::size_t>(stream.gcount()));
+    const auto* detected = systemFor(extension, header);
+    if (extension != "iso" || (detected && detected->id != SystemId::PSX)) return detected;
+    const auto root = isoRoot(header);
+    if (!root) return detected;
+    stream.clear();
+    stream.seekg(static_cast<std::streamoff>(root->offset));
+    if (!stream) return detected;
+    stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(root->size));
+    return pspIsoDirectory(std::span(buffer).first(static_cast<std::size_t>(stream.gcount())))
+               ? forId(SystemId::PSP) : detected;
+}
+
 bool System::handheld() const {
-    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA || id == SystemId::NDS;
+    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA || id == SystemId::NDS ||
+           id == SystemId::PSP;
 }
 
 std::filesystem::path System::dataSubdirectory() const {
@@ -206,12 +309,19 @@ std::filesystem::path System::dataSubdirectory() const {
 
 std::span<const System> all() { return table(); }
 
+const System* forId(SystemId id) {
+    const auto& systems = table();
+    const auto it = std::ranges::find(systems, id, &System::id);
+    return it == systems.end() ? nullptr : &*it;
+}
+
 std::span<const std::string_view> internalResolutionOptionKeys() {
-    static constexpr std::array<std::string_view, 4> kKeys{
+    static constexpr std::array<std::string_view, 5> kKeys{
         "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
         "swanstation_GPU_ResolutionScale",   // SwanStation
         "beetle_psx_hw_internal_resolution", // Beetle PSX HW
         "mupen64plus-EnableNativeResFactor", // Mupen64Plus-Next (GLideN64): 0 is off
+        "ppsspp_internal_resolution",        // PPSSPP: 480x272 and integer multiples
     };
     return kKeys;
 }
@@ -228,6 +338,9 @@ bool isSwitchExtension(std::string_view extension) {
 }
 
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
+    if (pspElf(bytes)) return "prx"; // unique PSP mapping when the file has no known extension
+    if (pspPbp(bytes)) return "pbp";
+    if (pspIso(bytes)) return "iso";
     if (matches(bytes, 0, "NES\x1A")) return "nes";
     if (matches(bytes, 0, "FDS\x1A")) return "fds";
     if (matches(bytes, 0, "UNIF")) return "unif";
@@ -302,6 +415,7 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "mGBA") return "MPLV2";
     if (libraryName == "melonDS DS") return "GPLV3";
     if (libraryName == "DeSmuME") return "GPLV2";
+    if (libraryName == "PPSSPP") return "GPLV2";
     return {};
 }
 

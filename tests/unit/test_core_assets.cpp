@@ -79,6 +79,23 @@ TEST_CASE("a Dolphin core installed from another commit than the pinned one is r
     CHECK(retroz::emu::pinnedDolphinCommit().size() == 40);
 }
 
+TEST_CASE("PPSSPP uses matching system assets without removing custom fonts") {
+    TempDir dir;
+    const fs::path core = dir / "cores/ppsspp_libretro.dylib";
+    const fs::path system = dir / "system";
+    write(core, "core");
+    write(dir / "cores/ppsspp_libretro.json", R"({"commit": "a"})");
+    write(dir / "cores/PPSSPP/compat.ini", "first");
+    REQUIRE(mirrorCoreAssets(core, system).empty());
+    CHECK(read(system / "PPSSPP/compat.ini") == "first");
+    write(system / "PPSSPP/flash0/font/custom.pgf", "custom");
+    write(dir / "cores/PPSSPP/compat.ini", "second");
+    write(dir / "cores/ppsspp_libretro.json", R"({"commit": "b"})");
+    REQUIRE(mirrorCoreAssets(core, system).empty());
+    CHECK(read(system / "PPSSPP/compat.ini") == "second");
+    CHECK(read(system / "PPSSPP/flash0/font/custom.pgf") == "custom");
+}
+
 TEST_CASE("cores without data to mirror, or without it beside them, are left alone") {
     TempDir dir;
     const fs::path system = dir / "system";

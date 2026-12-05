@@ -5,7 +5,8 @@ Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
-loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii) and loop.nro (Switch).
+loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP)
+and loop.nro (Switch).
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. The NRO prints a boot marker
 using OutputDebugString. All are written
@@ -136,6 +137,50 @@ def wii():
     return bytes(elf)
 
 
+def psp():
+    """A PSP ELF that writes a boot marker and sleeps between frames."""
+    base, segment, names, sections = 0x08804000, 0x100, 0x300, 0x340
+    message = b"retroZ PSP smoke: guest booted\n"
+    elf = bytearray(sections + 4 * 40)
+    elf[:16] = b"\x7fELF\x01\x01\x01" + bytes(9)
+    struct.pack_into("<HHIIIIIHHHHHH", elf, 16, 2, 8, 1, base, 52, sections, 0,
+                     52, 32, 1, 40, 4, 3)
+    struct.pack_into("<8I", elf, 52, 1, segment, base, segment + 0x80, 0x200, 0x200, 7, 0x100)
+    # MIPS entry point. The loader patches the called stubs using the import table.
+    code = (
+        0x24040001,  # addiu a0, zero, 1 (stdout)
+        0x3C050880,  # lui a1, 0x0880
+        0x34A54150,  # ori a1, a1, 0x4150 (marker)
+        0x24060000 | len(message),  # addiu a2, zero, message length
+        0x0C000000 | ((base + 0x40) >> 2), 0,  # jal sceIoWrite; nop
+        0x2404411A,  # addiu a0, zero, 16666 (microseconds)
+        0x0C000000 | ((base + 0x48) >> 2), 0,  # jal sceKernelDelayThread; nop
+        0x1000FFFC, 0,  # b back to the sleep call; nop
+    )
+    struct.pack_into("<11I", elf, segment, *code)
+    struct.pack_into("<4I", elf, segment + 0x40, 0x03E00008, 0, 0x03E00008, 0)
+    struct.pack_into("<HH28s5I", elf, segment + 0x80, 0, 0x0100, b"retroZ PSP smoke", 0,
+                     0, 0, base + 0xC0, base + 0xE8)
+    for entry, lib, nid, stub in (
+        (0xC0, 0x100, 0x42EC03AC, 0x40),  # IoFileMgrForUser.sceIoWrite
+        (0xD4, 0x120, 0xCEADEB47, 0x48),  # ThreadManForUser.sceKernelDelayThread
+    ):
+        struct.pack_into("<IHHBBHII", elf, segment + entry, base + lib, 0, 1, 5, 0, 1,
+                         base + lib + 0x18, base + stub)
+        struct.pack_into("<I", elf, segment + lib + 0x18, nid)
+    elf[segment + 0x100:segment + 0x111] = b"IoFileMgrForUser\0"
+    elf[segment + 0x120:segment + 0x131] = b"ThreadManForUser\0"
+    elf[segment + 0x150:segment + 0x150 + len(message)] = message
+    strings = b"\0.text\0.rodata.sceModuleInfo\0.shstrtab\0"
+    elf[names:names + len(strings)] = strings
+    struct.pack_into("<10I", elf, sections + 40, 1, 1, 6, base, segment, 0x50, 0, 0, 4, 0)
+    struct.pack_into("<10I", elf, sections + 80, 7, 1, 2, base + 0x80, segment + 0x80, 52,
+                     0, 0, 4, 0)
+    struct.pack_into("<10I", elf, sections + 120, strings.index(b".shstrtab"), 3, 0, 0,
+                     names, len(strings), 0, 0, 1, 0)
+    return bytes(elf)
+
+
 def switch():
     """An AArch64 homebrew NRO that proves the guest reached its entry point."""
     rom = bytearray(0x3000)
@@ -166,7 +211,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()), ("loop.dol", gamecube()),
-                       ("wii-loop.elf", wii()), ("loop.nro", switch())):
+                       ("wii-loop.elf", wii()), ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
 
 

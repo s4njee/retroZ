@@ -55,6 +55,24 @@ TEST_CASE("listZip and extractZip round-trip") {
     CHECK_FALSE(emu::listZip(bytes("definitely not a zip")));
 }
 
+TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
+    TempDir dir;
+    const auto game = dir.path() / "PSP.CSO";
+    const auto zip = dir.path() / "PSP.zip";
+    REQUIRE(retroz::file::writeAtomic(game, bytes("CISO")).empty());
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"PSP.CSO", "CISO"}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(game, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == retroz::systems::SystemId::PSP);
+    emu::Content content;
+    CHECK(emu::openContent(game, [](std::string_view ext) { return ext == "cso"; },
+                           true, dir.path(), content, &selection).empty());
+    CHECK(content.corePath == game);
+    CHECK(content.data.empty());
+    CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
+}
+
 TEST_CASE("plain files are read into memory") {
     TempDir dir;
     const auto rom = dir / "game.sfc";

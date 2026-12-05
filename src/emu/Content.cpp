@@ -55,15 +55,16 @@ struct ZipReader {
         return std::vector<std::uint8_t>(begin, begin + size);
     }
 
-    std::string_view sniff(mz_uint index) {
+    std::vector<std::uint8_t> header(mz_uint index) {
         const std::unique_ptr<mz_zip_reader_extract_iter_state,
                               decltype(&mz_zip_reader_extract_iter_free)>
             entry(mz_zip_reader_extract_iter_new(&zip, index, 0), &mz_zip_reader_extract_iter_free);
         if (!entry) return {};
-        std::array<std::uint8_t, systems::kHeaderBytes> header;
+        std::vector<std::uint8_t> header(systems::kHeaderBytes);
         const auto size =
             mz_zip_reader_extract_iter_read(entry.get(), header.data(), header.size());
-        return systems::sniffExtension(std::span(header).first(size));
+        header.resize(size);
+        return header;
     }
 };
 
@@ -107,7 +108,7 @@ std::string stageContent(const fs::path& tempDir, const fs::path& filename,
 bool discImage(std::string_view ext) {
     for (const char* disc :
          {"cue", "bin", "img", "iso", "chd", "pbp", "m3u", "ccd",  "mds",  "cdi", "gdi",
-          "toc", "ecm", "gcm", "tgc", "rvz", "gcz", "wia", "ciso", "wbfs", "wad"}) {
+          "toc", "ecm", "gcm", "tgc", "rvz", "gcz", "wia", "ciso", "wbfs", "wad", "cso"}) {
         if (ext == disc) return true;
     }
     return false;
@@ -231,17 +232,6 @@ fs::path preferCueSheet(const fs::path& path) {
 
 namespace {
 
-// The start of a file, enough for systems::systemFor() (never the whole of a disc image).
-std::vector<std::uint8_t> readHeader(const fs::path& path) {
-    std::vector<std::uint8_t> header(systems::kHeaderBytes);
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) return {};
-    stream.read(reinterpret_cast<char*>(header.data()),
-                static_cast<std::streamsize>(header.size()));
-    header.resize(static_cast<std::size_t>(stream.gcount()));
-    return header;
-}
-
 // The first file an .m3u playlist lists, relative to the playlist; empty if none.
 fs::path firstPlaylistEntry(const fs::path& playlist) {
     std::ifstream stream(playlist);
@@ -260,13 +250,13 @@ const systems::System* systemOf(const fs::path& path, const std::string& extensi
         const fs::path first = firstPlaylistEntry(path);
         if (!first.empty() && file::extensionLower(first) != "m3u") {
             if (const auto* s =
-                    systems::systemFor(file::extensionLower(first), readHeader(first))) {
+                    systems::systemForFile(first, file::extensionLower(first))) {
                 if (std::ranges::find(s->extensions, "m3u") != s->extensions.end()) return s;
             }
         }
         return systems::forExtension(extension);
     }
-    return systems::systemFor(extension, readHeader(path));
+    return systems::systemForFile(path, extension);
 }
 
 bool dolphinSystem(const systems::System* s) {
@@ -303,10 +293,13 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         if (!name || !mz_zip_reader_is_file_supported(&reader.zip, i)) continue;
         auto ext = file::extensionLower(platform::pathFromUtf8(*name));
         const auto* system = systems::forExtension(ext);
-        if (!system) {
-            ext = reader.sniff(i);
-            system = systems::forExtension(ext);
+        if (!system || ext == "iso" || ext == "pbp" || ext == "elf") {
+            const auto header = reader.header(i);
+            if (!system) ext = systems::sniffExtension(header);
+            system = systems::systemFor(ext, header);
         }
+        if (system && system->id == systems::SystemId::PSP)
+            return "PSP games can't be opened from a .zip: unzip it first";
         if (dolphinSystem(system)) {
             // A disc is gigabytes: unzipped into memory it would be too big to open.
             return std::format("{} discs can't be opened from a .zip: unzip it first",

@@ -398,6 +398,10 @@ std::string App::resolveCore(const fs::path& rom, fs::path& core, emu::ContentSe
                            "core and puts it in {}.",
                            selection.system->name, platform::pathToUtf8(dataDir_ / "cores"));
     }
+    if (!options_.corePath && preferences.size() == 1 && preferences.front() == "ppsspp") {
+        return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
+               "run:\n  python3 tools/install-ppsspp.py";
+    }
 
     const std::string fileName = systems::coreFileName(preferences.front(), os);
     std::string message = options_.corePath

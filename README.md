@@ -5,7 +5,7 @@
 # retroZ
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64 and Nintendo DS, all behind the blue ZSNES GUI.
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii and PSP behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -16,7 +16,7 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64 
 
 </div>
 
-retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation is done by [libretro](https://www.libretro.com/) cores, so the same interface plays eight systems. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
+retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation inside retroZ is done by [libretro](https://www.libretro.com/) cores. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
 
 > **Status:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI; the DS touchscreen works with the mouse. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble, but have not yet been verified with the real cores. A Linux AppImage is built by CI; Windows and macOS packages are next. See the [roadmap](#roadmap).
 
@@ -94,7 +94,7 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 
 ## Systems and cores
 
-retroZ picks a core for each system from the list below, in order, using the first one it finds. The **Linux AppImage bundles the first core of every system**, so it plays out of the box.
+retroZ picks a core for each system from the list below, in order, using the first one it finds. The **Linux AppImage bundles the default cores** except where the table calls out a separate installer.
 
 | System | File types | Bundled core | Also supported | BIOS |
 |---|---|---|---|---|
@@ -107,8 +107,9 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
 | Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
 | GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
+| PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso` and `.pbp` (use `--core ppsspp` for PSP `.chd`) | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
 
-Any of these can also be in a `.zip`. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
+Extract GameCube, Wii and PSP games before opening them. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
 
 ### Bundled cores and licenses
 
@@ -421,6 +422,19 @@ The installer and homebrew smoke tests have been verified on Linux and Apple Sil
 Windows and Intel Macs are still unverified ([plan](docs/dolphin-plan.md), E12.3). To move
 the pin to another Dolphin release, see
 [cores/dolphin/UPDATING.md](cores/dolphin/UPDATING.md).
+
+### PSP with PPSSPP
+
+Install the pinned [PPSSPP](https://github.com/hrydgard/ppsspp) core and its matching assets
+from this checkout on Linux or macOS:
+
+```bash
+python3 tools/install-ppsspp.py
+```
+
+Open a PSP game from **Load Game**. It runs inside retroZ and needs no PSP BIOS. For a PSP
+`.chd` that shares its container type with PlayStation games, run `retroz --core ppsspp /path/to/game.chd`.
+See [PPSSPP setup and verification](docs/ppsspp.md) for build dependencies, saves and the smoke test.
 
 ### Eden on Linux and Apple Silicon macOS
 

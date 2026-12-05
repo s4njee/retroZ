@@ -90,7 +90,11 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
                             !accepts(systems::alternateExtension(selection->extension))))) {
         selection = nullptr;
     }
-    const auto* system = selection ? selection->system : nullptr;
+    // CHD can contain either a PS1 CD or a PSP UMD. An explicit PPSSPP choice also
+    // selects the PSP save and input profile when the container was ambiguous.
+    const auto* system = coreOverride && info.name == "PPSSPP"
+                             ? systems::forId(systems::SystemId::PSP)
+                             : selection ? selection->system : nullptr;
     const auto saveDir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
     std::error_code ec;
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);
@@ -314,6 +318,9 @@ std::string Session::unserializeState(std::span<const std::uint8_t> data, bool k
 
 void Session::applyCheats(std::span<const std::string> enabledCodes) {
     if (!loaded() || !core_->api().cheat_reset || !core_->api().cheat_set) return;
+    // PPSSPP's cheat_reset truncates the game's CWCheat file, even when the frontend has
+    // no codes to apply. Leave native PSP cheats entirely under the core's control.
+    if (core_->info().name == "PPSSPP") return;
     core_->api().cheat_reset();
     unsigned index = 0;
     for (const auto& code : enabledCodes) core_->api().cheat_set(index++, true, code.c_str());
