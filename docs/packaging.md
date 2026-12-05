@@ -101,7 +101,10 @@ places:
   - **On Linux:** the job also builds retroZ and runs `packaging/linux/dolphin-smoke-test.sh`
     under Xvfb. That runs a GameCube test program for 300 frames with the core's OpenGL
     renderer.
-  - **Windows and macOS:** experimental until their first builds pass.
+  - **Windows and macOS CI:** the jobs are still experimental. The checkout installer has
+    been verified locally on Apple Silicon with GameCube and Wii homebrew using OpenGL.
+    On macOS the installer uses bundled curl's `pipe()` fallback because the macOS 27 SDK
+    exposes `pipe2()` even when building for older macOS versions.
 - **The packaging container:** `build-in-container.sh` with `WITH_DOLPHIN=1` also builds the
   core with the container's GCC 13, lists the libraries it needs and runs the smoke test.
   - **Fetch first:** the container mounts the source read-only, so fetch Dolphin on the host

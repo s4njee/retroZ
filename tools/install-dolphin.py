@@ -181,8 +181,12 @@ def configure(build_dir, build_type, arch):
         cmd += ["-G", "Visual Studio 17 2022", "-A", "x64"]
     else:
         cmd += ["-G", "Ninja"]
-    if MACOS and arch:
-        cmd.append(f"-DCMAKE_OSX_ARCHITECTURES={arch}")
+    if MACOS:
+        if arch:
+            cmd.append(f"-DCMAKE_OSX_ARCHITECTURES={arch}")
+        # Bundled curl's link-only probe finds pipe2 in the macOS 27 SDK even when
+        # targeting older macOS. Use curl's pipe() fallback and clear any cached hit.
+        cmd.append("-DHAVE_PIPE2:INTERNAL=0")
     if shutil.which("ccache"):
         cmd += ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"]
     print("Configuring...")
