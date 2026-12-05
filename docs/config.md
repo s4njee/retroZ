@@ -73,6 +73,24 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 |---|---:|---|
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
 
+## Eden
+
+`[paths] eden` is the optional absolute path to the standalone Eden executable or, on macOS,
+its `.app` bundle. An empty value searches `~/.local/bin/eden` on Linux, or
+`~/Applications/eden.app` and `/Applications/eden.app` on macOS. Both platforms check `eden`
+on `PATH` last. An invalid configured path is reported instead of falling back to another copy.
+For example, with an alternate install location, edit `retroz.cfg` while retroZ is closed:
+
+```ini
+[paths]
+eden=/home/player/local apps/eden/bin/eden
+```
+
+On macOS, a value like `/Users/player/Local Apps/eden.app` also works.
+
+Set Eden's controls, console files and options in Eden itself. This key does not move Eden's
+settings or saves into retroZ's data directory.
+
 ## Shortcuts and cheats
 
 | Key | Default | Values |

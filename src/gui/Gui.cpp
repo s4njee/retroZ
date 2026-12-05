@@ -376,6 +376,23 @@ void Gui::refreshRecentMenu() {
     menuBar_.setRecent(names, settings_.recent.freeze);
 }
 
+void Gui::rememberGame(const std::filesystem::path& path, std::string_view displayName) {
+    auto& recent = settings_.recent;
+    if (recent.freeze) return;
+    const std::string dir = platform::pathToUtf8(path.parent_path());
+    const std::string file = platform::pathToUtf8(path.filename());
+    auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
+        return g.dir == dir && g.file == file;
+    });
+    if (it == recent.games.end()) {
+        it = recent.games.end() - 1;
+        *it = {file.substr(0, 27), dir, file};
+    }
+    if (!displayName.empty()) it->name = displayName.substr(0, 27);
+    std::rotate(recent.games.begin(), it, it + 1);
+    refreshRecentMenu();
+}
+
 void Gui::loadRecent(int slot) {
     // loadquickfname.
     auto& games = settings_.recent.games;
@@ -387,13 +404,12 @@ void Gui::loadRecent(int slot) {
         showMessage("FILE NOT FOUND.");
         return;
     }
-    if (slot != 0 || !settings_.recent.freeze) {
+    if (!windowOrder_.empty()) menu_ = previousMenu_;
+    if (host_.loadGame(path) && slot != 0 && !settings_.recent.freeze) {
         // Move the entry to the top.
         std::rotate(games.begin(), games.begin() + slot, games.begin() + slot + 1);
         refreshRecentMenu();
     }
-    if (!windowOrder_.empty()) menu_ = previousMenu_;
-    host_.loadGame(path);
 }
 
 void Gui::tryMenuItem() {

@@ -119,6 +119,7 @@ add_library(retroz_lib STATIC
     src/input/InputManager.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
+    src/platform/Eden.cpp
     src/platform/Platform.cpp
     src/systems/Bios.cpp
     src/systems/Systems.cpp

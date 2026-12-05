@@ -29,6 +29,7 @@ add_executable(retroz_tests
     unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
     unit/test_core_options.cpp
+    unit/test_eden.cpp
     unit/test_file.cpp
     unit/test_frame.cpp
     unit/test_gui.cpp
@@ -89,6 +90,21 @@ if(WIN32)
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
 endif()
 
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
+    add_executable(retroz_eden_session eden_session.cpp)
+    target_link_libraries(retroz_eden_session PRIVATE retroz_lib)
+    target_include_directories(retroz_eden_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    retroz_set_warnings(retroz_eden_session)
+    add_test(NAME eden_session COMMAND retroz_eden_session $<TARGET_FILE:retroz_testcore>)
+    if(APPLE)
+        set(EDEN_TEST_VIDEO cocoa)
+    else()
+        set(EDEN_TEST_VIDEO offscreen)
+    endif()
+    set_tests_properties(eden_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25
+        ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
+endif()
+
 # The Blackbird theme's colors come from the design system's tokens through a generator; fail if
 # the generated header no longer matches them.
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -101,6 +117,16 @@ if(Python3_Interpreter_FOUND)
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/update-dolphin.py"
                 --check --offline)
     set_tests_properties(dolphin_lock PROPERTIES SKIP_RETURN_CODE 77)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+        add_test(NAME cli_eden_dispatch COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/eden_dispatch.py" $<TARGET_FILE:retroz>
+            $<TARGET_FILE:retroz_testcore>)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME eden_installer COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/eden_installer.py" "${PROJECT_SOURCE_DIR}/tools/install-eden.py")
+        set_tests_properties(eden_installer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45)
+    endif()
 endif()
 
 # --- CLI checks (no window is ever opened) ------------------------------------------------

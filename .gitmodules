@@ -2,3 +2,7 @@
 	path = cores/dolphin/source
 	url = https://github.com/libretro/dolphin
 	shallow = true
+[submodule "eden"]
+	path = eden
+	url = https://git.eden-emu.dev/eden-emu/eden.git
+	shallow = true

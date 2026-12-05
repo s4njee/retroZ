@@ -126,6 +126,7 @@ void visit(S& s, V&& v) {
     v.string("paths", "screenshots", p.screenshots);
     v.string("paths", "bios", p.bios);
     v.string("paths", "cores", p.cores);
+    v.string("paths", "eden", p.eden);
 
     auto& sa = s.saves;
     v.boolean("saves", "no_save_sram", sa.noSaveSram);

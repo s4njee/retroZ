@@ -11,9 +11,11 @@
 #include "gui/Screen.h"
 #include "input/InputManager.h"
 #include "libretro/CoreOptions.h"
+#include "platform/Eden.h"
 #include "platform/Platform.h"
 #include "systems/Bios.h"
 #include "systems/Systems.h"
+#include "util/File.h"
 #include "util/Log.h"
 #include "video/Filters.h"
 #include "video/HwRenderer.h"
@@ -58,6 +60,13 @@ void showError(const Options& options, const std::string& message) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kAppName, message.c_str(), nullptr);
     }
 }
+
+bool usesEden(const Options& options, const fs::path& path) {
+    return !options.corePath && systems::isSwitchExtension(file::extensionLower(path));
+}
+
+constexpr auto kEdenWindowedOnly = "Eden runs in its own window and does not support retroZ's "
+                                  "--headless, --frames or --hash options.";
 
 // SDL subsystems, window and GL context, released in reverse order.
 struct SdlSession {
@@ -333,7 +342,13 @@ int App::run() {
     SDL_SetAppMetadata(kAppName, kVersion, nullptr);
     logStartupInfo();
 
-    const int code = options_.headless ? runHeadless() : runWindowed();
+    int code = 1;
+    if (options_.romPath && usesEden(options_, *options_.romPath) &&
+        (options_.headless || options_.frames > 0 || options_.printHash)) {
+        log::error("{}", kEdenWindowedOnly);
+    } else {
+        code = options_.headless ? runHeadless() : runWindowed();
+    }
     log::info("Shutting down");
     log::closeFile();
     return code;
@@ -767,25 +782,29 @@ int App::runWindowed() {
         }
     };
 
-    // Adds a game loaded from outside the Load window (command line, drag and drop) to the
-    // recent-games list, as the Load window does for its own.
-    auto rememberGame = [&](const fs::path& rom) {
-        auto& recent = settings.recent;
-        if (recent.freeze) return;
-        const std::string dir = platform::pathToUtf8(rom.parent_path());
-        const std::string file = platform::pathToUtf8(rom.filename());
-        auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
-            return g.dir == dir && g.file == file;
-        });
-        if (it == recent.games.end()) {
-            it = recent.games.end() - 1;
-            *it = {file.substr(0, 27), dir, file};
-        }
-        std::rotate(recent.games.begin(), it, it + 1);
-    };
-
-    // Loads a game, replacing the current one. Returns false (after reporting) on failure.
+    platform::EdenProcess eden;
+    // Loads a libretro game or starts Eden without replacing the current session.
     auto loadGame = [&](const fs::path& requested) {
+        if (eden.active()) return false;
+        if (usesEden(options_, requested)) {
+            if (options_.frames > 0 || options_.printHash) {
+                showError(options_, kEdenWindowedOnly);
+                return false;
+            }
+            if (auto error = eden.start(platform::pathFromUtf8(settings.paths.eden), requested);
+                !error.empty()) {
+                showError(options_, error);
+                return false;
+            }
+            log::info("Launched Eden for {}", platform::pathToUtf8(requested));
+            if (life.state() == AppState::Running) {
+                life.transition(AppState::PausedGUI, "Eden launched");
+                showGui();
+            }
+            input.releaseAll();
+            input.clearTaps();
+            return true;
+        }
         std::error_code ec;
         const fs::path rom = emu::preferCueSheet(fs::absolute(requested, ec).lexically_normal());
         const auto reportError = [&](const std::string& error) {
@@ -994,8 +1013,12 @@ int App::runWindowed() {
 
     if (options_.romPath) {
         if (loadGame(*options_.romPath)) {
-            rememberGame(fs::absolute(*options_.romPath));
-        } else if (options_.frames > 0) {
+            gui.rememberGame(fs::absolute(*options_.romPath));
+            if (eden.active()) {
+                showGui();
+                configurePacing();
+            }
+        } else if (options_.frames > 0 || usesEden(options_, *options_.romPath)) {
             return 1;
         } else if (!gui.isOpen(gui::WindowId::Bios)) {
             gui.openWindow(gui::WindowId::Load);
@@ -1178,9 +1201,32 @@ int App::runWindowed() {
     while (running) {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
-        if (minimized && SDL_WaitEvent(&event)) SDL_PushEvent(&event);
+        if (minimized && (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
+            SDL_PushEvent(&event);
+        }
 
         while (SDL_PollEvent(&event)) {
+            if (eden.active()) {
+                // Keep window lifecycle and controller connections current, but do not send
+                // gameplay or menu input to retroZ while the external emulator is running.
+                switch (event.type) {
+                case SDL_EVENT_GAMEPAD_ADDED:
+                case SDL_EVENT_GAMEPAD_REMOVED: input.handleEvent(event); continue;
+                case SDL_EVENT_QUIT:
+                case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                case SDL_EVENT_WINDOW_MINIMIZED:
+                case SDL_EVENT_WINDOW_RESTORED:
+                case SDL_EVENT_WINDOW_SHOWN:
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+                case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                case SDL_EVENT_SYSTEM_THEME_CHANGED: break;
+                default: continue;
+                }
+            }
             if (event.type == SDL_EVENT_KEY_DOWN && fullscreenShortcut(event.key)) {
                 if (!event.key.repeat) {
                     actions.onFullscreen();
@@ -1204,12 +1250,13 @@ int App::runWindowed() {
                 const float y = (motion ? event.motion.y : event.button.y) * density;
                 input.setPointer(input::pointerAt(gameRect, x, y, pointerDown));
             }
-            if (guiWasVisible) {
+            if (guiWasVisible && !eden.active()) {
                 handleGuiEvent(event);
                 if (!running) break;
             }
             switch (event.type) {
             case SDL_EVENT_QUIT:
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 life.transition(AppState::Shutdown, "window closed");
                 running = false;
                 break;
@@ -1238,7 +1285,7 @@ int App::runWindowed() {
             case SDL_EVENT_DROP_FILE:
                 if (event.drop.data) {
                     const fs::path rom = platform::pathFromUtf8(event.drop.data);
-                    if (loadGame(rom)) rememberGame(fs::absolute(rom));
+                    if (loadGame(rom)) gui.rememberGame(fs::absolute(rom));
                 }
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -1282,6 +1329,20 @@ int App::runWindowed() {
             if (!life.guiVisible() && cursorHidden) {
                 cursorHidden = false;
                 SDL_ShowCursor();
+            }
+        }
+        if (const auto code = eden.pollExit()) {
+            input.releaseAll();
+            input.clearTaps();
+            pointerDown = false;
+            backgroundPaused = settings.options.pauseInBackground &&
+                               !(SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_INPUT_FOCUS);
+            nextFrameNs = SDL_GetTicksNS();
+            if (*code == 0) {
+                log::info("Eden exited normally");
+            } else {
+                log::error("Eden exited with status {}", *code);
+                gui.showMessage("EDEN EXITED WITH AN ERROR.");
             }
         }
         if (!running || minimized) continue;

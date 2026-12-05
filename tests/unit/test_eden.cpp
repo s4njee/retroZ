@@ -1,0 +1,133 @@
+#include "TestUtil.h"
+#include "platform/Eden.h"
+#include "platform/Platform.h"
+#include "systems/Systems.h"
+#include "util/File.h"
+
+#include <doctest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <thread>
+
+namespace fs = std::filesystem;
+namespace platform = retroz::platform;
+using retroz::test::TempDir;
+
+namespace {
+
+void makeExecutable(const fs::path& path, const std::string& content) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << content;
+    fs::permissions(path, fs::perms::owner_exec, fs::perm_options::add);
+}
+
+} // namespace
+
+TEST_CASE("Switch extensions are recognized without adding a libretro system") {
+    for (const auto* name : {"game.xci", "GAME.NSP", "Homebrew.NrO"}) {
+        const auto ext = retroz::file::extensionLower(name);
+        CHECK(retroz::systems::isSwitchExtension(ext));
+        CHECK(retroz::systems::forExtension(ext) == nullptr);
+    }
+    for (const auto* name : {"game.xci.zip", "archive.nsz", "disk.iso", "no_extension"}) {
+        CHECK_FALSE(retroz::systems::isSwitchExtension(retroz::file::extensionLower(name)));
+    }
+}
+
+TEST_CASE("Eden executable lookup honors settings, the local install, then PATH") {
+    if (platform::currentOs() != platform::Os::Linux) return;
+    TempDir temp;
+    const auto configured = temp / "custom install/eden";
+    const auto home = temp / "home";
+    const auto local = home / ".local/bin/eden";
+    const auto path = temp / "other bin/eden";
+    const auto search =
+        platform::pathToUtf8(temp / "not here") + ":" + platform::pathToUtf8(path.parent_path());
+    makeExecutable(configured, "#!/bin/sh\n");
+    makeExecutable(local, "#!/bin/sh\n");
+    makeExecutable(path, "#!/bin/sh\n");
+    CHECK(platform::findEden(configured, home, search).path == configured);
+    CHECK(platform::findEden({}, home, search).path == local);
+    fs::remove(local);
+    CHECK(platform::findEden({}, home, search).path == path);
+    const auto missing = temp / "missing configured executable";
+    const auto bad = platform::findEden(missing, home, search);
+    CHECK(bad.path.empty()); // An explicit path never falls through to another emulator.
+    CHECK(bad.error.find(platform::pathToUtf8(missing)) != std::string::npos);
+    fs::permissions(path, fs::perms::owner_exec, fs::perm_options::remove);
+    const auto absent = platform::findEden({}, home, search);
+    CHECK(absent.path.empty());
+    CHECK(absent.error.find("tools/install-eden.py") != std::string::npos);
+    CHECK(absent.error.find(platform::pathToUtf8(local)) != std::string::npos);
+}
+
+TEST_CASE("Eden gets a single absolute game argument and only one child runs at a time") {
+    if (platform::currentOs() == platform::Os::Windows) return;
+    using namespace std::chrono_literals;
+    TempDir temp;
+    const auto executable = temp / "fake emulator/eden";
+    const auto game = temp / platform::pathFromUtf8("遊び ; \"$(false)\".NRO");
+    std::ofstream(game) << "fixture";
+    makeExecutable(executable, "#!/bin/sh\n"
+                               "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n"
+                               "printf '%s' \"$2\" > \"$2.args\"\n"
+                               "for i in 1 2 3 4 5; do\n"
+                               "    [ ! -f \"$2.done\" ] || exit 23\n"
+                               "    sleep 1\n"
+                               "done\n"
+                               "exit 98\n");
+    platform::EdenProcess child;
+    CHECK(child.start(executable, temp / "missing.xci").find("Switch file not found") !=
+          std::string::npos);
+    CHECK_FALSE(child.active());
+    REQUIRE(child.start(executable, game).empty());
+    CHECK(child.active());
+    CHECK_FALSE(child.start(executable, game).empty());
+    CHECK_FALSE(child.pollExit());
+    std::ofstream(game.string() + ".done").put('\n');
+    std::optional<int> code;
+    for (auto deadline = std::chrono::steady_clock::now() + 4s;
+         !code && std::chrono::steady_clock::now() < deadline;) {
+        code = child.pollExit();
+        if (!code) std::this_thread::sleep_for(10ms);
+    }
+    REQUIRE(code.has_value());
+    CHECK(*code == 23);
+    CHECK_FALSE(child.active());
+    std::ifstream args(game.string() + ".args");
+    std::string received;
+    std::getline(args, received);
+    CHECK(received == platform::pathToUtf8(game));
+    makeExecutable(executable, "#!/no/such/interpreter\n");
+    CHECK(child.start(executable, game).find("Could not start Eden") != std::string::npos);
+    CHECK_FALSE(child.active());
+}
+
+TEST_CASE("macOS Eden lookup accepts app bundles and prefers the user's Applications folder") {
+    if (platform::currentOs() != platform::Os::MacOS) return;
+    TempDir temp;
+    const auto custom = temp / "custom install/eden.app";
+    const auto home = temp / "home";
+    const auto system = temp / "system Applications";
+    const auto inner = fs::path("Contents/MacOS/eden");
+    const auto userExecutable = home / "Applications/eden.app" / inner;
+    const auto systemExecutable = system / "eden.app" / inner;
+    const auto onPath = temp / "tools/eden";
+    const auto search = platform::pathToUtf8(onPath.parent_path());
+    for (const auto& exe : {custom / inner, userExecutable, systemExecutable, onPath}) {
+        makeExecutable(exe, "#!/bin/sh\n");
+    }
+    CHECK(platform::findEden(custom, home, search, system).path == custom / inner);
+    CHECK(platform::findEden({}, home, search, system).path == userExecutable);
+    fs::remove(userExecutable);
+    CHECK(platform::findEden({}, home, search, system).path == systemExecutable);
+    fs::remove(systemExecutable);
+    CHECK(platform::findEden({}, home, search, system).path == onPath);
+    const auto missing = temp / "missing.app";
+    const auto result = platform::findEden(missing, home, search, system);
+    CHECK(result.path.empty());
+    CHECK(result.error.find(platform::pathToUtf8(missing)) != std::string::npos);
+}

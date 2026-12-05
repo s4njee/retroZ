@@ -223,6 +223,10 @@ const System* forExtension(std::string_view extension) {
     return nullptr;
 }
 
+bool isSwitchExtension(std::string_view extension) {
+    return extension == "xci" || extension == "nsp" || extension == "nro";
+}
+
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
     if (matches(bytes, 0, "NES\x1A")) return "nes";
     if (matches(bytes, 0, "FDS\x1A")) return "fds";

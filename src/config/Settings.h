@@ -290,6 +290,7 @@ struct Settings {
         std::string screenshots; // SnapPath (empty = <data dir>/screenshots)
         std::string bios;        // the libretro system directory (empty = <data dir>/system)
         std::string cores;       // extra core directory, searched first (empty = none)
+        std::string eden;        // absolute Eden executable or macOS bundle (empty = search)
     } paths;
 
     struct Saves {

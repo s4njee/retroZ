@@ -32,7 +32,7 @@ constexpr int kRowHeight = 7;    // pixels per row
 // Loading a file by name still sniffs whatever it is.
 bool isGameFile(const fs::path& path) {
     const auto ext = file::extensionLower(path);
-    if (ext == "zip" || systems::forExtension(ext)) return true;
+    if (ext == "zip" || systems::forExtension(ext) || systems::isSwitchExtension(ext)) return true;
     return (ext == "bin" || ext == "rom") && !systems::sniffFileExtension(path).empty();
 }
 
@@ -367,26 +367,10 @@ void LoadScreen::changeDir(Gui& gui, const fs::path& dir) {
 }
 
 void LoadScreen::loadFile(Gui& gui, std::size_t index) {
-    const std::string name = list_.names[index];
-    const std::string dir = platform::pathToUtf8(list_.dir);
-    const std::string shown = list_.shown[index].substr(0, 27);
-    if (!gui.host().loadGame(platform::pathFromUtf8(dir) / platform::pathFromUtf8(name))) return;
-    auto& recent = gui.settings().recent;
-    if (!recent.freeze) {
-        // Update or add the recent-games entry, then move it to the top.
-        std::size_t slot = recent.games.size() - 1;
-        const auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
-            return g.file == name && g.dir == dir;
-        });
-        if (it != recent.games.end()) {
-            it->name = shown;
-            slot = static_cast<std::size_t>(it - recent.games.begin());
-        } else {
-            recent.games.back() = {shown, dir, name};
-        }
-        std::rotate(recent.games.begin(), recent.games.begin() + static_cast<long>(slot),
-                    recent.games.begin() + static_cast<long>(slot) + 1);
-    }
+    const auto path = list_.dir / platform::pathFromUtf8(list_.names[index]);
+    const std::string shown = list_.shown[index];
+    if (!gui.host().loadGame(path)) return;
+    gui.rememberGame(path, shown);
     gui.closeWindow(WindowId::Load);
 }
 
@@ -408,13 +392,22 @@ void LoadScreen::enterTyped(Gui& gui) {
         if (p.is_relative()) p = list_.dir / p;
         std::error_code ec;
         const fs::path real = fs::canonical(p, ec);
-        if (!ec) {
-            if (fs::is_directory(real, ec)) {
-                changeDir(gui, real);
-            } else {
-                // A typed file name loads directly, without touching the recent list.
-                gui.host().loadGame(real);
+        if (!ec && fs::is_directory(real, ec)) {
+            changeDir(gui, real);
+            return;
+        }
+        if (systems::isSwitchExtension(file::extensionLower(p))) {
+            // Let the launcher report a missing Switch file instead of opening another entry.
+            // Pass the requested path so a symlink's extension still selects Eden.
+            if (gui.host().loadGame(p)) {
+                gui.rememberGame(p);
+                gui.closeWindow(WindowId::Load);
             }
+            return;
+        }
+        if (!ec) {
+            // A typed libretro file name loads directly, without touching the recent list.
+            gui.host().loadGame(real);
             return;
         }
     }

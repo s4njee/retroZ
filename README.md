@@ -411,6 +411,41 @@ Windows and Intel Macs are still unverified ([plan](docs/dolphin-plan.md), E12.3
 the pin to another Dolphin release, see
 [cores/dolphin/UPDATING.md](cores/dolphin/UPDATING.md).
 
+### Eden on Linux and Apple Silicon macOS
+
+[Eden](https://git.eden-emu.dev/eden-emu/eden) is a standalone Nintendo Switch emulator.
+Unlike Dolphin, it is not a libretro core. retroZ launches it in a separate window. Its source
+is an optional top-level git submodule at `eden/` and is not bundled with retroZ.
+
+Install [Eden's build dependencies](https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/Deps.md),
+then run this from your retroZ checkout:
+
+```bash
+python3 tools/install-eden.py
+retroz /path/to/game.nro
+```
+
+The installer fetches the revision pinned by this checkout and builds it under `build/eden/`.
+It installs under `~/.local` on Linux and as `~/Applications/eden.app` on macOS, without
+`sudo`. For the Mac build, use native Apple Silicon Python, Xcode's macOS SDK, and Homebrew
+LLVM and Qt Charts. Use `--install-to DIR` to choose another location, `--build-dir DIR` to
+move the build tree, or `--jobs N` to limit parallel builds. Use `--fetch-only` to initialize
+the submodule without building it. Run the installer again after a `git pull` that updates
+the Eden pin. A normal retroZ build does not fetch or build Eden.
+
+Open an `.xci`, `.nsp` or `.nro` from LOAD GAME, recent games, drag and drop, or the command
+line. retroZ looks for `~/.local/bin/eden` on Linux and `eden.app` in your Applications folder
+on macOS. See [Eden configuration](docs/config.md#eden) for the full search order and custom
+paths. Close Eden to return to retroZ. If
+you had a libretro game loaded, it is still there, paused. Unzip archives before opening
+their contents. retroZ's overlay, filters, input bindings, savestates, and headless tools
+don't apply to Eden.
+
+Eden handles any keys and firmware a title needs, along with its own controller settings and
+saves. Its normal folders are `~/.config/eden` and `~/.local/share/eden` (or the matching
+XDG locations). Configure Eden in its own window. See [Eden maintenance](docs/eden.md) for the
+pin update and smoke-test commands and [M13](plan-eden.md) for the integration plan.
+
 ### Presets
 
 | Preset | What it builds |

@@ -5,11 +5,10 @@ Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
-loop.nds (Nintendo DS) and loop.dol (GameCube). Each is a valid header plus a single
-branch-to-self instruction (two for the DS: one per CPU). The DS ROM has the logo's fixed
-checksum but no Nintendo logo; melonDS DS boots it directly. The GameCube program also counts
-in RAM, at 0x80400000, so a test can see it run. They are written from scratch for retroZ's
-packaging tests and contain no third-party code or data.
+loop.nds (Nintendo DS), loop.dol (GameCube) and loop.nro (Switch). The DS ROM has the logo's
+fixed checksum but no Nintendo logo; melonDS DS boots it directly. The GameCube program counts
+in RAM at 0x80400000 and the NRO prints a boot marker using OutputDebugString. All are written
+from scratch for retroZ's packaging tests and contain no third-party code or data.
 """
 
 import struct
@@ -117,6 +116,28 @@ def gamecube():
     return bytes(header) + code
 
 
+def switch():
+    """An AArch64 homebrew NRO that proves the guest reached its entry point."""
+    rom = bytearray(0x3000)
+    struct.pack_into("<I", rom, 0, 0x14000020)  # b 0x80 (skip the header)
+    rom[8:16] = b"HOMEBREW"
+    rom[16:20] = b"NRO0"
+    struct.pack_into("<I", rom, 0x18, len(rom))
+    struct.pack_into("<6I", rom, 0x20, 0, 0x1000, 0x1000, 0x1000, 0x2000, 0x1000)
+    message = b"retroZ Eden smoke: guest booted"
+    struct.pack_into(
+        "<6I", rom, 0x80,
+        0x10000100,  # adr x0, 0xA0 (message)
+        0xD2800001 | (len(message) << 5),  # mov x1, message length
+        0xD40004E1,  # svc #0x27 (OutputDebugString)
+        0xD2A01F40,  # mov x0, 250 << 16 (about 16 milliseconds in nanoseconds)
+        0xD4000161,  # svc #0xB (SleepThread)
+        0x17FFFFFE,  # b 0x8c (sleep again)
+    )
+    rom[0xA0:0xA0 + len(message)] = message
+    return bytes(rom)
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
@@ -124,7 +145,8 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
-                       ("loop.gba", gba()), ("loop.nds", nds()), ("loop.dol", gamecube())):
+                       ("loop.gba", gba()), ("loop.nds", nds()), ("loop.dol", gamecube()),
+                       ("loop.nro", switch())):
         (out / name).write_bytes(data)
 
 

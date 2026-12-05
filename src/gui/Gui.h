@@ -126,6 +126,7 @@ public:
     int cheatFocus() const { return cheatFocus_; }
     void setGameInfo(GameInfo info) { gameInfo_ = std::move(info); }
     const GameInfo& gameInfo() const { return gameInfo_; }
+    void rememberGame(const std::filesystem::path& path, std::string_view displayName = {});
 
     // Input, in GUI coordinates (0..255, 0..223).
     void mouseMoved(int x, int y);

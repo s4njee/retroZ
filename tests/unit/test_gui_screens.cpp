@@ -110,6 +110,60 @@ TEST_CASE("Load window lists handheld ROMs and recognizable files with ambiguous
     CHECK(h.settings.recent.games[0].empty());
 }
 
+TEST_CASE("Load window lists Switch files and remembers them only after a successful launch") {
+    retroz::test::TempDir dir;
+    for (const auto* name : {"Card.XCI", "Package.nsp", "Homebrew.NrO", "Not a game.nsz"}) {
+        std::ofstream(dir / name) << "x";
+    }
+    GuiHarness h;
+    h.settings.load.dir = retroz::platform::pathToUtf8(dir.path());
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    REQUIRE(loadScreen(h.g).listing().names.size() == 3);
+    type(h.g, "home");
+    h.host.loadResult = false;
+    h.g.key(GuiKey::Enter);
+    CHECK(h.g.isOpen(WindowId::Load));
+    CHECK(h.settings.recent.games[0].empty());
+    h.host.loadResult = true;
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.loads.size() == 2);
+    CHECK(h.host.loads[1] == dir / "Homebrew.NrO");
+    CHECK(h.settings.recent.games[0].file == "Homebrew.NrO");
+    CHECK_FALSE(h.g.isOpen(WindowId::Load));
+
+    h.g.mouseMoved(8, 8); // recent-games arrow, also available when no menu is open
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    h.g.key(GuiKey::Character, '1');
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.loads.size() == 3);
+    CHECK(h.host.loads.back() == dir / "Homebrew.NrO");
+}
+
+TEST_CASE("Load window forwards a typed Switch path, even when the file is missing") {
+    retroz::test::TempDir dir;
+    std::ofstream(dir / "homebrew.nro") << "x";
+    GuiHarness h;
+    h.settings.load.dir = retroz::platform::pathToUtf8(dir.path());
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    h.host.loadResult = false;
+    type(h.g, "missing.nro");
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.loads.size() == 1);
+    CHECK(h.host.loads[0] == dir / "missing.nro");
+    CHECK(h.g.isOpen(WindowId::Load));
+    CHECK(h.settings.recent.games[0].empty());
+    h.host.loadResult = true;
+    type(h.g, "homebrew.nro");
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.loads.size() == 2);
+    CHECK(h.host.loads[1] == dir / "homebrew.nro");
+    CHECK(h.settings.recent.games[0].file == "homebrew.nro");
+    CHECK_FALSE(h.g.isOpen(WindowId::Load));
+}
+
 TEST_CASE("CHIP CFG stays in the menu and is inactive for a known non-SNES game") {
     GuiHarness h;
     h.g.setGameInfo({"mGBA", "", "", "Game Boy Advance", retroz::systems::SystemId::GBA});

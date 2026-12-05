@@ -31,6 +31,9 @@ std::span<const System> all();
 // The system a lowercase file extension belongs to, or nullptr.
 const System* forExtension(std::string_view extension);
 
+// Switch titles are passed to Eden, not registered as a libretro system.
+bool isSwitchExtension(std::string_view extension); // lowercase, without dot
+
 // Canonical core extension for a recognizable ROM or disc header, or empty. Expects at most
 // kHeaderBytes from the start of the file, so callers needn't load the whole ROM to sniff it.
 inline constexpr std::size_t kHeaderBytes = 0x10200;
