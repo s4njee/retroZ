@@ -430,6 +430,22 @@ TEST_CASE("golden: CONFIG and MISC windows") {
     }
 }
 
+TEST_CASE("golden: VIDEO shader parameters") {
+    GuiHarness h;
+    h.settings.video.shaderPreset = "crt-royale.slangp";
+    h.host.shaderParams = {
+        {"MASK", "Mask Strength", 2, 0, 4, 0.5, 2, 2},
+        {"SCANLINE", "Scanline Strength", 0.5, 0, 1, 0.25, 0.75, 0.5},
+    };
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    h.g.render();
+    retroz::test::checkGolden("window_video_shader", h.g.frame());
+}
+
 TEST_CASE("golden: CORE OPTIONS window") {
     const retro_variable vars[] = {
         {"snes9x_region", "Console Region; auto|ntsc|pal"},

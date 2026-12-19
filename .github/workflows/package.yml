@@ -52,6 +52,7 @@ jobs:
       - name: Build, test and package
         env:
           APPIMAGE_NAME: ${{ steps.name.outputs.name }}
+          WITH_SHADER_RUNTIME: 1
         run: packaging/linux/build-in-container.sh out
 
       - name: Checksum

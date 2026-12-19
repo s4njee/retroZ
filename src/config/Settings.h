@@ -272,6 +272,7 @@ struct Settings {
         bool keep43 = true;         // Keep4_3Ratio
         bool integerScale = false;
         video::FilterOptions effects;
+        std::string shaderPreset; // UTF-8 path to the global .slangp selection
         bool bilinear = false; // BilinearFilter
     } video;
 

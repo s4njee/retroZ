@@ -594,6 +594,48 @@ TEST_CASE("video controls select filters, strengths and the native 6x preset") {
     CHECK(h.settings.video.integerScale);
 }
 
+TEST_CASE("VIDEO's SHADER tab browses presets and edits their parameters") {
+    retroz::test::TempDir folder;
+    fs::create_directory(folder / "Presets");
+    std::ofstream(folder / "Presets" / "CRT.SLANGP") << "shaders = 1";
+    std::ofstream(folder / "Presets" / "ignore.txt") << "not a preset";
+
+    GuiHarness h;
+    h.host.shaderDir = folder.path();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    clickIn(h.g, WindowId::Video, 131, 16);
+    h.g.key(GuiKey::Enter); // LOAD PRESET
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Enter); // Presets directory
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down); // ignore.txt isn't selectable
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.shaderLoads.size() == 1);
+    CHECK(h.host.shaderLoads[0] == folder / "Presets" / "CRT.SLANGP");
+
+    h.host.shaderParams.push_back({"MASK", "Mask strength", 2, 0, 4, 0.5, 2, 2});
+    h.g.key(GuiKey::Right);
+    CHECK(h.host.shaderParams[0].value == 2.5f);
+    clickIn(h.g, WindowId::Video, 143, 173);
+    CHECK(h.host.shaderParams[0].value == 4.0f);
+    clickIn(h.g, WindowId::Video, 175, 172);
+    CHECK(h.host.shaderParams[0].value == 2.0f);
+    clickIn(h.g, WindowId::Video, 160, 190);
+    CHECK(h.host.shaderSaves == 1);
+    clickIn(h.g, WindowId::Video, 190, 35);
+    REQUIRE(h.host.shaderLoads.size() == 2);
+    CHECK(h.host.shaderLoads.back().empty());
+
+    h.g.key(GuiKey::Enter);
+    h.g.key(GuiKey::Escape);
+    CHECK(h.g.isOpen(WindowId::Video)); // back from file list, not out of VIDEO
+    h.settings.video.shaderPreset = "test.slangp";
+    clickIn(h.g, WindowId::Video, 60, 16);
+    clickIn(h.g, WindowId::Video, 130, 39); // NTSC and external presets are exclusive
+    CHECK(h.settings.video.shaderPreset.empty());
+}
+
 TEST_CASE("CORE OPTIONS: arrows step a value through the host") {
     const retro_variable vars[] = {
         {"x_region", "Region; auto|ntsc|pal"}, {"x_speed", "Speed; 1|2"}, {nullptr, nullptr}};

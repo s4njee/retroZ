@@ -54,17 +54,22 @@ void selectFilter(config::Settings::Video& video, Filter filter) {
     video.effects.filter = filter;
     if (filter != Filter::None) {
         video.effects.scanlines = Scanlines::None;
+        video.shaderPreset.clear();
     }
     if (filter == Filter::Ntsc) video.bilinear = false;
 }
 
 void selectScanlines(config::Settings::Video& video, Scanlines strength) {
     video.effects.scanlines = strength;
-    if (strength != Scanlines::None) video.effects.filter = Filter::None;
+    if (strength != Scanlines::None) {
+        video.effects.filter = Filter::None;
+        video.shaderPreset.clear();
+    }
 }
 
 void toggleInterpolation(config::Settings::Video& video) {
     video.bilinear = !video.bilinear;
+    if (video.bilinear) video.shaderPreset.clear();
     if (video.bilinear && video.effects.filter == Filter::Ntsc) {
         video.effects.filter = Filter::None;
     }
@@ -76,14 +81,19 @@ void VideoScreen::opened(Gui& gui) {
     // GUITryMenuItem: the cursor starts on the current mode.
     const auto current = std::ranges::find(kModeOrder, gui.settings().video.mode);
     cursor_ = static_cast<int>(current - kModeOrder.begin());
+    browseShaders_ = false;
     view_ = kModeCount > kModeRows ? std::min(cursor_, kModeCount - kModeRows) : 0;
 }
 
 void VideoScreen::draw(Gui& gui, Painter& p) {
     const auto& v = gui.settings().video;
-    static constexpr std::array<std::string_view, 3> kTabs{"MODES", "FILTERS", "3D"};
+    static constexpr std::array<std::string_view, 4> kTabs{"MODES", "FILTERS", "3D", "SHADER"};
     p.tabs(kTabs, tab_);
     const auto base = ButtonTone::Standard;
+    if (tab_ == 3) {
+        drawShader(gui, p);
+        return;
+    }
     if (tab_ == 2) {
         drawResolution(gui, p);
         return;
@@ -149,6 +159,11 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     if (inArea(x, y, 1, 11, 38, 22)) tab_ = 0;
     if (inArea(x, y, 41, 11, 90, 22)) tab_ = 1;
     if (inArea(x, y, 93, 11, 112, 22)) tab_ = 2; // retroZ's 3D tab, after FILTERS
+    if (inArea(x, y, 115, 11, 157, 22)) tab_ = 3;
+    if (tab_ == 3) {
+        clickShader(gui, x, y);
+        return;
+    }
     if (tab_ == 2) {
         clickResolution(gui, x, y);
         return;
@@ -184,7 +199,10 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     for (std::size_t i = 0; i < kScanlines.size(); ++i) {
         if (hitsRadio(x, y, 18 + 50 * static_cast<int>(i), 87)) selectScanlines(v, kScanlines[i]);
     }
-    if (hitsCheckbox(x, y, 18, 115)) v.effects.grayscale = !v.effects.grayscale;
+    if (hitsCheckbox(x, y, 18, 115)) {
+        v.effects.grayscale = !v.effects.grayscale;
+        if (v.effects.grayscale) v.shaderPreset.clear();
+    }
     if (hitsCheckbox(x, y, 18, 145)) v.vsync = !v.vsync;
     if (v.vsync && hitsCheckbox(x, y, 128, 145)) v.adaptiveSync = !v.adaptiveSync;
     if (hitsCheckbox(x, y, 18, 175)) v.keep43 = !v.keep43;
@@ -195,6 +213,10 @@ void VideoScreen::click(Gui& gui, int x, int y) {
 void VideoScreen::drag(Gui& gui, int x, int y) { click(gui, x, y); }
 
 void VideoScreen::buttonReleased(Gui& gui, int button) {
+    if (button >= 20 && button <= 24) {
+        shaderButton(gui, button);
+        return;
+    }
     if (button != 4) return;
     // GUIProcVideo: switch to the highlighted mode.
     auto& v = gui.settings().video;
@@ -209,7 +231,12 @@ void VideoScreen::buttonReleased(Gui& gui, int button) {
 
 void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     if (key == GuiKey::Tab) {
-        tab_ = (tab_ + 1) % 3;
+        tab_ = (tab_ + 1) % 4;
+        browseShaders_ = false;
+        return;
+    }
+    if (tab_ == 3) {
+        keyShader(gui, key, upper);
         return;
     }
     if (tab_ == 2) {
@@ -231,7 +258,10 @@ void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     case 'N':
         selectFilter(v, v.effects.filter == Filter::Ntsc ? Filter::None : Filter::Ntsc);
         break;
-    case 'G': v.effects.grayscale = !v.effects.grayscale; break;
+    case 'G':
+        v.effects.grayscale = !v.effects.grayscale;
+        if (v.effects.grayscale) v.shaderPreset.clear();
+        break;
     default: return;
     }
     gui.host().settingsChanged();

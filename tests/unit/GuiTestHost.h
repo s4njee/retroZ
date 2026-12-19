@@ -19,6 +19,18 @@ struct FakeHost final : gui::GuiHost {
     bool loadResult = true;
     std::vector<std::filesystem::path> loads;
     std::vector<std::string> urls;
+    std::filesystem::path shaderDir;
+    std::vector<std::filesystem::path> shaderLoads;
+    std::vector<video::ShaderParameter> shaderParams;
+    int shaderSaves = 0;
+    std::filesystem::path shaderDirectory() override { return shaderDir; }
+    void loadShader(const std::filesystem::path& path) override { shaderLoads.push_back(path); }
+    std::span<const video::ShaderParameter> shaderParameters() override { return shaderParams; }
+    void setShaderParameter(std::size_t i, float value) override {
+        shaderParams.at(i).value = value;
+    }
+    void saveShader() override { ++shaderSaves; }
+
     void resumeGame() override { ++resumes; }
     void quit() override { ++quits; }
     void resetGame() override { ++resets; }

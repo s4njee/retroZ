@@ -7,6 +7,7 @@
 # core came from inside the AppImage. Uses --appimage-extract-and-run, so FUSE is not needed
 # (containers have none). Config and saves go to a temporary XDG_DATA_HOME. With a display
 # (DISPLAY or WAYLAND_DISPLAY set), it also opens the GUI window for 60 frames.
+# Set RETROZ_SMOKE_SHADER=1 when this AppImage includes the optional shader runtime.
 set -euo pipefail
 
 APPIMAGE=$(realpath "$1")
@@ -46,6 +47,21 @@ if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     else
         echo "FAIL GUI window" >&2
         cat "$WORK/gui.log" >&2
+        status=1
+    fi
+fi
+
+if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 ]]; then
+    mkdir -p "$XDG_DATA_HOME/retroZ/retroZ"
+    printf '[video]\nshader_preset = %s\n' "$SOURCE_DIR/tests/data/slang/test.slangp" \
+        >"$XDG_DATA_HOME/retroZ/retroZ/retroz.cfg"
+    log="$WORK/shader.log"
+    if "$APPIMAGE" --frames 30 --verbose "$WORK/roms/loop.sfc" >"$log" 2>&1 &&
+        grep -Fq "Loaded shader preset" "$log" && ! grep -Fq "Shader preset:" "$log"; then
+        echo "ok   bundled shader runtime"
+    else
+        echo "FAIL bundled shader runtime" >&2
+        cat "$log" >&2
         status=1
     fi
 fi

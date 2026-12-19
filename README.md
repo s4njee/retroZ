@@ -236,6 +236,10 @@ All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) th
 
 Display modes are 1×–6× native windows and ratio-preserving or stretched fullscreen. SNES and NES use 4:3 aspect correction (toggle **USE 4:3 RATIO**); handhelds use square pixels with integer scaling by default. Filters can apply to the GUI as well (FILTERED GUI), the way ZSNES drew it. Details: [docs/config.md](docs/config.md#video) and [docs/zsnes-reference/video-filters.md](docs/zsnes-reference/video-filters.md).
 
+RetroArch `.slangp` presets are available under **VIDEO → SHADER**, including a starter set
+with CRT-Royale, LCD3x, xBRZ and ScaleFX. See the [shader preset guide](docs/shaders.md) for
+the optional runtime, tuning and saved overrides.
+
 ## Patches (translations and hacks)
 
 Put the patch next to the game with the same name, and load the game as usual:
@@ -269,6 +273,7 @@ Everything retroZ writes goes in one per-user data folder:
 | Path | Contents |
 |---|---|
 | `retroz.cfg` | Settings (written on exit and by MISC → SAVE CFG) |
+| `shaders/` | Starter presets, personal presets, and saved tuning overrides |
 | `retroz.log` | Log of the last run |
 | `saves/` | Battery saves, savestates and cheats; NES and handheld battery saves in `nes/`, `gb/`, `gbc/`, `gba/` subfolders |
 | `games/` | Per-game input bindings |
