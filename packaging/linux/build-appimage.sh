@@ -52,7 +52,6 @@ install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
 
 install -Dm644 "$HERE/retroz.desktop" "$APPDIR/usr/share/applications/retroz.desktop"
 install -Dm644 "$HERE/retroz.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/retroz.png"
-install -Dm644 "$HERE/retroz.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/retroz.svg"
 cp "$HERE/retroz.desktop" "$HERE/retroz.png" "$APPDIR/"
 ln -s retroz.png "$APPDIR/.DirIcon"
 ln -s usr/bin/retroz "$APPDIR/AppRun"

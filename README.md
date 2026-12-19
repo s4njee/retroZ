@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packaging/linux/retroz.svg" width="96" alt="retroZ icon">
+<img src="packaging/linux/retroz.png" width="96" alt="retroZ icon">
 
 # retroZ
 

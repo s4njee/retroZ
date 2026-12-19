@@ -28,6 +28,7 @@ trap 'rm -rf "$stage"' EXIT
 bundle="$stage/retroZ.app"
 contents="$bundle/Contents"
 iconset="$stage/retroZ.iconset"
+icon="$repo/assets/retroz-icon.png"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
 install -m 755 "$binary" "$contents/MacOS/retroz"
 install -m 644 "$repo/LICENSE" "$contents/Resources/LICENSE.txt"
@@ -48,10 +49,10 @@ Path(output).write_bytes(plistlib.dumps(dict(
 PY
 
 for side in 16 32 128 256 512; do
-    sips -z "$side" "$side" "$repo/packaging/linux/retroz.png" \
+    sips -z "$side" "$side" "$icon" \
         --out "$iconset/icon_${side}x${side}.png" >/dev/null
     double=$((side * 2))
-    sips -z "$double" "$double" "$repo/packaging/linux/retroz.png" \
+    sips -z "$double" "$double" "$icon" \
         --out "$iconset/icon_${side}x${side}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/retroZ.icns"
