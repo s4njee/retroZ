@@ -199,6 +199,7 @@ void Session::unload() {
     hwRequested_ = false;
     hwFrame_ = false;
     hwStale_ = false;
+    refreshDolphinTiming_ = false;
     releaseContent(content_);
     content_ = Content{};
     system_ = nullptr;
@@ -221,8 +222,23 @@ void Session::unload() {
 
 void Session::runFrame() {
     if (!loaded()) return;
-    inCoreContext([&] { core_->api().run(); });
+    inCoreContext([&] {
+        core_->api().run();
+        if (std::exchange(refreshDolphinTiming_, false)) {
+            retro_system_av_info info{};
+            core_->api().get_system_av_info(&info);
+            updateTiming({info.timing.fps, avInfo_.timing.sample_rate});
+        }
+    });
     ++frameCount_;
+}
+
+void Session::updateTiming(retro_system_timing timing) {
+    const auto previous = std::exchange(avInfo_.timing, timing);
+    const bool sampleRateChanged = previous.sample_rate != timing.sample_rate;
+    if (previous.fps == timing.fps && !sampleRateChanged) return;
+    log::info("Core changed timing: {:.4f} fps, {:.1f} Hz audio", timing.fps, timing.sample_rate);
+    if (sampleRateChanged && onSampleRateChanged) onSampleRateChanged();
 }
 
 void Session::reset() {
@@ -492,20 +508,23 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         avInfo_.geometry.base_width = g->base_width;
         avInfo_.geometry.base_height = g->base_height;
         avInfo_.geometry.aspect_ratio = g->aspect_ratio;
+        // Dolphin announces some refresh-rate changes (including the one at boot) with
+        // SET_GEOMETRY alone. Read its FPS once retro_run has returned.
+        if (core_ && core_->info().name == "dolphin-emu") refreshDolphinTiming_ = true;
         log::debug("Core geometry: {}x{}, aspect {:.3f}", g->base_width, g->base_height,
                    aspectRatio());
         return true;
     }
-    case envId(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO):
-        avInfo_ = *static_cast<const retro_system_av_info*>(data);
+    case envId(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO): {
+        const auto& info = *static_cast<const retro_system_av_info*>(data);
+        avInfo_.geometry = info.geometry;
         if (hwActive_) {
             hwHost_->resize(std::max(avInfo_.geometry.max_width, avInfo_.geometry.base_width),
                             std::max(avInfo_.geometry.max_height, avInfo_.geometry.base_height));
         }
-        log::info("Core changed timing: {:.4f} fps, {:.1f} Hz audio", avInfo_.timing.fps,
-                  avInfo_.timing.sample_rate);
-        if (onAvInfoChanged) onAvInfoChanged();
+        updateTiming(info.timing);
         return true;
+    }
     case envId(RETRO_ENVIRONMENT_SET_HW_RENDER): {
         auto* request = static_cast<retro_hw_render_callback*>(data);
         const bool gl = request->context_type == RETRO_HW_CONTEXT_OPENGL ||

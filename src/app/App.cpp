@@ -644,6 +644,7 @@ int App::runWindowed() {
                                                                 : gui::WindowButtons::Sdl);
 
     bool vsync = false;
+    double pacedCoreFps = 60.0;
     double frameSeconds = 1.0 / 60.0;
     double presentHz = 60.0;
     std::string_view syncMode = "timer";
@@ -658,6 +659,7 @@ int App::runWindowed() {
 
     auto configurePacing = [&] {
         const double coreFps = session.loaded() ? session.avInfo().timing.fps : 60.0;
+        pacedCoreFps = coreFps;
         const double displayHz = displayRefreshRate(sdl.window);
         session.targetRefreshRate = displayHz;
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
@@ -717,10 +719,7 @@ int App::runWindowed() {
             audio.open(session.avInfo().timing.sample_rate, settings.sound.latencyMs);
         }
     };
-    session.onAvInfoChanged = [&] {
-        configureAudio();
-        configurePacing();
-    };
+    session.onSampleRateChanged = configureAudio;
 
     // Shows the GUI over the current game (or the plain backdrop), as ZSNES's StartGUI did.
     auto showGui = [&] {
@@ -1431,6 +1430,8 @@ int App::runWindowed() {
             if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
                 inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
                              wallClock());
+                // Set the swap interval with the frontend's GL context current.
+                if (session.avInfo().timing.fps != pacedCoreFps) configurePacing();
                 newGameFrame = session.takeFrameUpdated();
                 if (newGameFrame && !session.hardwareFrame()) presenter.upload(session.frame());
                 audio.update();

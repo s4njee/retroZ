@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="retroz-dolphin-smoke-") as scratch:
         work = Path(scratch)
         roms = work / "roms"
-        subprocess.run([sys.executable, ROOT / "tools/make-test-roms.py", roms], check=True)
+        subprocess.run([sys.executable, ROOT / "tools/make-test-roms.py", roms,
+                        "--dolphin-timing-switch"], check=True)
         for system, fixture in (("GameCube", "loop.dol"), ("Wii", "wii-loop.elf")):
             home = work / system
             conf = home / "Library/Application Support/retroZ/retroZ/retroz.cfg"
@@ -52,6 +54,9 @@ def main():
                       "Booting from executable:", f"({system} core dolphin-emu",
                       "\nframes: 300\n")
             missing = [check for check in checks if check not in log]
+            if not re.search(r"Pacing: [^\n]*core 119\.8801 fps\).*?"
+                             r"Pacing: [^\n]*core 59\.9401 fps\)", log, re.DOTALL):
+                missing.append("pacing update from 119.8801 to 59.9401 fps")
             if result.returncode != 0 or missing:
                 print(f"FAIL {system}: exit {result.returncode}, missing {missing}\n{log}",
                       file=sys.stderr)

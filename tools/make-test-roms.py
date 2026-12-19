@@ -2,13 +2,14 @@
 """Write tiny test ROMs that only loop forever, for checking that cores load and run.
 
 Usage:
-    python3 tools/make-test-roms.py OUTPUT_DIR
+    python3 tools/make-test-roms.py OUTPUT_DIR [--dolphin-timing-switch]
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
 loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP)
 and loop.nro (Switch).
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
-The GameCube and Wii programs count in RAM at 0x80400000. The NRO prints a boot marker
+The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
+they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
 using OutputDebugString. All are written
 from scratch for retroZ's packaging tests and contain no third-party code or data.
 """
@@ -97,9 +98,22 @@ def nds():
     return bytes(rom)
 
 
-def gamecube():
-    """A DOL (the GameCube's executable format) that counts in RAM forever."""
-    code = struct.pack(
+def dolphin_loop(timing_switch):
+    code = b""
+    if timing_switch:
+        code = struct.pack(
+            ">9I",
+            0x3C60CC00,  # lis  r3, 0xcc00   (MMIO base)
+            0x38800001,  # li   r4, 1
+            0xB083206C,  # sth  r4, 0x206c(r3)   (54 MHz video clock)
+            0x3CA00200,  # lis  r5, 0x200
+            0x7CA903A6,  # mtctr r5
+            0x60000000,  # delay: nop
+            0x4200FFFC,  #        bdnz delay    (let several video fields elapse)
+            0x38800000,  # li   r4, 0
+            0xB083206C,  # sth  r4, 0x206c(r3)   (27 MHz video clock)
+        )
+    code += struct.pack(
         ">6I",
         0x3C608040,  # lis   r3, 0x8040        r3 = 0x80400000
         0x38800000,  # li    r4, 0
@@ -108,7 +122,12 @@ def gamecube():
         0x4BFFFFF8,  #       b    loop
         0x60000000,  # nop (padding)
     )
-    code = code.ljust(32, b"\0")  # sections are 32-byte aligned
+    return code.ljust((len(code) + 31) & ~31, b"\0")  # sections are 32-byte aligned
+
+
+def gamecube(timing_switch=False):
+    """A DOL (the GameCube's executable format) that counts in RAM forever."""
+    code = dolphin_loop(timing_switch)
     load = 0x80003100  # where homebrew DOLs usually start
     header = bytearray(0x100)
     struct.pack_into(">I", header, 0x00, 0x100)  # text section 0: file offset
@@ -118,10 +137,11 @@ def gamecube():
     return bytes(header) + code
 
 
-def wii():
+def wii(timing_switch=False):
     """A big-endian PowerPC ELF that skips a Wii HID4 marker and runs the DOL loop."""
-    code = struct.pack(">II", 0x48000008, 0x7C13FBA6) + gamecube()[0x100:]
-    addr, text_offset, names_offset, section_offset = 0x80004000, 0x100, 0x140, 0x180
+    code = struct.pack(">II", 0x48000008, 0x7C13FBA6) + dolphin_loop(timing_switch)
+    addr, text_offset, section_offset = 0x80004000, 0x100, 0x180
+    names_offset = 0x160 if timing_switch else 0x140
     elf = bytearray(section_offset + 3 * 40)
     elf[:16] = b"\x7fELF\x01\x02\x01" + bytes(9)
     struct.pack_into(">HHIIIIIHHHHHH", elf, 16, 2, 20, 1, addr, 52, section_offset, 0,
@@ -204,14 +224,16 @@ def switch():
 
 
 def main():
-    if len(sys.argv) != 2:
+    timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
+    if len(sys.argv) != 2 and not timing_switch:
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
-                       ("loop.gba", gba()), ("loop.nds", nds()), ("loop.dol", gamecube()),
-                       ("wii-loop.elf", wii()), ("psp-loop.elf", psp()), ("loop.nro", switch())):
+                       ("loop.gba", gba()), ("loop.nds", nds()),
+                       ("loop.dol", gamecube(timing_switch)), ("wii-loop.elf", wii(timing_switch)),
+                       ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
 
 

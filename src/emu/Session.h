@@ -83,8 +83,8 @@ public:
 
     // Called for every audio batch. May be empty (audio discarded).
     std::function<void(const std::int16_t*, std::size_t frames)> audioSink;
-    // Called when the core changes its timing or sample rate (SET_SYSTEM_AV_INFO).
-    std::function<void()> onAvInfoChanged;
+    // Called when the core changes its sample rate (SET_SYSTEM_AV_INFO).
+    std::function<void()> onSampleRateChanged;
 
     void setInput(InputSource* input) { input_ = input; }
     std::string_view inputLabel(unsigned port, unsigned button) const;
@@ -184,8 +184,10 @@ private:
     Sram sram_;
 
     void applyOptionOverrides();
+    void updateTiming(retro_system_timing timing);
 
     retro_system_av_info avInfo_{};
+    bool refreshDolphinTiming_ = false;
     video::PixelFormat pixelFormat_ = video::PixelFormat::RGB1555;
     mutable video::Frame frame_;
     bool frameUpdated_ = false;
