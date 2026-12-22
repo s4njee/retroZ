@@ -68,9 +68,10 @@ TEST_CASE("slang starter collection loads and draws with the desktop OpenGL runt
     video::ShaderPreset shader(retroz::platform::pathFromUtf8(runtime));
     video::Presenter presenter;
     presenter.upload({64, 64, std::vector<std::uint32_t>(64 * 64, 0xFF808080u)});
-    for (const char* name :
+    for (const char* preset :
          {"crt/crt-royale.slangp", "handheld/lcd3x.slangp",
           "edge-smoothing/xbrz/xbrz-freescale.slangp", "edge-smoothing/scalefx/scalefx.slangp"}) {
+        const std::string name = preset; // doctest prints a captured const char* as a bool
         CAPTURE(name);
         const auto loaded = shader.load(fs::path(RETROZ_STARTER_SHADER_DIR) / name);
         INFO(loaded);
