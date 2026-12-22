@@ -54,6 +54,7 @@ add_executable(retroz_tests
     unit/test_savestate.cpp
     unit/test_speed.cpp
     unit/test_session.cpp
+    unit/test_shader_override.cpp
     unit/test_sram.cpp
     unit/test_systems.cpp
     unit/test_viewport.cpp
@@ -69,12 +70,14 @@ retroz_set_warnings(retroz_tests)
 
 add_test(NAME unit COMMAND retroz_tests)
 
-add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp)
+add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp shader_preset_gl.cpp)
 target_link_libraries(retroz_gl_tests PRIVATE retroz_lib retroz::doctest)
 target_include_directories(retroz_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/unit")
 target_compile_definitions(retroz_gl_tests PRIVATE
     RETROZ_GLCORE_PATH="$<TARGET_FILE:retroz_glcore>"
+    RETROZ_SLANG_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/slang"
+    RETROZ_STARTER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/presets"
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
 add_dependencies(retroz_gl_tests retroz_glcore retroz_testcore)
 retroz_set_warnings(retroz_gl_tests)

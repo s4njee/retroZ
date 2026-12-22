@@ -2,10 +2,14 @@
 #include "GlTestEnv.h"
 #include "TestUtil.h"
 #include "emu/Session.h"
+#include "platform/Platform.h"
 #include "util/File.h"
 #include "video/Filters.h"
 #include "video/HwRenderer.h"
 #include "video/Presenter.h"
+#include "video/ShaderPreset.h"
+
+#include <SDL3/SDL_stdinc.h>
 
 #include <doctest.h>
 #include <glad/gl.h>
@@ -101,4 +105,28 @@ TEST_CASE("without a GL host, a GL-only core fails to load instead of crashing")
     emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
     CHECK_FALSE(session.load(RETROZ_GLCORE_PATH, rom).empty());
     CHECK_FALSE(session.loaded());
+}
+
+TEST_CASE("slang draws the hardware core's resolved texture with its original orientation") {
+    const char* runtime = SDL_getenv("RETROZ_TEST_LIBRASHADER_DIR");
+    if (!runtime || !*runtime) return;
+    HwGame g;
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    video::ShaderPreset shader(retroz::platform::pathFromUtf8(runtime));
+    const auto loaded = shader.load(std::filesystem::path(RETROZ_SLANG_TEST_DIR) / "test.slangp");
+    INFO(loaded);
+    REQUIRE(loaded.empty());
+    for (std::size_t i = 1; i <= 2; ++i) {
+        g.session.runFrame();
+        REQUIRE(g.session.hardwareFrame());
+        std::string error;
+        CHECK(shader.render(g.hw.texture(), 32, 24, i, 60.0f, false, error).valid());
+        INFO(error);
+        REQUIRE(error.empty());
+        const auto image = shader.readOutput();
+        REQUIRE(image.width == 32);
+        CHECK(image.at(10, 2) == kGreen);
+        CHECK(image.at(10, 20) == kRed);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 }

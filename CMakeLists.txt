@@ -114,6 +114,7 @@ add_library(retroz_lib STATIC
     src/gui/screens/StateScreens.cpp
     src/gui/themes/BlackbirdTheme.cpp
     src/gui/screens/VideoScreen.cpp
+    src/gui/screens/VideoShaderTab.cpp
     src/input/Binding.cpp
     src/input/Hotkeys.cpp
     src/input/InputManager.cpp
@@ -132,6 +133,7 @@ add_library(retroz_lib STATIC
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp
     src/video/Presenter.cpp
+    src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
 )
 target_include_directories(retroz_lib PUBLIC
@@ -139,6 +141,7 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
+target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
 target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
@@ -163,6 +166,14 @@ set_source_files_properties(src/emu/CoreAssets.cpp PROPERTIES COMPILE_DEFINITION
 # retroz: the application.
 # ---------------------------------------------------------------------------
 add_executable(retroz src/main.cpp)
+file(GLOB_RECURSE RETROZ_SHADER_ASSETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets/*")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets"
+            "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
+    DEPENDS ${RETROZ_SHADER_ASSETS} VERBATIM)
+add_custom_target(retroz_shader_assets DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp")
+add_dependencies(retroz retroz_shader_assets)
 target_link_libraries(retroz PRIVATE retroz_lib)
 retroz_set_warnings(retroz)
 

@@ -111,6 +111,7 @@ void visit(S& s, V&& v) {
     v.integer("video", "gamma", vi.effects.gamma, 0, 15);
     v.boolean("video", "grayscale", vi.effects.grayscale);
     v.boolean("video", "bilinear", vi.bilinear);
+    v.string("video", "shader_preset", vi.shaderPreset);
 
     auto& so = s.sound;
     v.boolean("sound", "enabled", so.enabled);

@@ -20,6 +20,7 @@
 #include "video/Filters.h"
 #include "video/HwRenderer.h"
 #include "video/Presenter.h"
+#include "video/ShaderPreset.h"
 #include "video/Viewport.h"
 
 #include <SDL3/SDL.h>
@@ -66,7 +67,7 @@ bool usesEden(const Options& options, const fs::path& path) {
 }
 
 constexpr auto kEdenWindowedOnly = "Eden runs in its own window and does not support retroZ's "
-                                  "--headless, --frames or --hash options.";
+                                   "--headless, --frames or --hash options.";
 
 // SDL subsystems, window and GL context, released in reverse order.
 struct SdlSession {
@@ -192,6 +193,20 @@ struct GuiActions final : gui::GuiHost {
     std::function<int()> stateSlotFn;
     std::function<void(int)> setStateSlotFn;
     std::function<void()> onSaveState, onLoadState;
+    std::function<fs::path()> shaderDirFn;
+    std::function<void(const fs::path&)> onLoadShader;
+    std::function<void(std::size_t, float)> onShaderParameter;
+    std::function<void()> onSaveShader;
+    video::ShaderPreset* shader = nullptr;
+    fs::path shaderDirectory() override { return shaderDirFn(); }
+    void loadShader(const fs::path& path) override { onLoadShader(path); }
+    std::span<const video::ShaderParameter> shaderParameters() override {
+        return shader->parameters();
+    }
+    void setShaderParameter(std::size_t index, float value) override {
+        onShaderParameter(index, value);
+    }
+    void saveShader() override { onSaveShader(); }
     InGame* game = nullptr; // cheats
     std::vector<emu::Cheat>* cheats() override { return game ? &game->cheats() : nullptr; }
     void cheatsChanged() override {
@@ -620,6 +635,7 @@ int App::runWindowed() {
         return 1;
     }
     video::FilterPipeline filters;
+    video::ShaderPreset shader(dataDir_);
     // Hardware-rendering cores (PSX, N64) draw in a GL context of their own (video/HwRenderer).
     // Declared before the session, so the session unloads its core first.
     video::HwRenderer hw(sdl.window, sdl.glContext);
@@ -639,6 +655,7 @@ int App::runWindowed() {
     SpeedMeter speed;
 
     GuiActions actions;
+    actions.shader = &shader;
     gui::Gui gui(actions, settings,
                  platform::currentOs() == platform::Os::Windows ? gui::WindowButtons::Windows
                                                                 : gui::WindowButtons::Sdl);
@@ -721,6 +738,8 @@ int App::runWindowed() {
     };
     session.onSampleRateChanged = configureAudio;
 
+    std::uint64_t backdropShaderRevision = 0;
+
     // Shows the GUI over the current game (or the plain backdrop), as ZSNES's StartGUI did.
     auto showGui = [&] {
         speed.pause();
@@ -738,6 +757,7 @@ int App::runWindowed() {
             backdropMode =
                 loadedSystem->handheld() ? video::ScaleMode::Integer : video::ScaleMode::AspectFit;
         }
+        backdropShaderRevision = 0;
         gui.open(session.loaded() ? &session.frame() : nullptr, session.loaded(), backdropMode);
     };
 
@@ -855,6 +875,7 @@ int App::runWindowed() {
         audio.close();
         session.unload();
         presenter.clear();
+        shader.resetStream();
         // A game's own input settings replace the global ones while it is loaded.
         settings.input = globalInput;
         editingGameInput = false;
@@ -924,6 +945,7 @@ int App::runWindowed() {
     actions.onReset = [&] {
         log::info("Reset (GAME > RESET)");
         session.reset();
+        shader.resetStream();
         resumeGame();
     };
     // VIDEO CONFIG's mode: a window of a given size, or fullscreen.
@@ -1179,6 +1201,103 @@ int App::runWindowed() {
         }
     };
     video::Frame osdFrame;
+    const auto tunedDir = dataDir_.empty() ? fs::path{} : dataDir_ / "shaders" / "tuned";
+    const auto showShaderError = [&](const std::string& error) {
+        log::warn("Shader preset: {}", error);
+        // librashader errors may include an entire GLSL diagnostic. Show the first useful
+        // line in the OSD, and keep the complete diagnostic in the log.
+        std::string_view line(error);
+        line.remove_prefix(std::min(line.find_first_not_of(" \t\r\n"), line.size()));
+        if (const auto diagnostic = line.find("ERROR: "); diagnostic != std::string_view::npos)
+            line.remove_prefix(diagnostic + sizeof("ERROR: ") - 1);
+        line = line.substr(0, std::min(line.find_first_of("\r\n"), line.find("\\n")));
+        const auto message = std::format("SHADER: {}", line);
+        if (life.guiVisible())
+            gui.showMessage(message, 150);
+        else
+            inGame.osd().show(message);
+    };
+    std::string appliedShader;
+    const auto applyShaderSelection = [&] {
+        appliedShader = settings.video.shaderPreset;
+        const auto path = platform::pathFromUtf8(appliedShader);
+        fs::path overlay;
+        if (!path.empty() && !tunedDir.empty()) {
+            const auto tuned = video::shaderOverridePath(tunedDir, path);
+            std::error_code ec;
+            if (fs::is_regular_file(tuned, ec)) overlay = tuned;
+        }
+        if (!path.empty()) {
+            settings.video.effects.filter = video::Filter::None;
+            settings.video.effects.scanlines = video::Scanlines::None;
+            settings.video.effects.grayscale = false;
+            settings.video.effects.gamma = 0;
+            settings.video.bilinear = false;
+        }
+        if (auto error = shader.load(path, overlay); !error.empty()) {
+            showShaderError(error);
+        } else if (!path.empty()) {
+            log::info("Loaded shader preset {}", platform::pathToUtf8(path));
+        }
+    };
+    actions.shaderDirFn = [&] {
+        fs::path bundled;
+        if (const auto base = platform::executableDir(); !base.empty()) {
+            for (const auto& path :
+                 {base / "shaders", base.parent_path() / "share" / "retroz" / "shaders"}) {
+                std::error_code ec;
+                if (fs::is_regular_file(path / "PRESETS.md", ec)) {
+                    bundled = path;
+                    break;
+                }
+            }
+        }
+        if (dataDir_.empty()) return bundled.empty() ? platform::homeDir() : bundled;
+        const auto shadersDir = dataDir_ / "shaders";
+        std::error_code ec;
+        fs::create_directories(shadersDir, ec);
+        if (ec) return bundled.empty() ? platform::homeDir() : bundled;
+        if (!bundled.empty()) {
+            // Copy out of the package so the user's preset and #reference paths survive
+            // AppImage remounts and app relocation. Never overwrite local shader edits.
+            const auto dest = shadersDir / "Starter Pack";
+            const auto marker = dest / ".retroz-starter-04d615b";
+            if (!fs::exists(marker, ec)) {
+                fs::copy(bundled, dest,
+                         fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+                if (!ec) {
+                    if (auto err = file::writeAtomic(marker, {}); !err.empty())
+                        log::warn("Could not mark shader pack installed: {}", err);
+                } else {
+                    log::warn("Could not install the shader pack: {}", ec.message());
+                }
+            }
+        }
+        return shadersDir;
+    };
+    actions.onLoadShader = [&](const fs::path& path) {
+        settings.video.shaderPreset = platform::pathToUtf8(path);
+        applyShaderSelection();
+    };
+    actions.onShaderParameter = [&](std::size_t i, float value) {
+        if (auto error = shader.setParameter(i, value); !error.empty()) showShaderError(error);
+    };
+    actions.onSaveShader = [&] {
+        if (!shader.active()) return;
+        if (tunedDir.empty()) {
+            showShaderError("No writable data directory");
+            return;
+        }
+        const auto original = platform::pathFromUtf8(settings.video.shaderPreset);
+        const auto dest = video::shaderOverridePath(tunedDir, original);
+        if (auto error = video::writeShaderOverride(dest, original, shader.parameters());
+            !error.empty()) {
+            showShaderError(error);
+        } else {
+            log::info("Saved shader parameters to {}", platform::pathToUtf8(dest));
+            gui.showMessage("SHADER CHANGES SAVED.");
+        }
+    };
     bool filterWarning = false;
     const auto drawFiltered = [&](const video::Presenter& layer, int width, int height,
                                   const video::Rect& viewport) {
@@ -1204,7 +1323,8 @@ int App::runWindowed() {
     while (running) {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
-        if (minimized && (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
+        if (minimized &&
+            (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
             SDL_PushEvent(&event);
         }
 
@@ -1403,6 +1523,19 @@ int App::runWindowed() {
                       !hiResGui && threeD && settings.video.keep43 ? 4.0 / 3.0 : 0.0,
                       video::ScaleMode::AspectFit);
 
+        if (appliedShader != settings.video.shaderPreset) applyShaderSelection();
+        const auto gameTexture = [&] {
+            return session.hardwareFrame() ? hw.texture() : presenter.texture();
+        };
+        const auto renderShader = [&](const video::Rect& rect, bool paused) {
+            std::string error;
+            const auto image =
+                shader.render(gameTexture(), rect.width, rect.height,
+                              static_cast<std::size_t>(session.frameCount()),
+                              static_cast<float>(session.avInfo().timing.fps), paused, error);
+            if (!error.empty()) showShaderError(error);
+            return image;
+        };
         bool newGameFrame = false;
         if (life.guiVisible()) {
             const std::uint64_t now = SDL_GetTicksNS();
@@ -1410,9 +1543,20 @@ int App::runWindowed() {
             guiClockNs += ticks * 1'000'000'000 / 36;
             gui.advanceTicks(static_cast<unsigned>(ticks));
             gui.setChromeSize(hiResGui ? guiViewport.width : 0, hiResGui ? guiViewport.height : 0);
+            const auto backdrop = settings.gui.filteredGui && session.loaded() && shader.active()
+                                      ? renderShader(gameViewport(), true)
+                                      : video::TextureView{};
+            if (backdrop.valid() && backdrop.revision != backdropShaderRevision) {
+                const auto filtered = shader.readOutput();
+                gui.updateBackdrop(&filtered);
+                backdropShaderRevision = backdrop.revision;
+            } else if (!backdrop.valid() && backdropShaderRevision != 0) {
+                gui.updateBackdrop(session.loaded() ? &session.frame() : nullptr);
+                backdropShaderRevision = 0;
+            }
             gui.render();
             guiPresenter.upload(gui.frame());
-            if (settings.gui.filteredGui) {
+            if (settings.gui.filteredGui && settings.video.shaderPreset.empty()) {
                 drawFiltered(guiPresenter, drawableWidth, drawableHeight, guiViewport);
             } else {
                 guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
@@ -1440,7 +1584,13 @@ int App::runWindowed() {
                                  std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
             gameRect = gameViewport();
-            drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
+            if (!settings.video.shaderPreset.empty()) {
+                auto image = shader.active() ? renderShader(gameRect, false) : video::TextureView{};
+                if (!image.valid()) image = gameTexture();
+                presenter.draw(drawableWidth, drawableHeight, gameRect, image, false);
+            } else {
+                drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
+            }
             if (session.loaded()) {
                 const std::tm local = platform::localTime(std::time(nullptr));
                 if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {

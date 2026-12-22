@@ -52,6 +52,7 @@ jobs:
       - name: Build, test and package
         env:
           APPIMAGE_NAME: ${{ steps.name.outputs.name }}
+          WITH_SHADER_RUNTIME: 1
         run: packaging/linux/build-in-container.sh out
 
       - name: Checksum
@@ -76,11 +77,11 @@ jobs:
       matrix:
         include:
           - image: ubuntu:24.04
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
           - image: debian:12
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
           - image: fedora:latest
-            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL zlib which
+            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which
           - image: archlinux:latest
             install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which
     steps:

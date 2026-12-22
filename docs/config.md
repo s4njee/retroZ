@@ -20,10 +20,13 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 | `grayscale` | `0` | `1` converts the game image to grayscale |
 | `bilinear` | `0` | `1` enables bilinear final scaling. NTSC uses nearest-neighbor final scaling |
 | `gamma` | `0` | `0`–`15`. Rebind the gamma shortcuts in MISC → MISC KEYS |
+| `shader_preset` | empty | Global path to a RetroArch `.slangp` file. Set it in VIDEO → SHADER |
 
 `[gui] filtered_gui` defaults to `1`. Set it to `0` or clear FILTERED GUI to keep the pause menu's pixels sharp with game filters enabled. In-game messages, snapshots and state thumbnails use their original pixels.
 
 [Video filter reference and verification](zsnes-reference/video-filters.md)
+
+[RetroArch shader setup and tuning](shaders.md)
 
 ## GUI theme
 

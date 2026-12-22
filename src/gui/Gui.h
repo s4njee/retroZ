@@ -20,6 +20,7 @@
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "video/Frame.h"
+#include "video/ShaderPreset.h"
 #include "video/Viewport.h"
 
 #include <array>
@@ -102,6 +103,12 @@ public:
     virtual void loadState() {}
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
+    // VIDEO > SHADER. The host owns the live OpenGL chain and the writable preset directory.
+    virtual std::filesystem::path shaderDirectory() { return {}; }
+    virtual void loadShader(const std::filesystem::path&) {}
+    virtual std::span<const video::ShaderParameter> shaderParameters() { return {}; }
+    virtual void setShaderParameter(std::size_t, float) {}
+    virtual void saveShader() {}
     // Whether the OS uses a dark appearance (the Blackbird theme's `system` mode).
     virtual bool systemDarkMode() { return true; }
     // Drives or volumes the Load window lists after the directories.
@@ -135,6 +142,8 @@ public:
 
     // Advances the 36 Hz GUI clock (snow, messages, cursor blink).
     void advanceTicks(unsigned ticks) { pendingTicks_ += ticks; }
+
+    void updateBackdrop(const video::Frame* game);
 
     // Draws a frame: background, effect, windows, menu bar, pointer, message.
     void render();
@@ -241,7 +250,8 @@ private:
     config::Settings& settings_;
     std::array<std::uint32_t, 256> palette_{};
     bool backdropGame_ = false; // the backdrop shows a frozen game
-    Canvas background_;         // GUIBufferData: the converted backdrop
+    std::optional<video::ScaleMode> backdropMode_;
+    Canvas background_; // GUIBufferData: the converted backdrop
     Canvas canvas_;
     video::Frame frame_;
     MenuBar menuBar_;

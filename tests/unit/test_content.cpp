@@ -66,8 +66,10 @@ TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
     REQUIRE(selection.system);
     CHECK(selection.system->id == retroz::systems::SystemId::PSP);
     emu::Content content;
-    CHECK(emu::openContent(game, [](std::string_view ext) { return ext == "cso"; },
-                           true, dir.path(), content, &selection).empty());
+    CHECK(emu::openContent(
+              game, [](std::string_view ext) { return ext == "cso"; }, true, dir.path(), content,
+              &selection)
+              .empty());
     CHECK(content.corePath == game);
     CHECK(content.data.empty());
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);

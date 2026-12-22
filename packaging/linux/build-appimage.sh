@@ -11,6 +11,7 @@
 # Needs mksquashfs (squashfs-tools) and curl. The AppImage runtime is downloaded from a pinned
 # AppImage/type2-runtime release and checked by SHA-256; set RETROZ_APPIMAGE_RUNTIME to use a
 # local copy (it is checked too). The type 2 runtime is static and needs no libfuse2 on the host.
+# RETROZ_SHADER_RUNTIME can point to an optional glibc-2.35-compatible librashader.so.
 set -euo pipefail
 
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
@@ -49,6 +50,13 @@ install -Dm755 "$BUILD_DIR/retroz" "$APPDIR/usr/bin/retroz"
 strip --strip-unneeded "$APPDIR/usr/bin/retroz"
 install -d "$APPDIR/usr/lib/retroz/cores"
 install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+install -d "$APPDIR/usr/share/retroz/shaders"
+cp -R "$SOURCE_DIR/shaders/presets/." "$APPDIR/usr/share/retroz/shaders/"
+if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
+    [[ -f "$RETROZ_SHADER_RUNTIME" ]] || die "shader runtime not found: $RETROZ_SHADER_RUNTIME"
+    install -m755 "$RETROZ_SHADER_RUNTIME" "$APPDIR/usr/lib/retroz/librashader.so"
+    strip --strip-unneeded "$APPDIR/usr/lib/retroz/librashader.so"
+fi
 
 install -Dm644 "$HERE/retroz.desktop" "$APPDIR/usr/share/applications/retroz.desktop"
 install -Dm644 "$HERE/retroz.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/retroz.png"
@@ -66,6 +74,14 @@ install -Dm644 "$SOURCE_DIR/assets/fonts/plex-sans/LICENSE.txt" "$LICENSES/third
 SDL_LICENSE=$(find "$BUILD_DIR/_deps" -maxdepth 2 -name LICENSE.txt -path '*sdl3-src*' -print -quit 2>/dev/null || true)
 [[ -n "$SDL_LICENSE" ]] || die "SDL3 license not found under $BUILD_DIR/_deps (is SDL3 built in?)"
 install -Dm644 "$SDL_LICENSE" "$LICENSES/third-party/SDL3.txt"
+install -Dm644 "$SOURCE_DIR/third_party/librashader/librashader.h" \
+    "$LICENSES/third-party/librashader-header.h"
+if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
+    install -Dm644 "$SOURCE_DIR/third_party/librashader/LICENSE.MPL-2.0" \
+        "$LICENSES/third-party/librashader-MPL-2.0.txt"
+    install -Dm644 "$SOURCE_DIR/third_party/librashader/README.md" \
+        "$LICENSES/third-party/librashader-source.md"
+fi
 install -d "$LICENSES/cores"
 install -m644 "$CORE_LICENSES_DIR"/* "$LICENSES/cores/"
 

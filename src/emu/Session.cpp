@@ -94,7 +94,8 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
     // selects the PSP save and input profile when the container was ambiguous.
     const auto* system = coreOverride && info.name == "PPSSPP"
                              ? systems::forId(systems::SystemId::PSP)
-                             : selection ? selection->system : nullptr;
+                         : selection ? selection->system
+                                     : nullptr;
     const auto saveDir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
     std::error_code ec;
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);

@@ -33,6 +33,18 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
 install -m 755 "$binary" "$contents/MacOS/retroz"
 install -m 644 "$repo/LICENSE" "$contents/Resources/LICENSE.txt"
 install -m 644 "$sdl_license" "$contents/Resources/SDL-LICENSE.txt"
+mkdir -p "$contents/Resources/shaders"
+cp -R "$repo/shaders/presets/." "$contents/Resources/shaders/"
+install -m 644 "$repo/third_party/librashader/librashader.h" "$contents/Resources/librashader-header.h"
+if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
+    mkdir -p "$contents/Frameworks"
+    install -m 755 "$RETROZ_SHADER_RUNTIME" "$contents/Frameworks/librashader.dylib"
+    codesign --force --sign - "$contents/Frameworks/librashader.dylib"
+    install -m 644 "$repo/third_party/librashader/LICENSE.MPL-2.0" \
+        "$contents/Resources/librashader-MPL-2.0.txt"
+    install -m 644 "$repo/third_party/librashader/README.md" \
+        "$contents/Resources/librashader-source.md"
+fi
 version=$("$binary" --version | awk 'NR == 1 {print $2}')
 minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')
 python3 - "$contents/Info.plist" "$version" "$minimum" <<'PY'

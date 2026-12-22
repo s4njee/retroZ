@@ -156,6 +156,7 @@ sha256sum -c retroZ-continuous-x86_64.AppImage.sha256
 - `continuous` is rebuilt from `main` on every push. Tagged releases (`vX.Y.Z`) will appear on the [releases page](https://github.com/s4njee/retroZ/releases).
 - For a menu entry and file associations, use an AppImage integration tool such as [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher. The image contains a `.desktop` file with MIME types for ROM files.
 - Without FUSE (some containers and sandboxes), run it with `--appimage-extract-and-run`.
+- Nintendo DS games need the system's `libOpenGL.so.0`. If it's missing, install `libopengl0` (Ubuntu, Debian) or `libglvnd-opengl` (Fedora).
 - More cores: put any `*_libretro.so` in `~/.local/share/retroZ/retroZ/cores/`, or install your distribution's packages (on Arch: `libretro-snes9x`, `libretro-mesen`, `libretro-beetle-psx-hw`, …).
 
 ### Windows and macOS
@@ -236,6 +237,10 @@ All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) th
 
 Display modes are 1×–6× native windows and ratio-preserving or stretched fullscreen. SNES and NES use 4:3 aspect correction (toggle **USE 4:3 RATIO**); handhelds use square pixels with integer scaling by default. Filters can apply to the GUI as well (FILTERED GUI), the way ZSNES drew it. Details: [docs/config.md](docs/config.md#video) and [docs/zsnes-reference/video-filters.md](docs/zsnes-reference/video-filters.md).
 
+RetroArch `.slangp` presets are available under **VIDEO → SHADER**, including a starter set
+with CRT-Royale, LCD3x, xBRZ and ScaleFX. See the [shader preset guide](docs/shaders.md) for
+the optional runtime, tuning and saved overrides.
+
 ## Patches (translations and hacks)
 
 Put the patch next to the game with the same name, and load the game as usual:
@@ -269,6 +274,7 @@ Everything retroZ writes goes in one per-user data folder:
 | Path | Contents |
 |---|---|
 | `retroz.cfg` | Settings (written on exit and by MISC → SAVE CFG) |
+| `shaders/` | Starter presets, personal presets, and saved tuning overrides |
 | `retroz.log` | Log of the last run |
 | `saves/` | Battery saves, savestates and cheats; NES and handheld battery saves in `nes/`, `gb/`, `gbc/`, `gba/` subfolders |
 | `games/` | Per-game input bindings |

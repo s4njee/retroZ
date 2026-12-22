@@ -88,6 +88,12 @@ std::pair<int, int> Gui::windowPosition(WindowId id) const {
     return {p.x, p.y};
 }
 
+void Gui::updateBackdrop(const video::Frame* game) {
+    buildBackground(background_, game, backdropMode_);
+    backdropGame_ = game != nullptr && !game->pixels.empty();
+    paletteChanged();
+}
+
 void Gui::open(const video::Frame* game, bool gameLoaded,
                std::optional<video::ScaleMode> backdropMode) {
     gameLoaded_ = gameLoaded;
@@ -100,9 +106,8 @@ void Gui::open(const video::Frame* game, bool gameLoaded,
     menuBar_.menu(MenuId::Config).items[3].state =
         nonSnes ? ItemState::Disabled : ItemState::Normal; // CHIP CFG
     refreshRecentMenu();
-    buildBackground(background_, game, backdropMode);
-    backdropGame_ = game != nullptr && !game->pixels.empty();
-    paletteChanged();
+    backdropMode_ = backdropMode;
+    updateBackdrop(game);
     if (isChristmas()) snow_.setChristmas(true); // OkaySC stays set, as in ZSNES
 
     messageTicks_ = 0;
@@ -381,9 +386,8 @@ void Gui::rememberGame(const std::filesystem::path& path, std::string_view displ
     if (recent.freeze) return;
     const std::string dir = platform::pathToUtf8(path.parent_path());
     const std::string file = platform::pathToUtf8(path.filename());
-    auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
-        return g.dir == dir && g.file == file;
-    });
+    auto it = std::ranges::find_if(
+        recent.games, [&](const config::RecentGame& g) { return g.dir == dir && g.file == file; });
     if (it == recent.games.end()) {
         it = recent.games.end() - 1;
         *it = {file.substr(0, 27), dir, file};

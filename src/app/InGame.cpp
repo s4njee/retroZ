@@ -243,6 +243,7 @@ void InGame::handleHotkeys(std::int64_t now) {
     if (pressed(Hotkey::GammaUp) || pressed(Hotkey::GammaDown)) {
         auto& gamma = settings_.video.effects.gamma;
         gamma = std::clamp(gamma + (pressed(Hotkey::GammaUp) ? 1 : -1), 0, 15);
+        if (gamma != 0) settings_.video.shaderPreset.clear();
         osd_.show(std::format("GAMMA LEVEL: {:2}", gamma));
     }
     if (pressed(Hotkey::FrameRateUp) && speed.frameskip != 10) {

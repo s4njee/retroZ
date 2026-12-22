@@ -254,3 +254,14 @@ TEST_CASE("the GUI theme and its options are stored by name") {
                          "default");
     CHECK(bad.gui.theme == GuiTheme::Zsnes);
 }
+
+TEST_CASE("the global shader preset preserves its UTF-8 path and spaces") {
+    retroz::test::TempDir temp;
+    const ConfigFile config(temp / "retroz.ini");
+    Settings s;
+    s.video.shaderPreset = "/shaders/Café CRT/profile.slangp";
+    REQUIRE(config.save(s).empty());
+    Settings loaded;
+    config.load(loaded);
+    CHECK(loaded.video.shaderPreset == s.video.shaderPreset);
+}
