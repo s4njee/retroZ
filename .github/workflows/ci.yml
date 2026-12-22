@@ -115,7 +115,8 @@ jobs:
       matrix:
         include:
           - { name: Linux,   os: ubuntu-24.04,   python: python3, experimental: false }
-          - { name: Windows, os: windows-latest, python: python,  experimental: true }
+          # windows-latest has moved to Visual Studio 2026; install-dolphin.py asks for 2022.
+          - { name: Windows, os: windows-2022,   python: python,  experimental: true }
           - { name: macOS,   os: macos-latest,   python: python3, experimental: true }
     steps:
       - uses: actions/checkout@v4
