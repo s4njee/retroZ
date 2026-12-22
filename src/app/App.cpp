@@ -67,7 +67,7 @@ bool usesEden(const Options& options, const fs::path& path) {
 }
 
 constexpr auto kEdenWindowedOnly = "Eden runs in its own window and does not support retroZ's "
-                                  "--headless, --frames or --hash options.";
+                                   "--headless, --frames or --hash options.";
 
 // SDL subsystems, window and GL context, released in reverse order.
 struct SdlSession {
@@ -1323,7 +1323,8 @@ int App::runWindowed() {
     while (running) {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
-        if (minimized && (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
+        if (minimized &&
+            (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
             SDL_PushEvent(&event);
         }
 

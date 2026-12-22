@@ -158,7 +158,9 @@ TEST_CASE("PSP routing keeps PS1 PBP and CHD defaults and distinguishes Wii home
     CHECK(system("cso", {})->cores.front() == "ppsspp");
 
     std::vector<std::uint8_t> elf(52, 0);
-    putText(elf, 0, "\x7f" "ELF\x01\x01\x01");
+    putText(elf, 0,
+            "\x7f"
+            "ELF\x01\x01\x01");
     elf[18] = 8;
     CHECK(system("elf", elf)->id == PSP);
     CHECK(systems::sniffExtension(elf) == "prx");
@@ -187,7 +189,9 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     constexpr std::size_t root = pvd + 156;
     constexpr std::uint32_t extent = 48;
     std::vector<std::uint8_t> iso((extent + 1) * 2048);
-    putText(iso, pvd, "\x01" "CD001\x01");
+    putText(iso, pvd,
+            "\x01"
+            "CD001\x01");
     putText(iso, pvd + 8, "PSP GAME");
     CHECK(system("iso", iso)->id == PSP);
     putText(iso, pvd + 8, "        ");

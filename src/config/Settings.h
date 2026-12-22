@@ -273,7 +273,7 @@ struct Settings {
         bool integerScale = false;
         video::FilterOptions effects;
         std::string shaderPreset; // UTF-8 path to the global .slangp selection
-        bool bilinear = false; // BilinearFilter
+        bool bilinear = false;    // BilinearFilter
     } video;
 
     struct Sound {

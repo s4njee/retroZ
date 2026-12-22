@@ -44,7 +44,10 @@ const std::vector<System>& table() {
          "wii",
          {"wbfs", "wad", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
          {"dolphin"}},
-        {SystemId::PSP, "PlayStation Portable", "psp", {"cso", "prx", "iso", "pbp", "elf", "chd"},
+        {SystemId::PSP,
+         "PlayStation Portable",
+         "psp",
+         {"cso", "prx", "iso", "pbp", "elf", "chd"},
          {"ppsspp"}},
     };
     return systems;
@@ -81,8 +84,11 @@ std::uint32_t le32(std::span<const std::uint8_t> b, std::size_t offset) {
 }
 
 bool pspElf(std::span<const std::uint8_t> b) {
-    return matches(b, 0, "\x7f" "ELF\x01\x01\x01") && b.size() >= 20 &&
-           b[18] == 8 && b[19] == 0; // ELF32 little-endian MIPS, unlike Dolphin's PowerPC ELF
+    return matches(b, 0,
+                   "\x7f"
+                   "ELF\x01\x01\x01") &&
+           b.size() >= 20 && b[18] == 8 &&
+           b[19] == 0; // ELF32 little-endian MIPS, unlike Dolphin's PowerPC ELF
 }
 
 bool pspPbp(std::span<const std::uint8_t> b) {
@@ -96,12 +102,14 @@ bool pspPbp(std::span<const std::uint8_t> b) {
     const auto values = le32(sfo, 12);
     const auto entries = le32(sfo, 16);
     if (keys > values || values > sfo.size() || entries > (sfo.size() - 20) / 16 ||
-        keys < 20 + entries * 16) return false;
+        keys < 20 + entries * 16)
+        return false;
     for (std::size_t i = 0; i < entries; ++i) {
         const auto entry = 20 + i * 16;
         const auto key = static_cast<std::size_t>(sfo[entry] | (sfo[entry + 1] << 8));
         if (key > values - keys || 9 > values - keys - key ||
-            !matches(sfo, keys + key, std::string_view("CATEGORY\0", 9))) continue;
+            !matches(sfo, keys + key, std::string_view("CATEGORY\0", 9)))
+            continue;
         const auto value = le32(sfo, entry + 12);
         if (le32(sfo, entry + 4) < 3 || value > sfo.size() - values) return false;
         for (const auto category : {"MG", "EG", "UG"}) {
@@ -116,7 +124,9 @@ constexpr std::size_t kIsoSector = 2048;
 constexpr std::size_t kIsoDescriptor = 16 * kIsoSector;
 
 bool isIso9660(std::span<const std::uint8_t> b) {
-    return matches(b, kIsoDescriptor, "\x01" "CD001\x01");
+    return matches(b, kIsoDescriptor,
+                   "\x01"
+                   "CD001\x01");
 }
 
 struct IsoRoot {
@@ -126,8 +136,8 @@ struct IsoRoot {
 
 std::optional<IsoRoot> isoRoot(std::span<const std::uint8_t> b) {
     constexpr auto root = kIsoDescriptor + 156;
-    if (!isIso9660(b) || b.size() < root + 34 || b[root] < 34 ||
-        !(b[root + 25] & 2)) return std::nullopt;
+    if (!isIso9660(b) || b.size() < root + 34 || b[root] < 34 || !(b[root + 25] & 2))
+        return std::nullopt;
     const auto extent = le32(b, root + 2);
     const auto length = le32(b, root + 10);
     if (!extent || !length) return std::nullopt;
@@ -284,7 +294,8 @@ const System* systemForFile(const std::filesystem::path& path, std::string_view 
     std::ifstream stream(path, std::ios::binary);
     if (!stream) return systemFor(extension, {});
     std::array<std::uint8_t, kHeaderBytes> buffer;
-    stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+    stream.read(reinterpret_cast<char*>(buffer.data()),
+                static_cast<std::streamsize>(buffer.size()));
     const auto header = std::span(buffer).first(static_cast<std::size_t>(stream.gcount()));
     const auto* detected = systemFor(extension, header);
     if (extension != "iso" || (detected && detected->id != SystemId::PSX)) return detected;
@@ -295,12 +306,13 @@ const System* systemForFile(const std::filesystem::path& path, std::string_view 
     if (!stream) return detected;
     stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(root->size));
     return pspIsoDirectory(std::span(buffer).first(static_cast<std::size_t>(stream.gcount())))
-               ? forId(SystemId::PSP) : detected;
+               ? forId(SystemId::PSP)
+               : detected;
 }
 
 bool System::handheld() const {
-    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA || id == SystemId::NDS ||
-           id == SystemId::PSP;
+    return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA ||
+           id == SystemId::NDS || id == SystemId::PSP;
 }
 
 std::filesystem::path System::dataSubdirectory() const {

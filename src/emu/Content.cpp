@@ -249,8 +249,7 @@ const systems::System* systemOf(const fs::path& path, const std::string& extensi
         // A playlist belongs to the system of its discs (PlayStation, GameCube or Wii).
         const fs::path first = firstPlaylistEntry(path);
         if (!first.empty() && file::extensionLower(first) != "m3u") {
-            if (const auto* s =
-                    systems::systemForFile(first, file::extensionLower(first))) {
+            if (const auto* s = systems::systemForFile(first, file::extensionLower(first))) {
                 if (std::ranges::find(s->extensions, "m3u") != s->extensions.end()) return s;
             }
         }

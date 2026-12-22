@@ -251,7 +251,7 @@ private:
     std::array<std::uint32_t, 256> palette_{};
     bool backdropGame_ = false; // the backdrop shows a frozen game
     std::optional<video::ScaleMode> backdropMode_;
-    Canvas background_;         // GUIBufferData: the converted backdrop
+    Canvas background_; // GUIBufferData: the converted backdrop
     Canvas canvas_;
     video::Frame frame_;
     MenuBar menuBar_;

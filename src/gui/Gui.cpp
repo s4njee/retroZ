@@ -386,9 +386,8 @@ void Gui::rememberGame(const std::filesystem::path& path, std::string_view displ
     if (recent.freeze) return;
     const std::string dir = platform::pathToUtf8(path.parent_path());
     const std::string file = platform::pathToUtf8(path.filename());
-    auto it = std::ranges::find_if(recent.games, [&](const config::RecentGame& g) {
-        return g.dir == dir && g.file == file;
-    });
+    auto it = std::ranges::find_if(
+        recent.games, [&](const config::RecentGame& g) { return g.dir == dir && g.file == file; });
     if (it == recent.games.end()) {
         it = recent.games.end() - 1;
         *it = {file.substr(0, 27), dir, file};
