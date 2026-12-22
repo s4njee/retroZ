@@ -156,6 +156,7 @@ sha256sum -c retroZ-continuous-x86_64.AppImage.sha256
 - `continuous` is rebuilt from `main` on every push. Tagged releases (`vX.Y.Z`) will appear on the [releases page](https://github.com/s4njee/retroZ/releases).
 - For a menu entry and file associations, use an AppImage integration tool such as [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher. The image contains a `.desktop` file with MIME types for ROM files.
 - Without FUSE (some containers and sandboxes), run it with `--appimage-extract-and-run`.
+- Nintendo DS games need the system's `libOpenGL.so.0`. If it's missing, install `libopengl0` (Ubuntu, Debian) or `libglvnd-opengl` (Fedora).
 - More cores: put any `*_libretro.so` in `~/.local/share/retroZ/retroZ/cores/`, or install your distribution's packages (on Arch: `libretro-snes9x`, `libretro-mesen`, `libretro-beetle-psx-hw`, …).
 
 ### Windows and macOS

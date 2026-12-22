@@ -15,6 +15,11 @@ AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unava
 (containers, some sandboxes), run it with `--appimage-extract-and-run` or set
 `APPIMAGE_EXTRACT_AND_RUN=1`.
 
+The Nintendo DS core also needs the system's `libOpenGL.so.0`. Most desktops have it already. If
+a DS game fails to load with that name in `retroz.log`, install `libopengl0` (Ubuntu, Debian) or
+`libglvnd-opengl` (Fedora). It isn't bundled because it has to match the system's graphics driver
+libraries.
+
 ### What is inside
 
 | Path in the image | Contents |
