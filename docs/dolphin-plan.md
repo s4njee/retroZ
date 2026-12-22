@@ -270,7 +270,8 @@ support.
 - [x] `python3 tools/install-dolphin.py`, plain Python with no dependencies like the other
   tools (Linux so far; Windows and macOS paths are written but untested):
   1. **Checks what's needed first** and stops with a clear list of what's missing:
-     - git, CMake 3.25+ and a C++23 compiler (GCC 13+, Clang 17+, MSVC 2022, Xcode 15+)
+     - git, CMake 3.25+ (4.2+ on Windows) and a C++23 compiler (GCC 13+, Clang 17+,
+       Visual Studio 2026, Xcode 15+)
      - Ninja (except on Windows, which uses the Visual Studio generator)
      - on Linux, the headers the build needs
 
@@ -326,9 +327,10 @@ support.
     (from the bundled libusb or hidapi), besides the C and C++ runtimes. The buildbot core
     also needed X11, EGL, libusb and liblzma. To be recorded in `docs/packaging.md`.
   - **Size:** the core is 29 MB, Release, unstripped.
-- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio
-  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Adds
-  `Externals/wil` to the fetched Externals on Windows.
+- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio 2026
+  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Dolphin 2609b
+  refuses older versions, and the generator needs CMake 4.2 or later. Adds `Externals/wil` to
+  the fetched Externals on Windows.
 - [ ] macOS: the current machine's architecture by default. Packaging builds arm64 and x86_64
   separately and joins them with `lipo`.
 - [ ] CI runs the script on each OS: the `Dolphin core` jobs in `ci.yml` (added 2026-12-03).
