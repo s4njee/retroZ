@@ -332,7 +332,7 @@ TEST_CASE("sensors, input devices, state quirks and the output's rates reach the
     REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES, &devices));
     for (unsigned d : {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_MOUSE,
                        RETRO_DEVICE_POINTER, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_KEYBOARD}) {
-        CHECK((devices & (1u << d)) != 0);
+        CHECK((devices & (std::uint64_t{1} << d)) != 0);
     }
 
     std::uint64_t quirks = RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;
