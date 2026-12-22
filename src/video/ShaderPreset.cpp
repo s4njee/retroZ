@@ -415,8 +415,15 @@ fs::path shaderOverridePath(const fs::path& dir, const fs::path& original) {
 std::string writeShaderOverride(const fs::path& dest, const fs::path& original,
                                 std::span<const ShaderParameter> parameters) {
     if (dest.lexically_normal() == original.lexically_normal()) return "Cannot reference itself";
-    auto path = original.lexically_relative(dest.parent_path());
-    if (path.empty()) path = original; // e.g. paths on different Windows drives
+    // librashader resolves #reference from the real folder, so a symlink on the way would
+    // give a lexical path the wrong number of "..".
+    std::error_code ec;
+    auto from = fs::weakly_canonical(dest.parent_path(), ec);
+    if (ec) from = dest.parent_path();
+    auto to = fs::weakly_canonical(original, ec);
+    if (ec) to = original;
+    auto path = to.lexically_relative(from);
+    if (path.empty()) path = to; // e.g. paths on different Windows drives
     const auto utf8 = path.generic_u8string();
     const std::string reference(utf8.begin(), utf8.end());
     if (reference.find_first_of("\"\r\n") != std::string::npos)
