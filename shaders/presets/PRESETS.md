@@ -4,6 +4,9 @@ These are Slang presets, separate from retroZ's built-in ZSNES filters. The sour
 from [libretro/slang-shaders at 04d615b](https://github.com/libretro/slang-shaders/tree/04d615b86b236e391a12306cb5feefc68d408e3c),
 with directory layout kept intact so relative references work.
 
+retroZ changes one file: `include/blur-functions.h` (2026-12-22) keeps the divisors in
+`tex2Dblur17fast` above zero. Without that, CRT-Royale can be black in small windows.
+
 | Preset | Cost | License and attribution |
 | --- | --- | --- |
 | `crt/crt-royale.slangp` | Heavy (12 passes, mask textures) | CRT-Royale by TroggleMonkey and contributors, GNU GPL v2 or later. See the original README, notices in the shaders and includes, and COPYING.GPL-2.0. The phosphor-mask textures are part of the CRT-Royale distribution. |

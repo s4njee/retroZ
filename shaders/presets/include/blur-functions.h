@@ -754,10 +754,12 @@ float3 tex2Dblur17fast(const sampler2D tex, const float2 tex_uv,
     const float w3_4 = w3 + w4;
     const float w5_6 = w5 + w6;
     const float w7_8 = w7 + w8;
-    const float w1_2_ratio = w2/w1_2;
-    const float w3_4_ratio = w4/w3_4;
-    const float w5_6_ratio = w6/w5_6;
-    const float w7_8_ratio = w8/w7_8;
+    //  retroZ change: with a small sigma (small windows) the outer weights underflow
+    //  to 0.0, and 0.0/0.0 made the whole blur NaN (black).  Keep divisors nonzero.
+    const float w1_2_ratio = w2/max(w1_2, 1.0e-30);
+    const float w3_4_ratio = w4/max(w3_4, 1.0e-30);
+    const float w5_6_ratio = w6/max(w5_6, 1.0e-30);
+    const float w7_8_ratio = w8/max(w7_8, 1.0e-30);
     //  Statically normalize weights, sum weighted samples, and return:
     float3 sum = float3(0.0,0.0,0.0);
     sum += w7_8 * tex2D_linearize(tex, tex_uv - (7.0 + w7_8_ratio) * dxdy).rgb;
