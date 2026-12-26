@@ -22,6 +22,7 @@ namespace {
 
 constexpr std::uint32_t kRed = 0xFFFF0000u;
 constexpr std::uint32_t kGreen = 0xFF00FF00u;
+constexpr std::uint32_t kBlue = 0xFF0000FFu;
 
 struct HwGame {
     TempDir dir;
@@ -53,6 +54,30 @@ TEST_CASE("a GL core renders into retroZ's framebuffer, the right way up") {
     CHECK(frame.at(319, 119) == kGreen);
     CHECK(frame.at(319, 120) == kRed);
     CHECK(glGetError() == GL_NO_ERROR); // retroZ's own context is current and clean
+}
+
+TEST_CASE("a GL core's frame turns with SET_ROTATION, as a software one does") {
+    HwGame g;
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    g.session.runFrame();
+    const video::Frame upright = g.session.frame();
+    CHECK(upright.at(310, 10) == kBlue); // the core's top right corner
+    for (unsigned turns : {1u, 2u, 3u, 0u}) {
+        CAPTURE(turns);
+        REQUIRE(g.session.onEnvironment(RETRO_ENVIRONMENT_SET_ROTATION, &turns));
+        g.session.runFrame();
+        video::Frame expected;
+        video::rotateFrame(upright, turns, expected);
+        CHECK(g.session.frameSize() == std::pair{expected.width, expected.height});
+        const auto texture = g.hw.texture();
+        CHECK(texture.width == static_cast<int>(expected.width));
+        CHECK(texture.height == static_cast<int>(expected.height));
+        const auto& frame = g.session.frame();
+        REQUIRE(frame.width == expected.width);
+        REQUIRE(frame.height == expected.height);
+        CHECK(frame.pixels == expected.pixels);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 }
 
 TEST_CASE("retroZ drawing between frames doesn't disturb the core's GL state") {

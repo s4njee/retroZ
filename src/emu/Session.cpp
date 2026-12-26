@@ -201,6 +201,7 @@ void Session::unload() {
     hwFrame_ = false;
     hwStale_ = false;
     refreshDolphinTiming_ = false;
+    rotation_ = 0;
     releaseContent(content_);
     content_ = Content{};
     system_ = nullptr;
@@ -358,8 +359,16 @@ std::span<std::uint8_t> Session::memory(unsigned id) const {
 
 double Session::aspectRatio() const {
     const auto& g = avInfo_.geometry;
+    // The core's own ratio is already the turned picture's; only the fallback needs turning.
     if (g.aspect_ratio > 0.0f) return g.aspect_ratio;
-    return g.base_height ? static_cast<double>(g.base_width) / g.base_height : 4.0 / 3.0;
+    const auto [width, height] = baseSize();
+    return width && height ? static_cast<double>(width) / height : 4.0 / 3.0;
+}
+
+std::pair<unsigned, unsigned> Session::baseSize() const {
+    const auto& g = avInfo_.geometry;
+    return (rotation_ & 1u) != 0 ? std::pair{g.base_height, g.base_width}
+                                 : std::pair{g.base_width, g.base_height};
 }
 
 std::string Session::frameHash() const {
@@ -502,6 +511,14 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         return true;
 
     // --- Video / timing ---
+    case envId(RETRO_ENVIRONMENT_SET_ROTATION): {
+        // Applies from the next frame the core presents.
+        const unsigned turns = *static_cast<const unsigned*>(data);
+        if (turns > 3) return false;
+        if (rotation_ != turns) log::debug("Core rotation: {} degrees", turns * 90);
+        rotation_ = turns;
+        return true;
+    }
     case envId(RETRO_ENVIRONMENT_GET_CAN_DUPE): *static_cast<bool*>(data) = true; return true;
     case envId(RETRO_ENVIRONMENT_SET_GEOMETRY): {
         const auto* g = static_cast<const retro_game_geometry*>(data);
@@ -715,16 +732,22 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
 
 void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, std::size_t pitch) {
     if (data == RETRO_HW_FRAME_BUFFER_VALID && hwActive_) {
-        hwHost_->frameReady(width, height);
-        hwWidth_ = width;
-        hwHeight_ = height;
+        hwHost_->frameReady(width, height, rotation_);
+        const bool swap = (rotation_ & 1u) != 0;
+        hwWidth_ = swap ? height : width;
+        hwHeight_ = swap ? width : height;
         hwFrame_ = true;
         hwStale_ = true;
         frameUpdated_ = true;
         return;
     }
     if (!data || data == RETRO_HW_FRAME_BUFFER_VALID) return; // dupe: keep the previous frame
-    video::convertFrame(data, width, height, pitch, pixelFormat_, frame_);
+    if (rotation_ == 0) {
+        video::convertFrame(data, width, height, pitch, pixelFormat_, frame_);
+    } else {
+        video::convertFrame(data, width, height, pitch, pixelFormat_, unrotated_);
+        video::rotateFrame(unrotated_, rotation_, frame_);
+    }
     hwFrame_ = false;
     frameUpdated_ = true;
 }

@@ -59,7 +59,8 @@ public:
     void reset();
 
     // --- Output ---------------------------------------------------------------------------
-    // The last frame. For a hardware-rendered core it is read back from the GPU on demand.
+    // The last frame, turned upright (SET_ROTATION). For a hardware-rendered core it is read back
+    // from the GPU on demand.
     const video::Frame& frame() const;
     // Whether the last frame came from the core's GL framebuffer (it's then in the
     // HwRenderHost's texture, not frame()).
@@ -74,7 +75,11 @@ public:
     bool takeFrameUpdated() { return std::exchange(frameUpdated_, false); }
     video::PixelFormat pixelFormat() const { return pixelFormat_; }
     const retro_system_av_info& avInfo() const { return avInfo_; }
-    double aspectRatio() const; // display aspect of the current geometry
+    double aspectRatio() const; // display aspect of the current geometry, upright
+    // The core's nominal picture size (base_width x base_height), upright.
+    std::pair<unsigned, unsigned> baseSize() const;
+    // Counter-clockwise quarter turns the core asked for (SET_ROTATION), 0-3.
+    unsigned rotation() const { return rotation_; }
     std::uint64_t frameCount() const { return frameCount_; }
 
     // Hashes of everything the core produced, for headless determinism checks.
@@ -189,6 +194,8 @@ private:
     retro_system_av_info avInfo_{};
     bool refreshDolphinTiming_ = false;
     video::PixelFormat pixelFormat_ = video::PixelFormat::RGB1555;
+    unsigned rotation_ = 0;
+    video::Frame unrotated_; // the core's frame before turning it, kept to reuse its memory
     mutable video::Frame frame_;
     bool frameUpdated_ = false;
 

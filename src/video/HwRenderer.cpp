@@ -2,6 +2,7 @@
 
 #include "platform/Platform.h"
 #include "util/Log.h"
+#include "video/GlProgram.h"
 
 #include <glad/gl.h>
 
@@ -46,6 +47,33 @@ void setNearest() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
+
+constexpr char kRotateVertex[] = R"(
+void main() {
+    vec2 p = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+// Copies the core's frame turned counter-clockwise, as video::rotateFrame does. `src` counts from
+// the frame's top row, which is the texture's last when the core's origin is at the bottom left.
+constexpr char kRotateFragment[] = R"(
+uniform sampler2D uTexture;
+uniform ivec2 uSize;
+uniform int uQuarterTurns;
+uniform bool uBottomLeft;
+out vec4 fragColor;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    ivec2 last = uSize - 1;
+    ivec2 src = at;
+    if (uQuarterTurns == 1) src = ivec2(last.x - at.y, at.x);
+    if (uQuarterTurns == 2) src = last - at;
+    if (uQuarterTurns == 3) src = ivec2(at.y, last.y - at.x);
+    if (uBottomLeft) src.y = last.y - src.y;
+    fragColor = texelFetch(uTexture, src, 0);
+}
+)";
 
 // The attributes retroZ's own context was made with (see App), for contexts made later.
 void frontendAttributes() {
@@ -169,10 +197,14 @@ void HwRenderer::destroy() {
     if (readFbo_) glDeleteFramebuffers(1, &readFbo_);
     if (drawFbo_) glDeleteFramebuffers(1, &drawFbo_);
     if (resolved_.id) glDeleteTextures(1, &resolved_.id);
+    if (rotateProgram_) glDeleteProgram(rotateProgram_);
+    if (rotateVao_) glDeleteVertexArrays(1, &rotateVao_);
+    rotateProgram_ = rotateVao_ = 0;
     coreFbo_ = depthStencil_ = color_ = readFbo_ = drawFbo_ = 0;
     allocWidth_ = allocHeight_ = 0;
     resolved_ = TextureView{};
     frameWidth_ = frameHeight_ = 0;
+    quarterTurns_ = 0;
     dirty_ = false;
 }
 
@@ -198,10 +230,37 @@ retro_proc_address_t HwRenderer::procAddress(const char* symbol) const {
     return reinterpret_cast<retro_proc_address_t>(SDL_GL_GetProcAddress(symbol));
 }
 
-void HwRenderer::frameReady(unsigned width, unsigned height) {
+void HwRenderer::frameReady(unsigned width, unsigned height, unsigned quarterTurns) {
     frameWidth_ = std::min(width, static_cast<unsigned>(allocWidth_));
     frameHeight_ = std::min(height, static_cast<unsigned>(allocHeight_));
+    quarterTurns_ = quarterTurns & 3u;
     dirty_ = true;
+}
+
+// Draws the core's frame, `width` x `height` before turning, into the bound draw framebuffer.
+bool HwRenderer::drawRotated(int width, int height) {
+    if (!rotateProgram_) {
+        rotateProgram_ = buildProgram("Rotation", kRotateVertex, kRotateFragment);
+        if (!rotateProgram_) return false;
+    }
+    if (!rotateVao_) glGenVertexArrays(1, &rotateVao_);
+    const bool swap = (quarterTurns_ & 1u) != 0;
+    glViewport(0, 0, swap ? height : width, swap ? width : height);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, color_);
+    glUseProgram(rotateProgram_);
+    glUniform1i(glGetUniformLocation(rotateProgram_, "uTexture"), 0);
+    glUniform2i(glGetUniformLocation(rotateProgram_, "uSize"), width, height);
+    glUniform1i(glGetUniformLocation(rotateProgram_, "uQuarterTurns"),
+                static_cast<GLint>(quarterTurns_));
+    glUniform1i(glGetUniformLocation(rotateProgram_, "uBottomLeft"),
+                request_.bottom_left_origin ? 1 : 0);
+    glBindVertexArray(rotateVao_);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    return true;
 }
 
 bool HwRenderer::resolve() {
@@ -212,9 +271,14 @@ bool HwRenderer::resolve() {
     const int w = static_cast<int>(frameWidth_);
     const int h = static_cast<int>(frameHeight_);
     if (!resolved_.id) glGenTextures(1, &resolved_.id);
-    if (w > resolved_.allocationWidth || h > resolved_.allocationHeight) {
-        resolved_.allocationWidth = std::max(resolved_.allocationWidth, allocWidth_);
-        resolved_.allocationHeight = std::max(resolved_.allocationHeight, allocHeight_);
+    const bool swap = (quarterTurns_ & 1u) != 0;
+    const int outWidth = swap ? h : w;
+    const int outHeight = swap ? w : h;
+    if (outWidth > resolved_.allocationWidth || outHeight > resolved_.allocationHeight) {
+        resolved_.allocationWidth =
+            std::max(resolved_.allocationWidth, swap ? allocHeight_ : allocWidth_);
+        resolved_.allocationHeight =
+            std::max(resolved_.allocationHeight, swap ? allocWidth_ : allocHeight_);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, resolved_.id);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, resolved_.allocationWidth,
@@ -230,14 +294,18 @@ bool HwRenderer::resolve() {
                            0);
     glDisable(GL_SCISSOR_TEST);
     // retroZ's textures hold the top row first; a bottom-left origin frame is flipped.
-    if (request_.bottom_left_origin) {
+    bool drawn = true;
+    if (quarterTurns_ != 0) {
+        drawn = drawRotated(w, h);
+    } else if (request_.bottom_left_origin) {
         glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     } else {
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    resolved_.width = w;
-    resolved_.height = h;
+    if (!drawn) return false;
+    resolved_.width = outWidth;
+    resolved_.height = outHeight;
     resolved_.revision = ++revision_;
     return true;
 }

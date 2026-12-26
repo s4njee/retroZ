@@ -16,6 +16,7 @@
  * Core options:
  *   testcore_pixel_format  xrgb8888 | rgb565 | 0rgb1555
  *   testcore_resolution    256x224 | 512x448   (changes take effect via SET_GEOMETRY)
+ *   testcore_rotation      0 | 90 | 180 | 270  (degrees counter-clockwise, SET_ROTATION)
  */
 #include <libretro.h>
 
@@ -68,6 +69,15 @@ static void read_resolution(void) {
     }
 }
 
+static void read_rotation(void) {
+    const char* degrees = get_option("testcore_rotation");
+    unsigned turns = 0;
+    if (degrees && strcmp(degrees, "90") == 0) turns = 1;
+    if (degrees && strcmp(degrees, "180") == 0) turns = 2;
+    if (degrees && strcmp(degrees, "270") == 0) turns = 3;
+    environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, &turns);
+}
+
 static void write_pixel(uint8_t* row, unsigned x, uint8_t r, uint8_t g, uint8_t b) {
     switch (pixel_format) {
     case RETRO_PIXEL_FORMAT_XRGB8888: {
@@ -92,6 +102,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     static const struct retro_variable vars[] = {
         {"testcore_pixel_format", "Pixel format; xrgb8888|rgb565|0rgb1555"},
         {"testcore_resolution", "Resolution; 256x224|512x448"},
+        {"testcore_rotation", "Rotation; 0|90|180|270"},
         {NULL, NULL},
     };
     bool can_dupe = false;
@@ -160,6 +171,7 @@ RETRO_API void retro_run(void) {
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
         unsigned old_w = width, old_h = height;
+        read_rotation();
         read_resolution();
         if (old_w != width || old_h != height) {
             struct retro_game_geometry geom = {width, height, MAX_WIDTH, MAX_HEIGHT, 4.0f / 3.0f};
@@ -319,6 +331,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
         !environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &pixel_format)) {
         return false;
     }
+    read_rotation();
     read_resolution();
     return true;
 }

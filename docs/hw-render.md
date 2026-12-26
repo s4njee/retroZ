@@ -13,7 +13,7 @@ Only textures are shared. The core's context is current whenever retroZ calls in
 ## Frames
 
 - The core draws into a framebuffer made in its context, with the depth and stencil buffers it asked for, as large as its largest frame. It grows if the core's geometry does.
-- When the core presents a frame (`RETRO_HW_FRAME_BUFFER_VALID`), retroZ blits it into a texture of its own, flipping it when the core uses a bottom-left origin, so it matches software frames (top row first).
+- When the core presents a frame (`RETRO_HW_FRAME_BUFFER_VALID`), retroZ blits it into a texture of its own, flipping it when the core uses a bottom-left origin, so it matches software frames (top row first). A core that asks for a rotated picture (`RETRO_ENVIRONMENT_SET_ROTATION`) gets it turned in the same step, with a small shader instead of the blit; `Session` turns software frames as it converts them. Everything after that sees an upright picture and needs to know nothing about rotation.
 - That texture goes through the same filters, scaling and GUI as any other frame. The GUI backdrop, snapshots, savestate pictures and `--hash` read it back from the GPU when they need it.
 
 ## Contexts and the window

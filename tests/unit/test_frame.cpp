@@ -9,6 +9,7 @@
 using retroz::video::convertFrame;
 using retroz::video::Frame;
 using retroz::video::PixelFormat;
+using retroz::video::rotateFrame;
 
 namespace {
 
@@ -85,4 +86,26 @@ TEST_CASE("frame is resized when geometry changes") {
     CHECK(f.width == 2);
     CHECK(f.height == 2);
     CHECK(f.pixels.size() == 4);
+}
+
+TEST_CASE("frames turn counter-clockwise by quarter turns") {
+    // 1 2 3
+    // 4 5 6
+    const Frame in{3, 2, {1, 2, 3, 4, 5, 6}};
+    Frame out;
+    rotateFrame(in, 0, out);
+    CHECK(out.width == 3);
+    CHECK(out.pixels == in.pixels);
+    rotateFrame(in, 1, out);
+    CHECK(out.width == 2);
+    CHECK(out.height == 3);
+    CHECK(out.pixels == std::vector<std::uint32_t>{3, 6, 2, 5, 1, 4});
+    rotateFrame(in, 2, out);
+    CHECK(out.width == 3);
+    CHECK(out.height == 2);
+    CHECK(out.pixels == std::vector<std::uint32_t>{6, 5, 4, 3, 2, 1});
+    rotateFrame(in, 3, out);
+    CHECK(out.width == 2);
+    CHECK(out.height == 3);
+    CHECK(out.pixels == std::vector<std::uint32_t>{4, 1, 5, 2, 6, 3});
 }

@@ -34,9 +34,9 @@ public:
     virtual retro_proc_address_t procAddress(const char* symbol) const = 0;
 
     // The core presented a width x height frame (video_refresh with
-    // RETRO_HW_FRAME_BUFFER_VALID).
-    virtual void frameReady(unsigned width, unsigned height) = 0;
-    // The last frame, top row first. Returns false if there is none.
+    // RETRO_HW_FRAME_BUFFER_VALID), to be turned counter-clockwise by `quarterTurns` (0-3).
+    virtual void frameReady(unsigned width, unsigned height, unsigned quarterTurns) = 0;
+    // The last frame, turned upright, top row first. Returns false if there is none.
     virtual bool read(video::Frame& out) = 0;
 };
 

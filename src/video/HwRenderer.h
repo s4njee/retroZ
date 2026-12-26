@@ -4,7 +4,8 @@
 // state: cores such as GLideN64 cache state between frames, and retroZ's filters and GUI
 // change plenty of it. The core draws into a framebuffer made in its context; the framebuffer's
 // color texture is shared, and retroZ blits each finished frame into a texture of its own, the
-// right way up, for the filters, the GUI backdrop, snapshots and savestate pictures.
+// right way up and turned as the core asked (SET_ROTATION), for the filters, the GUI backdrop,
+// snapshots and savestate pictures.
 #pragma once
 
 #include "emu/HwRender.h"
@@ -31,15 +32,16 @@ public:
     void makeFrontendCurrent() override;
     std::uintptr_t framebuffer() const override { return coreFbo_; }
     retro_proc_address_t procAddress(const char* symbol) const override;
-    void frameReady(unsigned width, unsigned height) override;
+    void frameReady(unsigned width, unsigned height, unsigned quarterTurns) override;
     bool read(Frame& out) override;
 
-    // The last frame, top row first, in a texture of retroZ's context (empty before one).
+    // The last frame, upright, top row first, in a texture of retroZ's context (empty before one).
     TextureView texture();
 
 private:
     void allocate(unsigned width, unsigned height);
     bool resolve();
+    bool drawRotated(int width, int height);
 
     SDL_Window* window_;
     SDL_GLContext frontend_;
@@ -58,6 +60,10 @@ private:
     unsigned drawFbo_ = 0;
     TextureView resolved_{};
     unsigned frameWidth_ = 0, frameHeight_ = 0;
+    unsigned quarterTurns_ = 0;
+    // For turned frames, which a blit can't make; built when the first one arrives.
+    unsigned rotateProgram_ = 0;
+    unsigned rotateVao_ = 0;
     bool dirty_ = false;
     std::uint64_t revision_ = 0;
 };

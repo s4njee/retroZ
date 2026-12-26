@@ -284,6 +284,66 @@ TEST_CASE("geometry changes from the core are applied mid-game") {
     CHECK(s.frame().height == 448);
 }
 
+TEST_CASE("frames, their size and their aspect ratio follow the core's rotation") {
+    struct Turn {
+        const char* degrees;
+        unsigned width, height;
+        // Where the core's top left corner lands, and the step to the next pixel of its top row.
+        unsigned x, y;
+        int dx, dy;
+    };
+    const Turn turns[] = {
+        {"0", 256, 224, 0, 0, 1, 0},
+        {"90", 224, 256, 0, 255, 0, -1},
+        {"180", 256, 224, 255, 223, -1, 0},
+        {"270", 224, 256, 223, 0, 0, 1},
+    };
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    for (const auto& t : turns) {
+        CAPTURE(t.degrees);
+        s.setOptionOverride("testcore_rotation", t.degrees);
+        REQUIRE(s.load(kTestCore, fx.rom).empty()); // the core sets its rotation while loading
+        CHECK(s.baseSize() == std::pair{t.width, t.height});
+        s.runFrame();
+        REQUIRE(s.frame().width == t.width);
+        REQUIRE(s.frame().height == t.height);
+        CHECK(s.frameSize() == std::pair{t.width, t.height});
+        const auto topRow = [&](int i) {
+            return s.frame().at(static_cast<unsigned>(static_cast<int>(t.x) + i * t.dx),
+                                static_cast<unsigned>(static_cast<int>(t.y) + i * t.dy));
+        };
+        CHECK(topRow(0) == 0xFFFF0000);
+        CHECK(topRow(1) == 0xFF00FF00);
+        CHECK(topRow(2) == 0xFF0000FF);
+        CHECK(topRow(3) == 0xFFFFFFFF);
+
+        // The core's aspect ratio is the displayed picture's; without one, the turned size's.
+        CHECK(s.aspectRatio() == doctest::Approx(4.0 / 3.0));
+        retro_game_geometry geometry = s.avInfo().geometry;
+        geometry.aspect_ratio = 0.0f;
+        REQUIRE(s.onEnvironment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry));
+        CHECK(s.aspectRatio() == doctest::Approx(static_cast<double>(t.width) / t.height));
+    }
+}
+
+TEST_CASE("rotation can change mid-game, rejects bad values and ends with the game") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+    CHECK(s.frame().width == 256);
+    REQUIRE(s.options().set("testcore_rotation", "90"));
+    s.runFrame();
+    CHECK(s.rotation() == 1);
+    CHECK(s.frame().width == 224);
+    unsigned bad = 4;
+    CHECK_FALSE(s.onEnvironment(RETRO_ENVIRONMENT_SET_ROTATION, &bad));
+    CHECK(s.rotation() == 1);
+    s.unload();
+    CHECK(s.rotation() == 0);
+}
+
 TEST_CASE("wrong extension is rejected before the core sees the file") {
     Fixture fx;
     const auto other = fx.dir / "game.sfc";

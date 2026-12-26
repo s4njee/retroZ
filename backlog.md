@@ -71,9 +71,11 @@ blocks a system or a feature in this backlog. This epic has no player-visible fe
 own; it makes more cores work unmodified.
 
 **SX1.1** As a player, I want games on rotated screens to appear upright.
-- [ ] `RETRO_ENVIRONMENT_SET_ROTATION` turns the picture in the presenter; the viewport,
-      aspect correction, filters, shader presets and snapshots follow. Tested with a
-      `testcore` option that asks for each rotation.
+- [x] `RETRO_ENVIRONMENT_SET_ROTATION` turns the picture; the viewport, aspect correction,
+      filters, shader presets and snapshots follow. Tested with a `testcore` option that asks
+      for each rotation. *Frames are turned as they arrive (in `Session`, and in `HwRenderer`
+      for OpenGL cores), before the filters, so the scanline and CRT filters draw their lines
+      across the upright picture. X10 covers lines that follow a vertical monitor.*
 
 **SX1.2** As a player, I want to load games that need a second file.
 - [ ] `RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO` is recorded, and `Session` can start a game with
@@ -258,6 +260,8 @@ verified with real cores (M7).
       message instead of a bare "COULD NOT LOAD".
 - [ ] Vertical games turn the picture (SX1.1), with a setting to turn the window instead for
       a rotated monitor.
+- [ ] Scanline filters and CRT presets run down the picture in vertical games, as on the
+      cabinet's turned monitor, which means turning the picture after the filters.
 - [ ] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
 - [ ] FBNeo's license is non-commercial; treat it as Snes9x's is.
 - [ ] MAME is out of scope: its romsets change with every version, which doesn't fit "open a

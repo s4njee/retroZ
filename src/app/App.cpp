@@ -697,13 +697,11 @@ int App::runWindowed() {
     };
 
     auto setWindowedSize = [&](int scale) {
-        const auto& geometry = session.avInfo().geometry;
-        const int width = session.loaded() && geometry.base_width > 0
-                              ? static_cast<int>(geometry.base_width)
-                              : kBaseWidth;
-        const int height = session.loaded() && geometry.base_height > 0
-                               ? static_cast<int>(geometry.base_height)
-                               : kBaseHeight;
+        const auto [baseWidth, baseHeight] = session.baseSize();
+        const int width =
+            session.loaded() && baseWidth > 0 ? static_cast<int>(baseWidth) : kBaseWidth;
+        const int height =
+            session.loaded() && baseHeight > 0 ? static_cast<int>(baseHeight) : kBaseHeight;
         // A tall picture (the DS's two screens, 256x384) can't always take the mode's scale:
         // use the largest that fits the desktop, leaving room for the title bar.
         SDL_Rect usable{};
