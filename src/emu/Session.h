@@ -6,6 +6,7 @@
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
 #include "emu/Sram.h"
+#include "emu/Subsystem.h"
 #include "libretro/CoreHost.h"
 #include "libretro/CoreOptions.h"
 #include "util/Hash.h"
@@ -52,6 +53,13 @@ public:
     std::string load(const std::filesystem::path& corePath,
                      const std::filesystem::path& contentPath,
                      const ContentSelection* selection = nullptr, bool coreOverride = false);
+    // Starts the core's subsystem named `ident` (SET_SUBSYSTEM_INFO) with a file for each of its
+    // ROMs, in its order. An empty or missing path leaves an optional ROM out. Each ROM's own
+    // save memory goes where that game's saves go when it is played alone.
+    std::string loadSubsystem(const std::filesystem::path& corePath, std::string_view ident,
+                              std::span<const std::filesystem::path> contentPaths);
+    // The loaded core's subsystems, empty if it has none.
+    const std::vector<Subsystem>& subsystems() const { return subsystems_; }
     void unload();
     bool loaded() const { return core_ && core_->gameLoaded(); }
 
@@ -182,11 +190,22 @@ private:
 
     std::unique_ptr<CoreHost> core_;
     Content content_;
+    std::vector<Content> extraContents_; // a subsystem's other ROMs
+    std::vector<Subsystem> subsystems_;
     const systems::System* system_ = nullptr;
-    std::string contentPathUtf8_;
+    std::vector<std::string> contentPathsUtf8_;
     CoreOptions options_;
     std::map<std::string, std::string> optionOverrides_;
     Sram sram_;
+    std::vector<Sram> subsystemSram_; // the save memory a subsystem's ROMs list
+
+    std::string start(const std::filesystem::path& corePath,
+                      std::span<const std::filesystem::path> contentPaths, std::string_view ident,
+                      const ContentSelection* selection, bool coreOverride);
+    std::string openSubsystemContent(const Subsystem& subsystem,
+                                     std::span<const std::filesystem::path> paths);
+    void attachSubsystemSaves(const Subsystem& subsystem);
+    std::string saveAllSram();
 
     void applyOptionOverrides();
     void updateTiming(retro_system_timing timing);

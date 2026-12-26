@@ -158,6 +158,12 @@ bool CoreHost::loadGame(const retro_game_info* game) {
     return gameLoaded_;
 }
 
+bool CoreHost::loadGameSpecial(unsigned type, const retro_game_info* games, std::size_t count) {
+    if (!initialized_ || gameLoaded_) return false;
+    gameLoaded_ = api_.load_game_special(type, games, count);
+    return gameLoaded_;
+}
+
 void CoreHost::unloadGame() {
     if (!gameLoaded_) return;
     api_.unload_game();

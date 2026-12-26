@@ -13,6 +13,10 @@
  * Save RAM (2 KiB): [0..3] total frames run across sessions (u32 LE, continues from the
  *   restored save), [4..5] joypad mask from the last frame.
  *
+ * Subsystem "pair": a .rztest game and an optional .rzadd add-on. System RAM byte 200 is the
+ *   number of files given and byte 201 the add-on's first byte. The add-on has 16 bytes of save
+ *   memory of its own, whose first byte counts frames.
+ *
  * Core options:
  *   testcore_pixel_format  xrgb8888 | rgb565 | 0rgb1555
  *   testcore_resolution    256x224 | 512x448   (changes take effect via SET_GEOMETRY)
@@ -49,6 +53,11 @@ static uint32_t frame_counter;
  * set, bytes 16.. hold the last code. Byte 8 is left for RAM cheats to write. */
 static uint8_t system_ram[256];
 static uint32_t seed;
+#define SUBSYSTEM_PAIR 0x100
+#define MEMORY_MAIN 0x101
+#define MEMORY_ADDON 0x102
+static uint8_t addon_sram[16];
+static bool addon;
 static uint32_t audio_phase;
 static bool initialized;
 
@@ -105,8 +114,19 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
         {"testcore_rotation", "Rotation; 0|90|180|270"},
         {NULL, NULL},
     };
+    static const struct retro_subsystem_memory_info main_memory[] = {{"srm", MEMORY_MAIN}};
+    static const struct retro_subsystem_memory_info addon_memory[] = {{"sav", MEMORY_ADDON}};
+    static const struct retro_subsystem_rom_info pair_roms[] = {
+        {"Game", "rztest", false, false, true, main_memory, 1},
+        {"Add-on", "rzadd", false, false, false, addon_memory, 1},
+    };
+    static const struct retro_subsystem_info subsystems[] = {
+        {"Game with add-on", "pair", pair_roms, 2, SUBSYSTEM_PAIR},
+        {NULL, NULL, NULL, 0, 0},
+    };
     bool can_dupe = false;
     environ_cb = cb;
+    cb(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO, (void*)subsystems);
     cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)vars);
     cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe);
 }
@@ -126,6 +146,8 @@ RETRO_API void retro_init(void) {
     audio_phase = 0;
     memset(sram, 0, sizeof(sram));
     memset(system_ram, 0, sizeof(system_ram));
+    memset(addon_sram, 0, sizeof(addon_sram));
+    addon = false;
 }
 
 RETRO_API void retro_deinit(void) { initialized = false; }
@@ -184,6 +206,7 @@ RETRO_API void retro_run(void) {
 
     ++frame_counter;
     ++system_ram[0];
+    if (addon) ++addon_sram[0];
     /* The save RAM counter continues from whatever the frontend restored. */
     saved_frames = (uint32_t)sram[0] | ((uint32_t)sram[1] << 8) | ((uint32_t)sram[2] << 16) |
                    ((uint32_t)sram[3] << 24);
@@ -338,10 +361,11 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
 
 RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info* info,
                                        size_t num) {
-    (void)type;
-    (void)info;
-    (void)num;
-    return false;
+    if (type != SUBSYSTEM_PAIR || !info || num != 2 || !retro_load_game(&info[0])) return false;
+    addon = info[1].data && info[1].size > 0;
+    system_ram[200] = (uint8_t)(addon ? 2 : 1);
+    system_ram[201] = addon ? *(const uint8_t*)info[1].data : 0;
+    return true;
 }
 
 RETRO_API void retro_unload_game(void) {}
@@ -350,10 +374,12 @@ RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 RETRO_API void* retro_get_memory_data(unsigned id) {
     if (id == RETRO_MEMORY_SYSTEM_RAM) return system_ram;
-    return id == RETRO_MEMORY_SAVE_RAM ? sram : NULL;
+    if (id == MEMORY_ADDON) return addon ? addon_sram : NULL;
+    return id == RETRO_MEMORY_SAVE_RAM || id == MEMORY_MAIN ? sram : NULL;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
     if (id == RETRO_MEMORY_SYSTEM_RAM) return sizeof(system_ram);
-    return id == RETRO_MEMORY_SAVE_RAM ? sizeof(sram) : 0;
+    if (id == MEMORY_ADDON) return addon ? sizeof(addon_sram) : 0;
+    return id == RETRO_MEMORY_SAVE_RAM || id == MEMORY_MAIN ? sizeof(sram) : 0;
 }

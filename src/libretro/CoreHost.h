@@ -87,6 +87,8 @@ public:
     void deinit();
 
     bool loadGame(const retro_game_info* game);
+    // retro_load_game_special: a subsystem's files, one entry each.
+    bool loadGameSpecial(unsigned type, const retro_game_info* games, std::size_t count);
     void unloadGame();
     bool gameLoaded() const { return gameLoaded_; }
 

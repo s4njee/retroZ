@@ -344,6 +344,75 @@ TEST_CASE("rotation can change mid-game, rejects bad values and ends with the ga
     CHECK(s.rotation() == 0);
 }
 
+TEST_CASE("a subsystem runs two files, each with a save of its own") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const auto gameSave = fx.dir / "saves" / "Sample Game.srm";
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session s(fx.dirs());
+    REQUIRE(s.loadSubsystem(kTestCore, "pair", files).empty());
+    REQUIRE(s.subsystems().size() == 1);
+    const auto& pair = s.subsystems()[0];
+    CHECK(pair.description == "Game with add-on");
+    REQUIRE(pair.roms.size() == 2);
+    CHECK(pair.roms[0].required);
+    CHECK_FALSE(pair.roms[1].required);
+    CHECK(pair.roms[1].extensions == std::vector<std::string>{"rzadd"});
+    CHECK(pair.roms[1].memory == std::vector<emu::SubsystemMemory>{{"sav", 0x102}});
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 2);
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[201] == 'A');
+    CHECK(s.sramFile() == gameSave); // cheats and states are named after the first file
+    for (int i = 0; i < 3; ++i) s.runFrame();
+    CHECK(s.saveSram().empty());
+    CHECK(sramFrameCounter(gameSave) == 3);
+    s.runFrame();
+    s.unload();
+    CHECK(s.subsystems().empty());
+    CHECK(sramFrameCounter(gameSave) == 4);
+    auto save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->size() == 16);
+    CHECK((*save)[0] == 4);
+
+    // Both saves come back.
+    REQUIRE(s.loadSubsystem(kTestCore, "pair", files).empty());
+    s.runFrame();
+    s.unload();
+    CHECK(sramFrameCounter(gameSave) == 5);
+    save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK((*save)[0] == 5);
+}
+
+TEST_CASE("a subsystem's optional file can be left out, and mistakes are explained") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    emu::Session s(fx.dirs());
+    const auto load = [&](std::string_view ident, std::vector<std::filesystem::path> files) {
+        return s.loadSubsystem(kTestCore, ident, files);
+    };
+    REQUIRE(load("pair", {fx.rom}).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 1);
+    REQUIRE(load("pair", {fx.rom, {}}).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 1);
+    s.runFrame();
+    s.unload();
+    CHECK_FALSE(std::filesystem::exists(fx.dir / "saves" / "Extra.sav"));
+
+    CHECK(load("nosuch", {fx.rom}).find("nosuch") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+    CHECK(load("pair", {{}, addon}).find("Game") != std::string::npos); // the required one
+    CHECK(load("pair", {fx.rom, addon, addon}).find("2 files") != std::string::npos);
+    CHECK(load("pair", {fx.rom, fx.rom}).find(".rztest") != std::string::npos); // wrong kind
+    CHECK_FALSE(s.loaded());
+    // The same core still plays an ordinary game afterwards.
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 0);
+}
+
 TEST_CASE("wrong extension is rejected before the core sees the file") {
     Fixture fx;
     const auto other = fx.dir / "game.sfc";

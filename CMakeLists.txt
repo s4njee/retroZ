@@ -86,6 +86,7 @@ add_library(retroz_lib STATIC
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
+    src/emu/Subsystem.cpp
     src/gui/Background.cpp
     src/gui/Canvas.cpp
     src/gui/DisplayList.cpp

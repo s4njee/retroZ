@@ -74,6 +74,73 @@ Session::~Session() { unload(); }
 
 std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
                           const ContentSelection* selection, bool coreOverride) {
+    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride);
+}
+
+std::string Session::loadSubsystem(const fs::path& corePath, std::string_view ident,
+                                   std::span<const fs::path> contentPaths) {
+    return start(corePath, contentPaths, ident, nullptr, false);
+}
+
+std::string Session::openSubsystemContent(const Subsystem& subsystem,
+                                          std::span<const fs::path> paths) {
+    if (paths.size() > subsystem.roms.size()) {
+        return std::format("{} takes {} files, not {}", subsystem.description,
+                           subsystem.roms.size(), paths.size());
+    }
+    if (!subsystem.roms.empty()) extraContents_.resize(subsystem.roms.size() - 1);
+    for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
+        const auto& rom = subsystem.roms[i];
+        if (i >= paths.size() || paths[i].empty()) {
+            if (!rom.required) continue;
+            return std::format("{} needs a file for: {}", subsystem.description, rom.description);
+        }
+        const auto accepts = [&](std::string_view ext) {
+            return std::ranges::find(rom.extensions, ext) != rom.extensions.end();
+        };
+        auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        if (auto error = openContent(paths[i], accepts, rom.needFullpath, dirs_.temp, content,
+                                     nullptr, rom.blockExtract, autoPatch_);
+            !error.empty()) {
+            return error;
+        }
+    }
+    return {};
+}
+
+void Session::attachSubsystemSaves(const Subsystem& subsystem) {
+    for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
+        const auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        if (content.sourcePath.empty()) continue;
+        const auto* system = systems::forExtension(content.extension);
+        const auto dir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
+        for (const auto& memory : subsystem.roms[i].memory) {
+            const auto file = dir / content.sourcePath.stem().concat("." + memory.extension);
+            if (std::ranges::any_of(subsystemSram_,
+                                    [&](const Sram& s) { return s.file() == file; })) {
+                log::warn("Two cartridges would save to {}; only the first does",
+                          platform::pathToUtf8(file));
+                continue;
+            }
+            auto& sram = subsystemSram_.emplace_back();
+            sram.attach(core_->api().get_memory_data(memory.type),
+                        core_->api().get_memory_size(memory.type), file);
+            sram.load();
+        }
+    }
+}
+
+std::string Session::saveAllSram() {
+    std::string error = sram_.save();
+    for (auto& sram : subsystemSram_) {
+        if (auto err = sram.save(); error.empty()) error = std::move(err);
+    }
+    return error;
+}
+
+std::string Session::start(const fs::path& corePath, std::span<const fs::path> contentPaths,
+                           std::string_view ident, const ContentSelection* selection,
+                           bool coreOverride) {
     unload();
 
     std::string error;
@@ -114,22 +181,42 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
         unload();
         return error;
     }
-    error = openContent(contentPath, accepts, info.needFullpath, dirs_.temp, content_, selection,
-                        info.blockExtract, autoPatch_);
+    const bool special = !ident.empty();
+    Subsystem subsystem; // a copy: the core may set its list again while loading
+    if (special) {
+        const auto found = std::ranges::find(subsystems_, ident, &Subsystem::ident);
+        if (found == subsystems_.end()) {
+            error = std::format("{} has no \"{}\" subsystem", info.name, ident);
+            unload();
+            return error;
+        }
+        subsystem = *found;
+    }
+    error = special ? openSubsystemContent(subsystem, contentPaths)
+                    : openContent(contentPaths.front(), accepts, info.needFullpath, dirs_.temp,
+                                  content_, selection, info.blockExtract, autoPatch_);
     if (!error.empty()) {
         unload();
         return error;
     }
 
-    contentPathUtf8_ = platform::pathToUtf8(content_.corePath);
-    retro_game_info game{};
-    game.path = contentPathUtf8_.c_str();
-    game.data = content_.data.empty() ? nullptr : content_.data.data();
-    game.size = content_.data.size();
+    // One entry for the game, or one for each of a subsystem's ROMs, zeroed for those left out.
+    std::vector<retro_game_info> games(1 + extraContents_.size());
+    contentPathsUtf8_.assign(games.size(), {});
+    for (std::size_t i = 0; i < games.size(); ++i) {
+        const auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        if (content.sourcePath.empty()) continue;
+        contentPathsUtf8_[i] = platform::pathToUtf8(content.corePath);
+        games[i].path = contentPathsUtf8_[i].c_str();
+        games[i].data = content.data.empty() ? nullptr : content.data.data();
+        games[i].size = content.data.size();
+    }
 
     hwRequested_ = false;
-    if (!core_->loadGame(&game)) {
-        error = std::format("{} could not load {}", info.name, platform::pathToUtf8(contentPath));
+    if (!(special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
+                  : core_->loadGame(games.data()))) {
+        error = std::format("{} could not load {}", info.name,
+                            platform::pathToUtf8(content_.sourcePath));
         unload();
         return error;
     }
@@ -159,9 +246,14 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
     const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
-    sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
-                 core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
-    sram_.load();
+    if (special) attachSubsystemSaves(subsystem);
+    if (subsystemSram_.empty()) {
+        sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                     core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
+        sram_.load();
+    } else {
+        sram_.attach(nullptr, 0, sramFile); // saved with the ROMs; the name is still the game's
+    }
     lastAutosave_ = std::chrono::steady_clock::now();
 
     frameCount_ = 0;
@@ -181,9 +273,10 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
 void Session::unload() {
     if (!core_) return;
     if (core_->gameLoaded() && sramWritable_) {
-        if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
+        if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
     }
     sram_.detach();
+    subsystemSram_.clear();
     if (hwActive_) {
         // context_destroy, then the rest of the unload, with the core's context current.
         inCoreContext([&] {
@@ -204,6 +297,10 @@ void Session::unload() {
     rotation_ = 0;
     releaseContent(content_);
     content_ = Content{};
+    for (auto& content : extraContents_) releaseContent(content);
+    extraContents_.clear();
+    contentPathsUtf8_.clear();
+    subsystems_.clear();
     system_ = nullptr;
     inputLabels_.clear();
     analogLabels_.clear();
@@ -383,10 +480,10 @@ std::string Session::frameHash() const {
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
     if (now - lastAutosave_ < interval || !sramWritable_) return;
     lastAutosave_ = now;
-    if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
+    if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
 
-std::string Session::saveSram() { return sramWritable_ ? sram_.save() : std::string{}; }
+std::string Session::saveSram() { return sramWritable_ ? saveAllSram() : std::string{}; }
 
 void Session::setOptionOverride(std::string key, std::string value) {
     options_.set(key, value); // takes effect now if the core already declared it
@@ -700,6 +797,9 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
 
     // --- Misc ---
+    case envId(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO):
+        subsystems_ = copySubsystems(static_cast<const retro_subsystem_info*>(data));
+        return true;
     case envId(RETRO_ENVIRONMENT_SET_MEMORY_MAPS): {
         // Kept for CHEAT SEARCH and RAM cheats (CheatMemory).
         const auto* map = static_cast<const retro_memory_map*>(data);

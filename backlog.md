@@ -78,8 +78,10 @@ own; it makes more cores work unmodified.
       across the upright picture. X10 covers lines that follow a vertical monitor.*
 
 **SX1.2** As a player, I want to load games that need a second file.
-- [ ] `RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO` is recorded, and `Session` can start a game with
-      `retro_load_game_special`. `testcore` gets a two-ROM subsystem to test it.
+- [x] `RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO` is recorded, and `Session` can start a game with
+      `retro_load_game_special`. `testcore` gets a two-ROM subsystem to test it. *Each file's
+      own save memory is kept too. Nothing in the GUI or on the command line starts a
+      subsystem yet: that is X6.*
 
 **SX1.3** As a developer, I want cores that ask for frontend services to get them.
 - [ ] `GET_VFS_INTERFACE` (v3), backed by `util/File`.
