@@ -77,6 +77,7 @@ add_library(retroz_lib STATIC
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/ContentInfo.cpp
     src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
     src/emu/Patch.cpp
@@ -87,6 +88,7 @@ add_library(retroz_lib STATIC
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
     src/emu/Subsystem.cpp
+    src/emu/Vfs.cpp
     src/gui/Background.cpp
     src/gui/Canvas.cpp
     src/gui/DisplayList.cpp

@@ -16,6 +16,20 @@ TEST_CASE("a fuller queue plays faster, an emptier one slower") {
     CHECK(rc.ratio(0.096, 0.064) == doctest::Approx(1.0025));
 }
 
+TEST_CASE("the queue level is 50% at the target and low at a quarter of it") {
+    using retroz::audio::queueLevel;
+    CHECK(queueLevel(0.064, 0.064).percent == 50);
+    CHECK_FALSE(queueLevel(0.064, 0.064).low);
+    CHECK(queueLevel(0.0, 0.064).percent == 0);
+    CHECK(queueLevel(0.0, 0.064).low);
+    CHECK(queueLevel(0.016, 0.064).low);
+    CHECK_FALSE(queueLevel(0.017, 0.064).low);
+    CHECK(queueLevel(9.0, 0.064).percent == 100);
+    CHECK(queueLevel(1.0, 0.0).percent == 0);
+    // Just before a frame's sound arrives at the shortest usual latency.
+    CHECK_FALSE(queueLevel(0.032 - 1.0 / 60, 0.032).low);
+}
+
 TEST_CASE("rate control never exceeds its maximum deviation") {
     const RateControl rc;
     CHECK(rc.ratio(10.0, 0.064) == doctest::Approx(1.005));

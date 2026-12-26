@@ -53,10 +53,12 @@ add_executable(retroz_tests
     unit/test_rate_control.cpp
     unit/test_savestate.cpp
     unit/test_speed.cpp
+    unit/test_services.cpp
     unit/test_session.cpp
     unit/test_shader_override.cpp
     unit/test_sram.cpp
     unit/test_systems.cpp
+    unit/test_vfs.cpp
     unit/test_viewport.cpp
 )
 target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)

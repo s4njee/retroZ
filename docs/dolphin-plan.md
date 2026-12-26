@@ -371,7 +371,9 @@ calls: subsystems and the microphone.
 - [x] `SET_AUDIO_CALLBACK` and `SET_FRAME_TIME_CALLBACK`: **not needed.** The core's default
   audio mode ("Sync - per frame") pushes samples every frame like any other core. The callback
   mode is a core option, and when retroZ declines the callback the core falls back to pushing
-  samples. Supporting it is left for if anyone needs it.
+  samples. Supporting it is left for if anyone needs it. *Since SX1.3 in
+  [backlog.md](../backlog.md) retroZ accepts both, so the option's "Async" mode now takes effect;
+  it has not been tried with a real disc.*
 - [x] `GET_CORE_ASSETS_DIRECTORY`: the core's own directory (decision 6).
 - [x] Decision 6's fallback: when a core ships data beside itself that it reads from the system
   folder, retroZ copies it there before starting the core (`src/emu/CoreAssets.h`). Only

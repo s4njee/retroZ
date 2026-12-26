@@ -20,4 +20,17 @@ struct RateControl {
     }
 };
 
+// How full the queue is for a core that skips frames to keep the sound going: twice the target
+// is 100%, so it normally sits just under 50%. Low means a quarter of the target or less is
+// left, too little to be sure of lasting until the next frame's sound arrives.
+struct QueueLevel {
+    unsigned percent = 0;
+    bool low = false;
+};
+inline QueueLevel queueLevel(double queuedSeconds, double targetSeconds) {
+    if (targetSeconds <= 0.0) return {};
+    const double share = std::clamp(queuedSeconds / (2.0 * targetSeconds), 0.0, 1.0);
+    return {static_cast<unsigned>(share * 100.0 + 0.5), queuedSeconds <= targetSeconds / 4.0};
+}
+
 } // namespace retroz::audio

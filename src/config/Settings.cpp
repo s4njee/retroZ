@@ -358,14 +358,15 @@ std::string_view hotkeyKey(Hotkey h) {
                                                                       "frame_advance",
                                                                       "disc_eject",
                                                                       "disc_next",
-                                                                      "disc_previous"};
+                                                                      "disc_previous",
+                                                                      "game_focus"};
     return kKeys[static_cast<std::size_t>(h)];
 }
 
 std::array<input::Binding, kHotkeyCount> defaultHotkeys() {
     // cfg.psr's defaults, as SDL scancodes: 1..6 and 8..0 for the BG and misc toggles,
     // F5..F12 for the sound channels, F2/F3/F4 for save/pick/load state, ` for fast forward,
-    // P for pause and T for chat.
+    // P for pause and T for chat. retroZ adds Scroll Lock for GAME FOCUS.
     std::array<input::Binding, kHotkeyCount> h{};
     const auto set = [&](Hotkey k, int scancode) {
         h[static_cast<std::size_t>(k)] = input::Binding::key(scancode);
@@ -389,6 +390,7 @@ std::array<input::Binding, kHotkeyCount> defaultHotkeys() {
     set(Hotkey::FastForward, 53);                                                 // `
     set(Hotkey::Pause, 19);                                                       // P
     set(Hotkey::Chat, 23);                                                        // T
+    set(Hotkey::GameFocus, 71);                                                   // Scroll Lock
     return h;
 }
 

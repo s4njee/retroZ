@@ -185,6 +185,8 @@ enum class Hotkey : std::uint8_t {
     DiscEject,
     DiscNext,
     DiscPrevious,
+    // MISC KEYS (retroZ): the whole keyboard goes to the core.
+    GameFocus,
     Count
 };
 inline constexpr std::size_t kHotkeyCount = static_cast<std::size_t>(Hotkey::Count);

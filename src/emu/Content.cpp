@@ -313,8 +313,9 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
 }
 
 std::string openContent(const fs::path& path, const std::function<bool(std::string_view)>& accepts,
-                        bool needFullpath, const fs::path& tempDir, Content& out,
-                        const ContentSelection* selection, bool blockExtract, bool autoPatch) {
+                        const std::function<bool(std::string_view)>& needFullpath,
+                        const fs::path& tempDir, Content& out, const ContentSelection* selection,
+                        bool blockExtract, bool autoPatch) {
     releaseContent(out);
     out = Content{};
     out.sourcePath = path;
@@ -352,24 +353,25 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
             return std::format("This core can't open .{} files", original);
         }
         const bool renamed = out.extension != original;
+        const bool byPath = needFullpath(out.extension);
         // Not a zip the core opens itself: a patch is for the game, not the archive.
         const auto patch = autoPatch && !isZip && !discImage(original) && !discImage(out.extension)
                                ? findPatch(path, {}, nullptr)
                                : std::nullopt;
-        if (needFullpath && !renamed && !patch) return {};
+        if (byPath && !renamed && !patch) return {};
         std::error_code sizeEc;
-        if (needFullpath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
+        if (byPath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
             if (!renamed) return {}; // too big to copy: the core reads it, unpatched
             return std::format("This core can't open .{} files", original); // no 700 MB copies
         }
         auto data = file::readAll(path);
         if (!data) return std::format("Could not read {}", pathUtf8);
         if (patch) applyFound(*patch, *data, out);
-        if (needFullpath && !renamed && !out.patched()) return {};
+        if (byPath && !renamed && !out.patched()) return {};
         if (renamed || out.patched()) {
             auto name = path.filename();
             name.replace_extension(out.extension);
-            if (needFullpath) return stageContent(tempDir, name, *data, out);
+            if (byPath) return stageContent(tempDir, name, *data, out);
             if (renamed) out.corePath.replace_extension(out.extension);
         }
         out.data = std::move(*data);
@@ -408,7 +410,7 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
 
     out.entryName = *entry;
     out.extension = ext;
-    if (needFullpath) {
+    if (needFullpath(ext)) {
         // Use a safe basename, with no directory or drive from the archive member.
         const auto base = std::string_view(*entry).substr(entry->find_last_of("/\\") + 1);
         auto filename =

@@ -57,6 +57,8 @@ public:
     // Whether the game's sound is dropped (paused, fast or slow).
     bool muted() const { return muted_; }
     bool paused() const { return paused_; }
+    // GAME FOCUS: the keyboard belongs to the core, and no hotkey but this one works.
+    bool gameFocus() const { return gameFocus_; }
 
     // GAME > DISC: open or close the tray, or insert another disc, with a message.
     void setTrayOpen(bool open);
@@ -100,6 +102,7 @@ public:
 
 private:
     void handleHotkeys(std::int64_t now);
+    void setGameFocus(bool on);
     void selectSlot(int slot);
     void takeSnapshot();
     void configureRewind();
@@ -128,7 +131,9 @@ private:
     bool sdLock_ = false;       // SlowDownLock
     bool fpsOn_ = false;        // FPSOn
     bool muted_ = false;
+    bool gameFocus_ = false;
     SpeedPlan plan_;
+    std::uint64_t lastRunNs_ = 0; // when the last frame at normal speed ran, 0 if none did
     int rewindStates_ = -1, rewindFrames_ = -1;
 
     unsigned fpsCount_ = 0, lastFps_ = 0;

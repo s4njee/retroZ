@@ -7,6 +7,11 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <io.h>
+#include <share.h>
+#else
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -165,6 +170,39 @@ std::tm localTime(std::time_t t) {
     localtime_r(&t, &local);
 #endif
     return local;
+}
+
+std::FILE* openStream(const fs::path& path, const char* mode) {
+#if defined(_WIN32)
+    const std::wstring wide(mode, mode + std::char_traits<char>::length(mode)); // ASCII
+    return _wfsopen(path.c_str(), wide.c_str(), _SH_DENYNO);
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
+
+bool seekStream(std::FILE* stream, std::int64_t offset, int origin) {
+#if defined(_WIN32)
+    return _fseeki64(stream, offset, origin) == 0;
+#else
+    return fseeko(stream, static_cast<off_t>(offset), origin) == 0;
+#endif
+}
+
+std::int64_t tellStream(std::FILE* stream) {
+#if defined(_WIN32)
+    return _ftelli64(stream);
+#else
+    return static_cast<std::int64_t>(ftello(stream));
+#endif
+}
+
+bool resizeStream(std::FILE* stream, std::int64_t length) {
+#if defined(_WIN32)
+    return _chsize_s(_fileno(stream), length) == 0;
+#else
+    return ftruncate(fileno(stream), static_cast<off_t>(length)) == 0;
+#endif
 }
 
 } // namespace retroz::platform

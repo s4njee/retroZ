@@ -56,4 +56,19 @@ std::string extensionLower(const fs::path& path) {
     return ext;
 }
 
+Handle open(const fs::path& path, Mode mode) {
+    const char* how = mode == Mode::Read ? "rb" : mode == Mode::Create ? "w+b" : "r+b";
+    return Handle(platform::openStream(path, how));
+}
+
+bool seek(std::FILE* file, std::int64_t offset, int origin) {
+    return platform::seekStream(file, offset, origin);
+}
+
+std::int64_t tell(std::FILE* file) { return platform::tellStream(file); }
+
+bool truncate(std::FILE* file, std::int64_t length) {
+    return std::fflush(file) == 0 && platform::resizeStream(file, length);
+}
+
 } // namespace retroz::file

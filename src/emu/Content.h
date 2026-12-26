@@ -58,8 +58,8 @@ struct Content {
 };
 
 // Opens `path` for a core. Zips are looked into unless the core accepts zips itself: the first
-// entry for which `accepts(extension)` is true is used. If `needFullpath`, the core will open
-// the file itself, so archive entries are extracted into `tempDir`.
+// entry for which `accepts(extension)` is true is used. If `needFullpath(extension)`, the core
+// will open the file itself, so archive entries are extracted into `tempDir`.
 //
 // With `autoPatch`, an IPS, UPS or BPS patch for the game is applied in memory (Patch.h): one
 // next to `path` with the same name (Game.sfc + Game.bps; for an archive, the archive's or the
@@ -69,10 +69,22 @@ struct Content {
 // `tempDir`.
 // Returns an error message, or empty on success.
 std::string openContent(const std::filesystem::path& path,
-                        const std::function<bool(std::string_view ext)>& accepts, bool needFullpath,
+                        const std::function<bool(std::string_view ext)>& accepts,
+                        const std::function<bool(std::string_view ext)>& needFullpath,
                         const std::filesystem::path& tempDir, Content& out,
                         const ContentSelection* selection = nullptr, bool blockExtract = false,
                         bool autoPatch = false);
+// The same for every extension.
+inline std::string openContent(const std::filesystem::path& path,
+                               const std::function<bool(std::string_view ext)>& accepts,
+                               bool needFullpath, const std::filesystem::path& tempDir,
+                               Content& out, const ContentSelection* selection = nullptr,
+                               bool blockExtract = false, bool autoPatch = false) {
+    const std::function<bool(std::string_view)> rule = [=](std::string_view) {
+        return needFullpath;
+    };
+    return openContent(path, accepts, rule, tempDir, out, selection, blockExtract, autoPatch);
+}
 
 // Deletes an extracted temporary file, if any.
 void releaseContent(Content& content);

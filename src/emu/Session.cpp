@@ -1,6 +1,7 @@
 #include "emu/Session.h"
 
 #include "emu/CoreAssets.h"
+#include "emu/Vfs.h"
 
 #include "platform/Platform.h"
 #include "util/Log.h"
@@ -56,6 +57,23 @@ void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
     }
 }
 
+// The most a core may raise the sound latency to, as libretro.h suggests.
+constexpr unsigned kMaxRequestedLatencyMs = 512;
+
+// Sets a value for as long as the object lives.
+template <typename T>
+class Scoped {
+public:
+    Scoped(T& target, T value) : target_(target), previous_(std::exchange(target, value)) {}
+    ~Scoped() { target_ = previous_; }
+    Scoped(const Scoped&) = delete;
+    Scoped& operator=(const Scoped&) = delete;
+
+private:
+    T& target_;
+    T previous_;
+};
+
 } // namespace
 
 Session::Session(SessionDirs dirs) { setDirs(std::move(dirs)); }
@@ -98,9 +116,12 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
         const auto accepts = [&](std::string_view ext) {
             return std::ranges::find(rom.extensions, ext) != rom.extensions.end();
         };
+        const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+            return overriddenFullpath(contentOverrides_, ext).value_or(rom.needFullpath);
+        };
         auto& content = i == 0 ? content_ : extraContents_[i - 1];
-        if (auto error = openContent(paths[i], accepts, rom.needFullpath, dirs_.temp, content,
-                                     nullptr, rom.blockExtract, autoPatch_);
+        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content, nullptr,
+                                     rom.blockExtract, autoPatch_);
             !error.empty()) {
             return error;
         }
@@ -110,7 +131,7 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
 
 void Session::attachSubsystemSaves(const Subsystem& subsystem) {
     for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
-        const auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        const auto& content = contentAt(i);
         if (content.sourcePath.empty()) continue;
         const auto* system = systems::forExtension(content.extension);
         const auto dir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
@@ -192,9 +213,12 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         }
         subsystem = *found;
     }
+    const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+        return overriddenFullpath(contentOverrides_, ext).value_or(info.needFullpath);
+    };
     error = special ? openSubsystemContent(subsystem, contentPaths)
-                    : openContent(contentPaths.front(), accepts, info.needFullpath, dirs_.temp,
-                                  content_, selection, info.blockExtract, autoPatch_);
+                    : openContent(contentPaths.front(), accepts, needFullpath, dirs_.temp, content_,
+                                  selection, info.blockExtract, autoPatch_);
     if (!error.empty()) {
         unload();
         return error;
@@ -203,8 +227,10 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     // One entry for the game, or one for each of a subsystem's ROMs, zeroed for those left out.
     std::vector<retro_game_info> games(1 + extraContents_.size());
     contentPathsUtf8_.assign(games.size(), {});
+    std::vector<const Content*> contents;
     for (std::size_t i = 0; i < games.size(); ++i) {
-        const auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        const auto& content = contentAt(i);
+        contents.push_back(&content);
         if (content.sourcePath.empty()) continue;
         contentPathsUtf8_[i] = platform::pathToUtf8(content.corePath);
         games[i].path = contentPathsUtf8_[i].c_str();
@@ -213,8 +239,11 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     }
 
     hwRequested_ = false;
-    if (!(special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
-                  : core_->loadGame(games.data()))) {
+    gameInfoExt_.assign(contents);
+    const bool started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
+                                 : core_->loadGame(games.data());
+    gameInfoExt_.clear();
+    if (!started) {
         error = std::format("{} could not load {}", info.name,
                             platform::pathToUtf8(content_.sourcePath));
         unload();
@@ -277,6 +306,10 @@ void Session::unload() {
     }
     sram_.detach();
     subsystemSram_.clear();
+    if (core_->gameLoaded()) {
+        releaseKeys();
+        setAudioActive(false);
+    }
     if (hwActive_) {
         // context_destroy, then the rest of the unload, with the core's context current.
         inCoreContext([&] {
@@ -295,6 +328,16 @@ void Session::unload() {
     hwStale_ = false;
     refreshDolphinTiming_ = false;
     rotation_ = 0;
+    frameTime_ = {};
+    bufferStatus_ = {};
+    keyboard_ = {};
+    keysDown_.clear();
+    audioCallback_ = {};
+    audioActive_ = true;
+    audioStateSent_ = false;
+    audioDue_ = 0;
+    minimumAudioLatency_ = 0;
+    contentOverrides_.clear();
     releaseContent(content_);
     content_ = Content{};
     for (auto& content : extraContents_) releaseContent(content);
@@ -319,10 +362,17 @@ void Session::unload() {
     }
 }
 
-void Session::runFrame() {
+void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
     if (!loaded()) return;
     inCoreContext([&] {
+        syncAudioState();
+        if (frameTime_.callback) frameTime_.callback(elapsedUsec.value_or(frameTime_.reference));
+        if (bufferStatus_.callback) {
+            const auto s = audioStatus ? audioStatus() : AudioBufferStatus{};
+            bufferStatus_.callback(s.active, s.occupancy, s.underrunLikely);
+        }
         core_->api().run();
+        pullAudio();
         if (std::exchange(refreshDolphinTiming_, false)) {
             retro_system_av_info info{};
             core_->api().get_system_av_info(&info);
@@ -330,6 +380,46 @@ void Session::runFrame() {
         }
     });
     ++frameCount_;
+}
+
+// Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
+// audio thread; here it follows the frames, so a run's sound is the same every time.
+void Session::pullAudio() {
+    if (!audioCallback_.callback || !audioActive_) return;
+    const auto& timing = avInfo_.timing;
+    if (timing.fps > 0) audioDue_ += timing.sample_rate / timing.fps;
+    constexpr int kMostCalls = 1000; // in case each call gives next to nothing
+    for (int i = 0; i < kMostCalls && audioDue_ >= 1.0 && audioCallback_.callback; ++i) {
+        const double before = audioDue_;
+        audioCallback_.callback(); // onAudioBatch counts what it gives
+        if (audioDue_ == before) break;
+    }
+    if (audioDue_ >= 1.0) audioDue_ = 0; // it has no more: don't ask for it later on top
+}
+
+void Session::syncAudioState() {
+    if (!audioCallback_.set_state || audioStateSent_ == audioActive_) return;
+    audioStateSent_ = audioActive_;
+    audioCallback_.set_state(audioActive_);
+}
+
+void Session::setAudioActive(bool active) {
+    audioActive_ = active;
+    if (loaded()) inCoreContext([&] { syncAudioState(); });
+}
+
+void Session::keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers) {
+    if (!loaded() || !keyboard_.callback) return;
+    if (down) {
+        if (key != RETROK_UNKNOWN) keysDown_.insert(key);
+    } else if (keysDown_.erase(key) == 0) {
+        return;
+    }
+    inCoreContext([&] { keyboard_.callback(down, key, character, modifiers); });
+}
+
+void Session::releaseKeys() {
+    for (const unsigned key : std::set<unsigned>(keysDown_)) keyEvent(false, key, 0, 0);
 }
 
 void Session::updateTiming(retro_system_timing timing) {
@@ -407,7 +497,8 @@ std::size_t Session::stateSize() const {
 
 bool Session::supportsStates() const { return stateSize() > 0; }
 
-std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
+std::string Session::serializeState(std::vector<std::uint8_t>& out, StateUse use) const {
+    const Scoped context(stateUse_, use);
     const std::size_t size = stateSize();
     if (size == 0) return "The core doesn't support savestates";
     out.assign(size, 0);
@@ -417,7 +508,11 @@ std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
     return {};
 }
 
-std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram) {
+std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram,
+                                      StateUse use) {
+    const Scoped context(stateUse_, use);
+    const Scoped throttle(throttle_, use == StateUse::Rewind ? Throttle{RETRO_THROTTLE_REWINDING, 0}
+                                                             : throttle_);
     if (!supportsStates()) return "The core doesn't support savestates";
     const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
     std::vector<std::uint8_t> kept;
@@ -817,16 +912,92 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         *static_cast<int*>(data) = 3; // bit 0: video wanted, bit 1: audio wanted
         return true;
     case envId(RETRO_ENVIRONMENT_GET_FASTFORWARDING):
-        *static_cast<bool*>(data) = fastForwarding_;
+        *static_cast<bool*>(data) = throttle_.mode == RETRO_THROTTLE_FAST_FORWARD;
         return true;
     case envId(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME):
     case envId(RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL): return true;
 
     default:
+        if (const auto answer = onServiceCall(cmd, data)) return *answer;
         if (reportedUnhandled_.insert(cmd).second) {
             log::debug("Unhandled environment call {} (0x{:x})", cmd & 0xFFFFu, cmd);
         }
         return false;
+    }
+}
+
+std::optional<bool> Session::onServiceCall(unsigned cmd, void* data) {
+    switch (envId(cmd)) {
+    // --- Files ---
+    case envId(RETRO_ENVIRONMENT_GET_VFS_INTERFACE):
+        return provideVfs(*static_cast<retro_vfs_interface_info*>(data));
+    case envId(RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE):
+        // Null only asks whether this and GET_GAME_INFO_EXT are supported.
+        if (data) {
+            contentOverrides_ =
+                copyContentOverrides(static_cast<const retro_system_content_info_override*>(data));
+        }
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT): {
+        const auto* infos = gameInfoExt_.data();
+        if (!infos || !data) return false; // only while loading
+        *static_cast<const retro_game_info_ext**>(data) = infos;
+        return true;
+    }
+
+    // --- Timing ---
+    case envId(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK):
+        frameTime_ = *static_cast<const retro_frame_time_callback*>(data);
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_THROTTLE_STATE): {
+        auto& state = *static_cast<retro_throttle_state*>(data);
+        state.mode = throttle_.mode;
+        state.rate = static_cast<float>(avInfo_.timing.fps * throttle_.speed);
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT):
+        if (data) {
+            *static_cast<retro_savestate_context*>(data) =
+                stateUse_ == StateUse::Rewind ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+                                              : RETRO_SAVESTATE_CONTEXT_NORMAL;
+        }
+        return true;
+
+    // --- Sound ---
+    case envId(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK):
+        if (data) {
+            audioCallback_ = *static_cast<const retro_audio_callback*>(data);
+            audioStateSent_ = false; // cores start out inactive; the next frame says otherwise
+            audioDue_ = 0;
+        }
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK):
+        bufferStatus_ = data ? *static_cast<const retro_audio_buffer_status_callback*>(data)
+                             : retro_audio_buffer_status_callback{};
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY): {
+        const unsigned wanted =
+            data ? std::min(*static_cast<const unsigned*>(data), kMaxRequestedLatencyMs) : 0;
+        if (std::exchange(minimumAudioLatency_, wanted) != wanted && onAudioLatencyChanged) {
+            onAudioLatencyChanged();
+        }
+        return true;
+    }
+
+    // --- Keyboard, name and lights ---
+    case envId(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK):
+        keyboard_ = *static_cast<const retro_keyboard_callback*>(data);
+        keysDown_.clear();
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_USERNAME):
+        // No name, so cores use their default: the account's name isn't theirs to put online.
+        *static_cast<const char**>(data) = nullptr;
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_LED_INTERFACE):
+        if (data) static_cast<retro_led_interface*>(data)->set_led_state = [](int, int) {};
+        return true;
+
+    default: return std::nullopt;
     }
 }
 
@@ -854,6 +1025,7 @@ void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, 
 
 std::size_t Session::onAudioBatch(const std::int16_t* data, std::size_t frames) {
     audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
+    if (audioCallback_.callback) audioDue_ -= static_cast<double>(frames);
     if (audioSink) audioSink(data, frames);
     return frames;
 }

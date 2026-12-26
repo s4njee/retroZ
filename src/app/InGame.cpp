@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -43,7 +44,8 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
                          (system ? system->dataSubdirectory() : fs::path{});
     slots_.attach(dir, rom, settings_.saves.startAtLatest); // zst_init
     paused_ = advanceFrame_ = ffLock_ = sdLock_ = false;
-    muted_ = false;
+    muted_ = gameFocus_ = false;
+    lastRunNs_ = 0;
     pickerOpen_ = false;
     stepper_.reset();
     fpsOn_ = settings_.options.fpsAtStart; // FPSAtStart
@@ -98,7 +100,7 @@ void InGame::beforeUnload(std::int64_t now) {
     search_.reset();
     ramCheats_ = false;
     osd_.clear();
-    pickerOpen_ = false;
+    pickerOpen_ = gameFocus_ = false;
     rom_.clear();
     system_ = nullptr;
 }
@@ -107,6 +109,9 @@ void InGame::settingsChanged() { configureRewind(); }
 
 void InGame::resumed() {
     hotkeys_.swallowHeld();
+    lastRunNs_ = 0; // the time in the GUI isn't the game's
+    // Unbound in the GUI just now: nothing else could end it.
+    if (settings_.hotkeys[static_cast<std::size_t>(Hotkey::GameFocus)].empty()) gameFocus_ = false;
     if (search_.snapshotPending()) search_.snapshot(cheatMemory()); // CopyRamToggle
 }
 
@@ -185,10 +190,24 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     }
 
     const bool toggled = settings_.speed.ffToggle;
-    const bool ff = toggled ? ffLock_ : hotkeys_.held(Hotkey::FastForward);
-    const bool sd = toggled ? sdLock_ : hotkeys_.held(Hotkey::SlowDown);
+    const auto keyHeld = [&](Hotkey h) { return !gameFocus_ && hotkeys_.held(h); };
+    const bool ff = toggled ? ffLock_ : keyHeld(Hotkey::FastForward);
+    const bool sd = toggled ? sdLock_ : keyHeld(Hotkey::SlowDown);
     plan_ = speedPlan(settings_.speed, ff, sd);
-    session_.setFastForwarding(plan_.framesPerDraw > 1);
+    session_.setThrottle(paused_                   ? RETRO_THROTTLE_FRAME_STEPPING
+                         : plan_.framesPerDraw > 1 ? RETRO_THROTTLE_FAST_FORWARD
+                         : plan_.drawsPerFrame > 1 ? RETRO_THROTTLE_SLOW_MOTION
+                                                   : RETRO_THROTTLE_NONE,
+                         paused_ ? 0.0 : plan_.factor());
+    // At normal speed the core is told how long its last frame really took, unless something
+    // held the application up.
+    constexpr std::uint64_t kStallNs = 250'000'000;
+    const bool realTime = !paused_ && plan_.normal();
+    std::optional<std::int64_t> elapsedUsec;
+    if (realTime && lastRunNs_ != 0 && nowNs > lastRunNs_ && nowNs - lastRunNs_ < kStallNs) {
+        elapsedUsec = static_cast<std::int64_t>((nowNs - lastRunNs_) / 1000);
+    }
+    lastRunNs_ = realTime ? nowNs : 0;
 
     int run = 0;
     if (paused_) {
@@ -202,7 +221,7 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     const bool rewinding = !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
     for (int i = 0; i < run; ++i) {
         if (ramCheats_) emu::applyRamCheats(session_.cheatMemory(), cheats_);
-        session_.runFrame();
+        session_.runFrame(elapsedUsec);
         if (rewinding) rewind_.frame(session_);
     }
 
@@ -218,8 +237,27 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     osd_.frameDrawn();
 }
 
+void InGame::setGameFocus(bool on) {
+    gameFocus_ = on;
+    if (on) {
+        const auto& binding = settings_.hotkeys[static_cast<std::size_t>(Hotkey::GameFocus)];
+        std::string name = binding.shortName();
+        std::erase(name, ' ');
+        osd_.show(std::format("GAME FOCUS ON. {} TURNS IT OFF.", name));
+    } else {
+        session_.releaseKeys();
+        hotkeys_.swallowHeld(); // keys meant for the core don't act as hotkeys now
+        osd_.show("GAME FOCUS OFF.");
+    }
+}
+
 void InGame::handleHotkeys(std::int64_t now) {
     const auto pressed = [&](Hotkey h) { return hotkeys_.pressed(h); };
+    if (pressed(Hotkey::GameFocus)) {
+        setGameFocus(!gameFocus_);
+        return;
+    }
+    if (gameFocus_) return;
     auto& speed = settings_.speed;
 
     // vcache.asm cachevideo.

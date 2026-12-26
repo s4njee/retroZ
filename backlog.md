@@ -84,16 +84,20 @@ own; it makes more cores work unmodified.
       subsystem yet: that is X6.*
 
 **SX1.3** As a developer, I want cores that ask for frontend services to get them.
-- [ ] `GET_VFS_INTERFACE` (v3), backed by `util/File`.
-- [ ] `SET_CONTENT_INFO_OVERRIDE` and `GET_GAME_INFO_EXT`, so a core can read a game from
+- [x] `GET_VFS_INTERFACE` (v3), backed by `util/File`. *Not v4, so that Dolphin, which
+      asks for v4, keeps its own file access.*
+- [x] `SET_CONTENT_INFO_OVERRIDE` and `GET_GAME_INFO_EXT`, so a core can read a game from
       inside an archive without retroZ unpacking it to a temporary file.
-- [ ] `SET_FRAME_TIME_CALLBACK` and `SET_AUDIO_CALLBACK`, used by cores that pace themselves.
-- [ ] `SET_AUDIO_BUFFER_STATUS_CALLBACK` and `SET_MINIMUM_AUDIO_LATENCY`.
-- [ ] `GET_THROTTLE_STATE` and `GET_SAVESTATE_CONTEXT`, so cores know about fast-forward,
+- [x] `SET_FRAME_TIME_CALLBACK` and `SET_AUDIO_CALLBACK`, used by cores that pace themselves.
+      *The sound is asked for after each frame, not from a sound thread, so runs repeat exactly.*
+- [x] `SET_AUDIO_BUFFER_STATUS_CALLBACK` and `SET_MINIMUM_AUDIO_LATENCY` (up to 512 ms).
+- [x] `GET_THROTTLE_STATE` and `GET_SAVESTATE_CONTEXT`, so cores know about fast-forward,
       rewind and (later) run-ahead and netplay states.
-- [ ] `SET_KEYBOARD_CALLBACK`, with a GAME FOCUS hotkey that sends the whole keyboard to the
-      core and turns retroZ's own hotkeys off until it's pressed again.
-- [ ] `GET_USERNAME` and `GET_LED_INTERFACE` (answered; LEDs are ignored).
+- [x] `SET_KEYBOARD_CALLBACK`, with a GAME FOCUS hotkey that sends the whole keyboard to the
+      core and turns retroZ's own hotkeys off until it's pressed again. *Scroll Lock, in MISC
+      KEYS. The core gets key events only while it is on.*
+- [x] `GET_USERNAME` and `GET_LED_INTERFACE` (answered; no name is given, and LEDs are
+      ignored).
 
 **SX1.4** As a player, I want to blow into the microphone in DS games.
 - [ ] `GET_MICROPHONE_INTERFACE` through SDL3 audio capture, off until a core opens it. This

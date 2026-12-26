@@ -532,6 +532,7 @@ int App::runHeadless() {
         showError(options_, err);
         return 1;
     }
+    session.setThrottle(RETRO_THROTTLE_UNBLOCKED, 0);
     for (int i = 0; i < options_.frames; ++i) session.runFrame();
     if (options_.printHash) printHashes(session);
     session.unload();
@@ -729,12 +730,28 @@ int App::runWindowed() {
         }
     };
 
+    // LATENCY, or more if the core asks for it.
+    auto wantedLatencyMs = [&] {
+        return std::max(settings.sound.latencyMs, static_cast<int>(session.minimumAudioLatency()));
+    };
     auto configureAudio = [&] {
         if (audioAvailable && session.loaded()) {
-            audio.open(session.avInfo().timing.sample_rate, settings.sound.latencyMs);
+            audio.open(session.avInfo().timing.sample_rate, wantedLatencyMs());
         }
     };
     session.onSampleRateChanged = configureAudio;
+    session.onAudioLatencyChanged = [&] {
+        if (audio.isOpen() && audio.latencyMs() != wantedLatencyMs()) configureAudio();
+    };
+    // Stopping the device keeps the last buffer from looping.
+    auto pauseAudio = [&] {
+        audio.pause();
+        session.setAudioActive(false);
+    };
+    auto resumeAudio = [&] {
+        audio.resume();
+        session.setAudioActive(true);
+    };
 
     std::uint64_t backdropShaderRevision = 0;
 
@@ -742,7 +759,8 @@ int App::runWindowed() {
     auto showGui = [&] {
         speed.pause();
         if (session.loaded()) {
-            audio.pause(); // stop the device so the last buffer doesn't loop
+            pauseAudio();
+            session.releaseKeys(); // the GUI has the keyboard now
             if (auto err = session.saveSram(); !err.empty()) log::warn("{}", err);
         }
         std::optional<video::ScaleMode> backdropMode;
@@ -779,6 +797,10 @@ int App::runWindowed() {
         applySoundSettings(settings.sound, soundBuffer.data(), frames);
         audio.push(soundBuffer.data(), frames);
     };
+    session.audioStatus = [&] {
+        const auto level = audio::queueLevel(audio.queuedSeconds(), audio.targetSeconds());
+        return emu::AudioBufferStatus{audio.playing() && !inGame.muted(), level.percent, level.low};
+    };
     session.onMessage = [&](std::string_view text, unsigned frames) {
         inGame.osd().show(std::string(text), frames);
     };
@@ -788,7 +810,7 @@ int App::runWindowed() {
         if (!life.transition(AppState::Running, "resume")) return;
         inGame.resumed();
         input.releaseAll(); // the key that closed the GUI must not reach the game
-        audio.resume();
+        resumeAudio();
         speed.resume();
         nextFrameNs = SDL_GetTicksNS();
     };
@@ -1348,7 +1370,9 @@ int App::runWindowed() {
                 default: continue;
                 }
             }
-            if (event.type == SDL_EVENT_KEY_DOWN && fullscreenShortcut(event.key)) {
+            // GAME FOCUS: every key but the one that ends it goes to the core.
+            const bool focused = inGame.gameFocus() && !life.guiVisible();
+            if (event.type == SDL_EVENT_KEY_DOWN && !focused && fullscreenShortcut(event.key)) {
                 if (!event.key.repeat) {
                     actions.onFullscreen();
                     input.releaseAll();
@@ -1374,6 +1398,20 @@ int App::runWindowed() {
             if (guiWasVisible && !eden.active()) {
                 handleGuiEvent(event);
                 if (!running) break;
+            }
+            if (focused && life.state() == AppState::Running &&
+                (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)) {
+                const auto& key = event.key;
+                const auto& focusKey =
+                    settings.hotkeys[static_cast<std::size_t>(config::Hotkey::GameFocus)];
+                const bool endsFocus = focusKey.kind == input::Binding::Kind::Key &&
+                                       focusKey.code == static_cast<int>(key.scancode);
+                if (!key.repeat && !endsFocus) {
+                    session.keyEvent(key.down, input::retroKeyForScancode(key.scancode),
+                                     key.down ? input::characterForKey(key.scancode, key.mod) : 0,
+                                     input::retroModifiers(key.mod));
+                }
+                continue;
             }
             switch (event.type) {
             case SDL_EVENT_QUIT:
@@ -1413,7 +1451,7 @@ int App::runWindowed() {
                 // PAUSE EMU IN BACKGROUND (PauseFocusChange).
                 if (settings.options.pauseInBackground && life.state() == AppState::Running) {
                     backgroundPaused = true;
-                    audio.pause();
+                    pauseAudio();
                     speed.pause();
                 }
                 break;
@@ -1421,7 +1459,7 @@ int App::runWindowed() {
                 if (backgroundPaused) {
                     backgroundPaused = false;
                     if (life.state() == AppState::Running) {
-                        audio.resume();
+                        resumeAudio();
                         speed.resume();
                     }
                     nextFrameNs = SDL_GetTicksNS();
@@ -1429,13 +1467,13 @@ int App::runWindowed() {
                 break;
             case SDL_EVENT_WINDOW_MINIMIZED:
                 minimized = true;
-                audio.pause();
+                pauseAudio();
                 break;
             case SDL_EVENT_WINDOW_RESTORED:
             case SDL_EVENT_WINDOW_SHOWN:
                 if (minimized) {
                     minimized = false;
-                    if (life.state() == AppState::Running) audio.resume();
+                    if (life.state() == AppState::Running) resumeAudio();
                     nextFrameNs = SDL_GetTicksNS();
                 }
                 break;
@@ -1572,6 +1610,7 @@ int App::runWindowed() {
             if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
                 inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
                              wallClock());
+                input.setKeyboardToCore(inGame.gameFocus());
                 // Set the swap interval with the frontend's GL context current.
                 if (session.avInfo().timing.fps != pacedCoreFps) configurePacing();
                 newGameFrame = session.takeFrameUpdated();

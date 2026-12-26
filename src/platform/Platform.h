@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <string>
@@ -70,5 +72,13 @@ std::vector<VolumeRoot> volumeRoots();
 
 // The local calendar time of `t` (localtime_r / localtime_s).
 std::tm localTime(std::time_t t);
+
+// C streams with Unicode paths and 64-bit positions, which each OS spells differently.
+// util/File.h wraps these. `mode` is fopen's.
+std::FILE* openStream(const std::filesystem::path& path, const char* mode);
+bool seekStream(std::FILE* stream, std::int64_t offset, int origin);
+std::int64_t tellStream(std::FILE* stream); // -1 on an error
+// Sets the open file's length. Flush the stream first.
+bool resizeStream(std::FILE* stream, std::int64_t length);
 
 } // namespace retroz::platform

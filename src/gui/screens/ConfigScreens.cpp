@@ -210,7 +210,7 @@ void SoundScreen::key(Gui& gui, GuiKey, char, char upper) {
 
 namespace {
 
-constexpr std::array<HotkeyBox, 31> kMiscBoxes{{
+constexpr std::array<HotkeyBox, 32> kMiscBoxes{{
     {26, 22, Hotkey::Bg1},         {71, 22, Hotkey::Bg2},          {116, 22, Hotkey::Bg3},
     {161, 22, Hotkey::Bg4},        {206, 22, Hotkey::Obj},         {26, 40, Hotkey::Channel1},
     {71, 40, Hotkey::Channel2},    {116, 40, Hotkey::Channel3},    {161, 40, Hotkey::Channel4},
@@ -221,7 +221,7 @@ constexpr std::array<HotkeyBox, 31> kMiscBoxes{{
     {185, 79, Hotkey::SaveSpc},    {77, 99, Hotkey::SwapPlayers},  {77, 109, Hotkey::Panic},
     {77, 119, Hotkey::ShowFps},    {77, 129, Hotkey::Battery},     {190, 99, Hotkey::NewGfx},
     {190, 109, Hotkey::BgWindow},  {190, 119, Hotkey::OffsetMode}, {190, 129, Hotkey::GammaUp},
-    {190, 139, Hotkey::GammaDown},
+    {190, 139, Hotkey::GammaDown}, {77, 139, Hotkey::GameFocus},
 }};
 
 // Hotkeys for ZSNES features retroZ has no counterpart for (netplay chat, SPC dumps, ZSNES's
@@ -257,6 +257,7 @@ void MiscKeysScreen::draw(Gui& gui, Painter& p) {
     p.text(9, 112, "PANIC KEY");
     p.text(9, 122, "DISPLAY FPS");
     p.text(9, 132, "BATT POWER");
+    p.text(9, 142, "GAME FOCUS"); // retroZ
     p.textYellow(119, 93, "GFX TOGGLES:");
     p.textDisabled(122, 102, "NEW GFX ENG");
     p.textDisabled(122, 112, "BG WINDOW");

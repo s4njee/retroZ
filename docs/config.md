@@ -100,6 +100,7 @@ settings or saves into retroZ's data directory.
 |---|---:|---|
 | `[hotkeys] enable_button` | none | A gamepad binding. While set, gamepad shortcuts work only while it is held |
 | `[hotkeys] disc_eject`, `disc_next`, `disc_previous` | none | GAME → DISC's shortcuts; they can be set in that window |
+| `[hotkeys] game_focus` | `key 71` | Scroll Lock. Gives the whole keyboard to the core and turns every other shortcut off, until it is pressed again (MISC → MISC KEYS) |
 | `[cheats] auto_load` | `0` | `1` loads the game's `.cht` file when it opens (CHEAT → AUTO-LOAD .CHT FILE) |
 
 Bindings are written `key N` (an SDL scancode), `pad P button B` or `pad P axis A +` / `-`.
