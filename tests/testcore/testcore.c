@@ -27,6 +27,8 @@
  *   testcore_latency       0 | 128 | 1000      (SET_MINIMUM_AUDIO_LATENCY, from retro_run)
  *   testcore_fullpath      disabled | enabled  (SET_CONTENT_INFO_OVERRIDE asks for .rztest games
  *                          by path; the core reads them through GET_VFS_INTERFACE)
+ *   testcore_microphone    disabled | enabled  (opens a microphone, see services.h; it never
+ *                          closes it, so that the frontend has to)
  */
 #include "services.h"
 
@@ -73,6 +75,8 @@ static bool services_on;
 static bool audio_on_demand;
 static struct retro_vfs_interface* vfs;
 static uint8_t file_data[4096];
+static struct retro_microphone_interface mic_interface;
+static retro_microphone_t* mic;
 
 static const char* get_option(const char* key) {
     struct retro_variable var = {key, NULL};
@@ -202,6 +206,30 @@ static void run_services(void) {
     services.ext_outside = environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext);
 }
 
+static void start_microphone(void) {
+    retro_microphone_params_t params = {TESTCORE_MIC_RATE};
+    memset(&mic_interface, 0, sizeof(mic_interface));
+    mic_interface.interface_version = RETRO_MICROPHONE_INTERFACE_VERSION;
+    mic = NULL;
+    if (!option_is("testcore_microphone", "enabled")) return;
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE, &mic_interface)) return;
+    services.mic_version = mic_interface.interface_version;
+    mic = mic_interface.open_mic(&params);
+    services.mic_open = mic != NULL;
+    params.rate = 0;
+    if (mic && mic_interface.get_params(mic, &params)) services.mic_rate = params.rate;
+}
+
+static void run_microphone(void) {
+    int16_t samples[TESTCORE_MIC_SAMPLES] = {0};
+    const bool on = system_ram[202] != 0;
+    if (!mic) return;
+    if (mic_interface.get_mic_state(mic) != on) mic_interface.set_mic_state(mic, on);
+    services.mic_state = mic_interface.get_mic_state(mic);
+    services.mic_read = mic_interface.read_mic(mic, samples, TESTCORE_MIC_SAMPLES);
+    services.mic_first = samples[0];
+}
+
 static uint32_t savestate_context(void) {
     enum retro_savestate_context context = RETRO_SAVESTATE_CONTEXT_UNKNOWN;
     environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context);
@@ -251,6 +279,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
         {"testcore_audio", "Audio; push|callback"},
         {"testcore_latency", "Latency; 0|128|1000"},
         {"testcore_fullpath", "Games by path; disabled|enabled"},
+        {"testcore_microphone", "Microphone; disabled|enabled"},
         {NULL, NULL},
     };
     static const struct retro_system_content_info_override by_path[] = {
@@ -373,6 +402,7 @@ RETRO_API void retro_run(void) {
     sram[5] = (uint8_t)((mask >> 8) & 0xFF);
 
     if (services_on) run_services();
+    run_microphone();
     if (!audio_on_demand) make_audio(AUDIO_FRAMES);
 
     if (frame_counter % 8 == 0) {
@@ -491,6 +521,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
     if (!video_cb || !data || size == 0) return false;
     services_on = option_is("testcore_services", "enabled");
     if (services_on) start_services();
+    start_microphone();
     audio_on_demand = option_is("testcore_audio", "callback") &&
                       environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK, &on_demand);
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)descriptors);

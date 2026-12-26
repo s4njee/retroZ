@@ -100,9 +100,11 @@ own; it makes more cores work unmodified.
       ignored).
 
 **SX1.4** As a player, I want to blow into the microphone in DS games.
-- [ ] `GET_MICROPHONE_INTERFACE` through SDL3 audio capture, off until a core opens it. This
-      closes the open microphone item in M10 (E10.2) and the one in the Dolphin plan.
-- [ ] macOS gets the microphone usage description in `Info.plist`.
+- [x] `GET_MICROPHONE_INTERFACE` through SDL3 audio capture, off until a core opens it. This
+      closes the open microphone item in M10 (E10.2) and the one in the Dolphin plan. *The
+      device is open only while the core listens and the game runs. Tested with SDL's file
+      driver, not yet with a real microphone or a DS game.*
+- [x] macOS gets the microphone usage description in `Info.plist`.
 
 ## X2 — Disc and archive detection
 

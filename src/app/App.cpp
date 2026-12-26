@@ -5,6 +5,7 @@
 #include "app/Pacing.h"
 #include "app/Version.h"
 #include "audio/AudioOutput.h"
+#include "audio/MicrophoneCapture.h"
 #include "config/Settings.h"
 #include "emu/Session.h"
 #include "gui/Gui.h"
@@ -740,6 +741,11 @@ int App::runWindowed() {
         }
     };
     session.onSampleRateChanged = configureAudio;
+    if (audioAvailable) {
+        session.openMicrophone = [](unsigned rate) {
+            return std::make_unique<audio::MicrophoneCapture>(rate);
+        };
+    }
     session.onAudioLatencyChanged = [&] {
         if (audio.isOpen() && audio.latencyMs() != wantedLatencyMs()) configureAudio();
     };
@@ -1611,6 +1617,7 @@ int App::runWindowed() {
                 inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
                              wallClock());
                 input.setKeyboardToCore(inGame.gameFocus());
+                emu::pauseMicrophones(inGame.paused());
                 // Set the swap interval with the frontend's GL context current.
                 if (session.avInfo().timing.fps != pacedCoreFps) configurePacing();
                 newGameFrame = session.takeFrameUpdated();

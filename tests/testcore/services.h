@@ -9,6 +9,8 @@
 #define TESTCORE_FRAME_USEC 16667
 /* The callback mode (testcore_audio) gives this many frames of sound per call. */
 #define TESTCORE_AUDIO_CHUNK 100
+#define TESTCORE_MIC_RATE 16000
+#define TESTCORE_MIC_SAMPLES 200
 
 struct testcore_services {
     /* SET_FRAME_TIME_CALLBACK */
@@ -56,6 +58,14 @@ struct testcore_services {
     /* GET_VFS_INTERFACE: the version given, and whether the game was read through it */
     uint32_t vfs_version;
     uint32_t vfs_read;
+    /* GET_MICROPHONE_INTERFACE, with testcore_microphone enabled. System RAM byte 202 turns the
+     * microphone on; each retro_run then asks for TESTCORE_MIC_SAMPLES. */
+    uint32_t mic_version;
+    uint32_t mic_open;
+    uint32_t mic_rate;
+    uint32_t mic_state;
+    int32_t mic_read; /* what read_mic returned */
+    int32_t mic_first;
 };
 
 #endif

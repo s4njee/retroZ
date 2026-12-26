@@ -322,6 +322,7 @@ void Session::unload() {
         gHwHost = nullptr;
     }
     core_.reset(); // unload game, deinit, close library
+    closeMicrophones();
     if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
     hwRequested_ = false;
     hwFrame_ = false;
@@ -404,8 +405,10 @@ void Session::syncAudioState() {
 }
 
 void Session::setAudioActive(bool active) {
+    if (!loaded()) return; // a game starts with its sound on
     audioActive_ = active;
-    if (loaded()) inCoreContext([&] { syncAudioState(); });
+    pauseMicrophones(!active);
+    inCoreContext([&] { syncAudioState(); });
 }
 
 void Session::keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers) {
@@ -983,6 +986,10 @@ std::optional<bool> Session::onServiceCall(unsigned cmd, void* data) {
         }
         return true;
     }
+
+    case envId(RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE):
+        return data &&
+               provideMicrophone(*static_cast<retro_microphone_interface*>(data), openMicrophone);
 
     // --- Keyboard, name and lights ---
     case envId(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK):

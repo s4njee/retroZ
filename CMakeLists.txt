@@ -71,6 +71,7 @@ add_library(retroz_lib STATIC
     src/app/InGame.cpp
     src/app/Lifecycle.cpp
     src/audio/AudioOutput.cpp
+    src/audio/MicrophoneCapture.cpp
     src/config/Ini.cpp
     src/config/Settings.cpp
     src/emu/CheatCodes.cpp
@@ -80,6 +81,7 @@ add_library(retroz_lib STATIC
     src/emu/ContentInfo.cpp
     src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
+    src/emu/Microphone.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
     src/emu/SaveState.cpp

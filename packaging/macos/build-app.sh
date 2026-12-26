@@ -57,7 +57,10 @@ Path(output).write_bytes(plistlib.dumps(dict(
     CFBundleExecutable="retroz", CFBundleIdentifier="io.github.s4njee.retroz",
     CFBundleName="retroZ", CFBundleDisplayName="retroZ", CFBundlePackageType="APPL",
     CFBundleShortVersionString=version, CFBundleVersion=version, CFBundleIconFile="retroZ",
-    LSMinimumSystemVersion=minimum, NSHighResolutionCapable=True)))
+    LSMinimumSystemVersion=minimum, NSHighResolutionCapable=True,
+    # macOS ends an app that opens the microphone without this. Shown when it asks the player.
+    NSMicrophoneUsageDescription="Games that listen to a microphone, such as some "
+    "Nintendo DS games, hear you through it.")))
 PY
 
 for side in 16 32 128 256 512; do

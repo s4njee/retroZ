@@ -28,8 +28,14 @@ right stick moves that cursor and R2 touches.
 |---|---|---|
 | L2 | Left trigger | Speeds up or slows the stick cursor; held, Y closes the lid |
 | R2 | Right trigger | Touches at the stick cursor |
-| L3 | Left stick click | Microphone (silence: retroZ doesn't pass a microphone through yet) |
+| L3 | Left stick click | Microphone: the game hears yours while this is held |
 | R3 | Right stick click | Next screen layout |
+
+**Microphone.** retroZ listens to the system's default microphone, and only while the core asks
+for it: with melonDS DS's usual settings, while L3 is held. It stops while the game is paused or
+the GUI is open. macOS asks for permission the first time; if you refuse, games hear silence.
+CONFIG → CORE OPTS can make L3 a switch, or replace the microphone with blowing, noise or
+silence. Without a microphone, blowing is the one to pick.
 
 On the keyboard they're on CONFIG → INPUT's MORE KEYS page: L2 is Q and R2 is W for player 1,
 and L3 and R3 start unbound. The screen layout can always be changed in CONFIG → CORE OPTS.

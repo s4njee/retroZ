@@ -382,7 +382,9 @@ calls: subsystems and the microphone.
 - [x] `GET_TARGET_REFRESH_RATE` (the display's) and `GET_TARGET_SAMPLE_RATE` (the default
   audio device's, from `audio::defaultDeviceSampleRate()`). Dolphin now mixes its audio at the
   device's rate.
-- [ ] `GET_MICROPHONE_INTERFACE`: shared with the DS's open microphone item (E10.2).
+- [x] `GET_MICROPHONE_INTERFACE`: shared with the DS's microphone item (E10.2) and done in SX1.4
+  of [backlog.md](../backlog.md). Dolphin's own microphone options turn it on; not tried with a
+  real disc.
 - [x] `SET_SUBSYSTEM_INFO`: Dolphin's subsystems. retroZ doesn't offer subsystems and keeps
   declining it.
 - [x] `SET_SERIALIZATION_QUIRKS`: recorded (`Session::serializationQuirks()`), and retroZ

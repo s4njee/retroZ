@@ -2,6 +2,7 @@
 // from the core's side: the test core reports what it got (tests/testcore/services.h).
 #include "../testcore/services.h"
 #include "TestUtil.h"
+#include "emu/Microphone.h"
 #include "emu/Rewind.h"
 #include "emu/Session.h"
 #include "platform/Platform.h"
@@ -11,6 +12,7 @@
 #include <miniz.h>
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -278,4 +280,151 @@ TEST_CASE("without the services option the test core's output is what it always 
     h.session.setOptionOverride("testcore_services", "disabled");
     h.load();
     CHECK(h.hashAfter(20) == with);
+}
+
+TEST_CASE("stopping the sound without a game doesn't stop the next game's") {
+    Harness h;
+    h.session.setOptionOverride("testcore_audio", "callback");
+    h.session.setAudioActive(false); // the window was minimized, say
+    h.load();
+    h.session.runFrame();
+    CHECK(h.seen().audio_state == 1);
+    CHECK(h.seen().audio_calls > 0);
+}
+
+namespace {
+
+// A microphone that hears 1, 2, 3...
+struct FakeMicrophones {
+    struct State {
+        unsigned rate = 0;
+        bool active = false, closed = false;
+        int starts = 0;
+    };
+    std::vector<std::shared_ptr<State>> opened;
+
+    emu::MicrophoneFactory factory() {
+        return [this](unsigned rate) -> std::unique_ptr<emu::MicrophoneInput> {
+            struct Input final : emu::MicrophoneInput {
+                std::shared_ptr<State> state = std::make_shared<State>();
+                std::int16_t next = 1;
+                ~Input() override { state->closed = true; }
+                void setActive(bool on) override {
+                    state->active = on;
+                    if (on) ++state->starts;
+                }
+                int read(std::int16_t* out, std::size_t count) override {
+                    for (std::size_t i = 0; i < count; ++i) out[i] = next++;
+                    return static_cast<int>(count);
+                }
+            };
+            auto input = std::make_unique<Input>();
+            input->state->rate = rate;
+            opened.push_back(input->state);
+            return input;
+        };
+    }
+};
+
+} // namespace
+
+TEST_CASE("a core without microphone support in the frontend is told so") {
+    Harness h;
+    h.session.setOptionOverride("testcore_microphone", "enabled");
+    h.load();
+    h.session.runFrame();
+    CHECK(h.seen().mic_version == 0);
+    CHECK_FALSE(h.seen().mic_open);
+}
+
+TEST_CASE("the core's microphone listens only while the core has it on and the game runs") {
+    Harness h;
+    FakeMicrophones mics;
+    h.session.openMicrophone = mics.factory();
+    h.session.setOptionOverride("testcore_microphone", "enabled");
+    h.load();
+    REQUIRE(mics.opened.size() == 1);
+    const auto mic = mics.opened[0];
+    CHECK(h.seen().mic_version == RETRO_MICROPHONE_INTERFACE_VERSION);
+    CHECK(h.seen().mic_rate == TESTCORE_MIC_RATE);
+    CHECK(mic->rate == TESTCORE_MIC_RATE);
+    h.session.runFrame();
+    CHECK_FALSE(mic->active); // opened, but not turned on
+    CHECK(h.seen().mic_read == -1);
+
+    auto on = h.session.memory(RETRO_MEMORY_SYSTEM_RAM).subspan(202, 1);
+    on[0] = 1;
+    h.session.runFrame();
+    CHECK(mic->active);
+    CHECK(h.seen().mic_state == 1);
+    CHECK(h.seen().mic_read == TESTCORE_MIC_SAMPLES);
+    CHECK(h.seen().mic_first == 1);
+    h.session.runFrame();
+    CHECK(h.seen().mic_first == 1 + TESTCORE_MIC_SAMPLES);
+    CHECK(mic->starts == 1);
+
+    // The GUI opens: it stops, but the core still has it on.
+    h.session.setAudioActive(false);
+    CHECK_FALSE(mic->active);
+    h.session.runFrame();
+    CHECK(h.seen().mic_state == 1);
+    CHECK(h.seen().mic_read == -1);
+    h.session.setAudioActive(true);
+    CHECK(mic->active);
+    CHECK(mic->starts == 2);
+
+    on[0] = 0;
+    h.session.runFrame();
+    CHECK_FALSE(mic->active);
+    h.session.setAudioActive(false);
+    h.session.setAudioActive(true);
+    CHECK_FALSE(mic->active); // the core turned it off
+
+    CHECK_FALSE(mic->closed);
+    h.session.unload();
+    CHECK(mic->closed);
+
+    // The next game's is on from the start, though this one ended while stopped.
+    h.load();
+    REQUIRE(mics.opened.size() == 2);
+    h.session.memory(RETRO_MEMORY_SYSTEM_RAM)[202] = 1;
+    h.session.runFrame();
+    CHECK(mics.opened[1]->active);
+}
+
+TEST_CASE("microphone handles: several, defaults, and ones that aren't open") {
+    FakeMicrophones mics;
+    retro_microphone_interface mic{};
+    CHECK_FALSE(emu::provideMicrophone(mic, nullptr));
+    CHECK(mic.open_mic == nullptr);
+    REQUIRE(emu::provideMicrophone(mic, mics.factory()));
+
+    auto* first = mic.open_mic(nullptr);
+    const retro_microphone_params params{1'000'000};
+    auto* second = mic.open_mic(&params);
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(first != second);
+    CHECK(mics.opened[0]->rate == 44100);
+    CHECK(mics.opened[1]->rate == 192000);
+    CHECK(mic.set_mic_state(second, true));
+    CHECK_FALSE(mic.get_mic_state(first));
+    CHECK(mic.get_mic_state(second));
+
+    mic.close_mic(first);
+    CHECK(mics.opened[0]->closed);
+    CHECK_FALSE(mics.opened[1]->closed);
+    std::int16_t sample = 0;
+    retro_microphone_params got{};
+    for (auto* bad : {first, static_cast<retro_microphone_t*>(nullptr)}) {
+        mic.close_mic(bad);
+        CHECK_FALSE(mic.set_mic_state(bad, true));
+        CHECK_FALSE(mic.get_mic_state(bad));
+        CHECK_FALSE(mic.get_params(bad, &got));
+        CHECK(mic.read_mic(bad, &sample, 1) == -1);
+    }
+    CHECK(mic.read_mic(second, &sample, 1) == 1);
+    emu::closeMicrophones();
+    CHECK(mics.opened[1]->closed);
+    CHECK(mic.open_mic(nullptr) == nullptr); // no game, no microphone
 }

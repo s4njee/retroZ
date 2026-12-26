@@ -782,7 +782,7 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 - [x] Verified by tapping through *1001 Touch Games*' profile screens and GoldenEye's setup screens.
 - [x] Gamepads: the right stick moves melonDS DS's cursor and R2 touches; L2, L3 (microphone) and R3 (next layout) reach the core.
 - [ ] Keyboard bindings for L2, R2, L3 and R3 (the INPUT window has ZSNES's twelve buttons).
-- [ ] The libretro microphone interface (melonDS DS substitutes silence without it).
+- [x] The libretro microphone interface (melonDS DS substitutes silence without it): SX1.4 in [backlog.md](backlog.md).
 
 ### E10.3 Cheats and messages (S)
 

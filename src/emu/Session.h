@@ -6,6 +6,7 @@
 #include "emu/Controllers.h"
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
+#include "emu/Microphone.h"
 #include "emu/Sram.h"
 #include "emu/Subsystem.h"
 #include "libretro/CoreHost.h"
@@ -124,8 +125,11 @@ public:
     unsigned minimumAudioLatency() const { return minimumAudioLatency_; }
     std::function<void()> onAudioLatencyChanged;
     // Sound output stopped or started again, for a core that makes its sound when asked
-    // (SET_AUDIO_CALLBACK).
+    // (SET_AUDIO_CALLBACK). The core's microphones stop and start with it.
     void setAudioActive(bool active);
+    // Makes the microphones a core opens (GET_MICROPHONE_INTERFACE). Without it the core is told
+    // there is no microphone support.
+    MicrophoneFactory openMicrophone;
 
     void setInput(InputSource* input) { input_ = input; }
     std::string_view inputLabel(unsigned port, unsigned button) const;
