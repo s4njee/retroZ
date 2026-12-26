@@ -800,7 +800,9 @@ settings and more) have their own backlog with stories in [docs/backlog.md](docs
 GUI themes beyond ZSNES's (Blackbird and Win32 Classic) are planned in
 [docs/themes-plan.md](docs/themes-plan.md) as M11. GameCube and Wii through Dolphin, built
 from a submodule that can be moved to any Dolphin release tag, are planned in
-[docs/dolphin-plan.md](docs/dolphin-plan.md) as M12.
+[docs/dolphin-plan.md](docs/dolphin-plan.md) as M12. More systems, more platforms and the
+frontend features they need (including most of the items listed below) have epics and stories
+in [backlog.md](backlog.md).
 
 - Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
 - Rewind, if it isn't in v1.0.

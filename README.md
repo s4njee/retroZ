@@ -543,6 +543,7 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 | [docs/input.md](docs/input.md) | Default controls for each system |
 | [docs/cheats.md](docs/cheats.md) | How to use cheats: entering codes, CHEAT SEARCH, formats per system (with screenshots) |
 | [docs/backlog.md](docs/backlog.md) | Quality-of-life backlog |
+| [backlog.md](backlog.md) | Expansion backlog: more systems, platforms and frontend features |
 | [docs/hw-render.md](docs/hw-render.md) | How hardware-rendered cores are hosted |
 | [docs/packaging.md](docs/packaging.md) | The AppImage, bundled cores, CI and releases |
 | [docs/zsnes-reference/gui.md](docs/zsnes-reference/gui.md) | How the GUI port maps to ZSNES's source |
