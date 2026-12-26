@@ -128,6 +128,7 @@ add_library(retroz_lib STATIC
     src/platform/Eden.cpp
     src/platform/Platform.cpp
     src/systems/Bios.cpp
+    src/systems/DiscImage.cpp
     src/systems/Systems.cpp
     src/util/File.cpp
     src/util/Log.cpp
@@ -145,7 +146,8 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
+target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz
+    retroz::chdr)
 target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
 target_link_libraries(retroz_lib PUBLIC retroz_stb)

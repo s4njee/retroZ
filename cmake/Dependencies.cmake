@@ -5,6 +5,7 @@
 #   glad     Vendored, generated GL 3.3 core loader (third_party/glad).
 #   libretro Vendored API header (third_party/libretro).
 #   miniz    Vendored zip reader (third_party/miniz).
+#   libchdr  Vendored .chd disc image reader and its decoders (third_party/libchdr).
 #   doctest  Vendored single header (third_party/doctest), used by tests/ only.
 
 include(FetchContent)
@@ -55,3 +56,25 @@ add_library(retroz_miniz STATIC "${PROJECT_SOURCE_DIR}/third_party/miniz/miniz.c
 target_include_directories(retroz_miniz SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/third_party/miniz")
 set_target_properties(retroz_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(retroz::miniz ALIAS retroz_miniz)
+
+# libchdr (.chd disc images, C), with the parts of LZMA SDK, zstd and zlib it reads them with
+set(chdr "${PROJECT_SOURCE_DIR}/third_party/libchdr")
+file(GLOB chdr_sources CONFIGURE_DEPENDS
+    "${chdr}/src/*.c" "${chdr}/deps/lzma/src/*.c" "${chdr}/deps/zlib/*.c"
+    "${chdr}/deps/zstd/lib/common/*.c" "${chdr}/deps/zstd/lib/decompress/*.c")
+add_library(retroz_chdr STATIC ${chdr_sources})
+target_include_directories(retroz_chdr SYSTEM PUBLIC "${chdr}/include")
+target_include_directories(retroz_chdr SYSTEM PRIVATE
+    "${chdr}/deps/lzma/include" "${chdr}/deps/zlib" "${chdr}/deps/zstd/lib")
+# One thread is enough, and zstd's assembly isn't vendored.
+target_compile_definitions(retroz_chdr PRIVATE Z7_ST ZSTD_DISABLE_ASM=1)
+if(MSVC)
+    target_compile_definitions(retroz_chdr PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if(RETROZ_SANITIZE)
+    # Vendored C whose shifts and function pointer casts UBSan reports. AddressSanitizer, which
+    # finds what a damaged image could do, stays on.
+    target_compile_options(retroz_chdr PRIVATE -fno-sanitize=undefined)
+endif()
+set_target_properties(retroz_chdr PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(retroz::chdr ALIAS retroz_chdr)

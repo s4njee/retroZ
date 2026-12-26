@@ -423,6 +423,8 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
 
 // Core options live in sections named "core <name>".
 constexpr std::string_view kCorePrefix = "core ";
+// Disc images' systems: "disc0 = psp /games/Game.chd".
+constexpr std::string_view kDiscSystems = "disc_systems";
 
 std::vector<std::string> apply(const Ini& ini, Settings& settings) {
     std::vector<std::string> warnings;
@@ -431,6 +433,17 @@ std::vector<std::string> apply(const Ini& ini, Settings& settings) {
         if (!section.name.starts_with(kCorePrefix)) continue;
         auto& values = settings.coreOptions[section.name.substr(kCorePrefix.size())];
         for (const auto& e : section.entries) values[e.key] = e.value;
+    }
+    if (const auto* discs = ini.section(kDiscSystems)) {
+        for (const auto& [key, value] : discs->entries) {
+            const auto space = value.find(' ');
+            if (space == 0 || space == std::string::npos) {
+                warnings.push_back(
+                    std::format("[{}] {}: expected a system and a file", kDiscSystems, key));
+                continue;
+            }
+            settings.discSystems[value.substr(space + 1)] = value.substr(0, space);
+        }
     }
     return warnings;
 }
@@ -441,6 +454,9 @@ Ini toIni(const Settings& settings) {
     for (const auto& [core, values] : settings.coreOptions) {
         for (const auto& [key, value] : values)
             ini.set(std::string(kCorePrefix) + core, key, value);
+    }
+    for (int i = 0; const auto& [file, system] : settings.discSystems) {
+        ini.set(kDiscSystems, std::format("disc{}", i++), system + " " + file);
     }
     return ini;
 }

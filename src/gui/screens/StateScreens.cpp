@@ -210,4 +210,65 @@ void DiscScreen::key(Gui& gui, GuiKey key, char character, char upper) {
     }
 }
 
+// --- DISC SYSTEM (retroZ) -----------------------------------------------------------------------
+
+namespace {
+constexpr int kSystemRows = 7; // more than the systems that share a kind of disc image
+constexpr int kSystemTop = 48; // the first row, 7 pixels each as in the Load window
+constexpr int kSystemRight = 193;
+} // namespace
+
+void DiscSystemScreen::draw(Gui& gui, Painter& p) {
+    const auto& [path, choices] = gui.discQuestion();
+    p.textYellow(6, 16, "WHICH SYSTEM IS THIS DISC FOR?");
+    p.text(6, 32, platform::pathToUtf8(path.filename()), Ink::Label, {.maxChars = 31});
+    p.sunkenBox(5, kSystemTop - 2, kSystemRight, kSystemTop + 7 * kSystemRows + 2);
+    if (!choices.empty()) p.cursorBar(5, kSystemRight, kSystemTop + 7 * cursor_, 7);
+    for (int i = 0; i < kSystemRows && i < static_cast<int>(choices.size()); ++i) {
+        std::string name(choices[static_cast<std::size_t>(i)]->name);
+        for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        p.text(8, kSystemTop + 2 + 7 * i, name, Ink::Value);
+    }
+    p.text(6, 109, "RETROZ WILL REMEMBER");
+    p.button(150, 105, 193, 116, "LOAD", gui.pressedButton() == 91, ButtonTone::Standard);
+}
+
+void DiscSystemScreen::click(Gui& gui, int x, int y) {
+    if (inArea(x, y, 150, 105, 193, 116)) gui.holdButton(150, 105, 193, 116, 91);
+    const auto count = static_cast<int>(gui.discQuestion().choices.size());
+    const int row = (y - kSystemTop) / 7;
+    if (!inArea(x, y, 5, kSystemTop, kSystemRight, kSystemTop + 7 * kSystemRows - 1) ||
+        row >= count)
+        return;
+    cursor_ = row;
+    if (gui.doubleClickTicks() != 0 && lastClick_ == row) {
+        gui.doubleClickTicks() = 0;
+        load(gui);
+        return;
+    }
+    gui.doubleClickTicks() = 30;
+    lastClick_ = row;
+}
+
+void DiscSystemScreen::buttonReleased(Gui& gui, int button) {
+    if (button == 91) load(gui);
+}
+
+void DiscSystemScreen::key(Gui& gui, GuiKey key, char, char) {
+    const auto count = static_cast<int>(gui.discQuestion().choices.size());
+    if (key == GuiKey::Up && cursor_ > 0) --cursor_;
+    if (key == GuiKey::Down && cursor_ + 1 < count) ++cursor_;
+    if (key == GuiKey::Enter) load(gui);
+}
+
+void DiscSystemScreen::load(Gui& gui) {
+    const Gui::DiscQuestion question = gui.discQuestion();
+    if (cursor_ >= static_cast<int>(question.choices.size())) return;
+    gui.closeWindow(id());
+    const auto system = question.choices[static_cast<std::size_t>(cursor_)]->id;
+    if (!gui.host().loadDisc(question.path, system)) return;
+    gui.rememberGame(question.path);
+    gui.closeWindow(WindowId::Load);
+}
+
 } // namespace retroz::gui

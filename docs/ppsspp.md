@@ -22,12 +22,13 @@ Use PPSSPP's own CWCheat files for native cheats.
 
 ## File selection
 
-- A PSP ISO is recognized by its ISO 9660 system identifier or its root directory. PS1,
-  GameCube and Wii ISO routing stays in place.
+- A PSP disc is recognized by its ISO 9660 system identifier or its root directory, in an
+  `.iso` or a `.chd`. PS1, GameCube and Wii ISO routing stays in place. retroZ asks about a disc
+  that shows neither.
 - PSP and PSone Classics EBOOTs both use `.pbp`. retroZ uses the PBP metadata to identify PSP
   games and leaves PSone Classics or unrecognized PBP files with the PS1 core.
 - `.cso`, `.prx` and MIPS homebrew `.elf` files route to PPSSPP. Use
-  `retroz --core ppsspp /path/to/game.chd` for a PSP CHD or a file whose header is ambiguous.
+  `retroz --core ppsspp /path/to/game` for a file whose header is ambiguous.
 - Extract PSP games before loading them. A normal desktop session is needed for the OpenGL
   backend. No bundled cores, firmware or games are changed by the installer.
 

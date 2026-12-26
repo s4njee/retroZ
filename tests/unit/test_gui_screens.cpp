@@ -937,6 +937,51 @@ TEST_CASE("CONFIG > BIOS opens the BIOS window after CORE OPTS") {
     CHECK(h.g.windows() == std::vector{WindowId::Bios});
 }
 
+TEST_CASE("DISC SYSTEM loads a disc as the system the player picks") {
+    using retroz::systems::SystemId;
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    const std::filesystem::path disc = "/games/Disc.chd";
+    const auto choices = retroz::systems::identifyFile("missing.chd", "chd").choices;
+    REQUIRE(choices.size() == 2);
+
+    // The keyboard. A game that doesn't load leaves the Load window open.
+    h.host.loadResult = false;
+    h.g.askDiscSystem(disc, choices);
+    REQUIRE(h.g.isOpen(WindowId::DiscSystem));
+    h.g.key(GuiKey::Up);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down); // stays on the last
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.discLoads.size() == 1);
+    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::PSP});
+    CHECK(h.g.windows() == std::vector{WindowId::Load});
+    CHECK(h.settings.recent.games[0].empty());
+
+    // A double click, from the top of the list again.
+    h.host.loadResult = true;
+    h.g.askDiscSystem(disc, choices);
+    clickIn(h.g, WindowId::DiscSystem, 20, 60); // the second row
+    CHECK(h.host.discLoads.size() == 1);
+    clickIn(h.g, WindowId::DiscSystem, 20, 53); // the first: not a double click
+    CHECK(h.host.discLoads.size() == 1);
+    clickIn(h.g, WindowId::DiscSystem, 20, 53);
+    REQUIRE(h.host.discLoads.size() == 2);
+    CHECK(h.host.discLoads[1].second == SystemId::PSX);
+    CHECK(h.g.windows().empty());
+    CHECK(h.settings.recent.games[0].file == "Disc.chd");
+
+    // The LOAD button; and Esc loads nothing.
+    h.g.askDiscSystem(disc, choices);
+    clickIn(h.g, WindowId::DiscSystem, 170, 110);
+    CHECK(h.host.discLoads.size() == 3);
+    h.g.askDiscSystem(disc, choices);
+    h.g.key(GuiKey::Escape);
+    CHECK_FALSE(h.g.isOpen(WindowId::DiscSystem));
+    CHECK(h.host.discLoads.size() == 3);
+}
+
 TEST_CASE("GAME > DISC is there for games with discs: pick a disc, open the tray") {
     GuiHarness h;
     const retroz::video::Frame game{256, 224, std::vector<std::uint32_t>(256u * 224u, 0xFF000000u)};

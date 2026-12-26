@@ -178,8 +178,8 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
                             !accepts(systems::alternateExtension(selection->extension))))) {
         selection = nullptr;
     }
-    // CHD can contain either a PS1 CD or a PSP UMD. An explicit PPSSPP choice also
-    // selects the PSP save and input profile when the container was ambiguous.
+    // Choosing PPSSPP for a disc image that no check recognizes (a damaged .chd, say) also
+    // selects the PSP's save and input profile.
     const auto* system = coreOverride && info.name == "PPSSPP"
                              ? systems::forId(systems::SystemId::PSP)
                          : selection ? selection->system

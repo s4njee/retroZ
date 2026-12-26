@@ -29,6 +29,7 @@ add_executable(retroz_tests
     unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
     unit/test_core_options.cpp
+    unit/test_disc_image.cpp
     unit/test_eden.cpp
     unit/test_file.cpp
     unit/test_frame.cpp
@@ -69,6 +70,9 @@ target_compile_definitions(retroz_tests PRIVATE
     RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
 add_dependencies(retroz_tests retroz_testcore retroz_badcore)
+# The .chd files the tests make are packed with the encoder libchdr brings.
+target_include_directories(retroz_tests SYSTEM PRIVATE
+    "${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/lzma/include")
 retroz_set_warnings(retroz_tests)
 
 add_test(NAME unit COMMAND retroz_tests)

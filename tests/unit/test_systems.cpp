@@ -209,10 +209,10 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     TempDir work;
     const auto path = work.path() / "PSP disc.iso";
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::systemForFile(path, "iso")->id == PSP);
+    CHECK(systems::identifyFile(path, "iso").system->id == PSP);
     put32le(iso, root + 2, 0xFFFFFFFFu);
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::systemForFile(path, "iso")->id == PSX);
+    CHECK(systems::identifyFile(path, "iso").system->id == PSX);
 }
 
 TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") {

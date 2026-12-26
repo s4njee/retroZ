@@ -677,6 +677,13 @@ TEST_CASE("golden: DISC") {
     windowScene(h, WindowId::Disc, "window_disc");
 }
 
+TEST_CASE("golden: DISC SYSTEM") {
+    GuiHarness h;
+    h.g.askDiscSystem("/games/A homebrew disc with a long name.iso",
+                      retroz::systems::identifyFile("missing.iso", "iso").choices);
+    windowScene(h, WindowId::DiscSystem, "window_disc_system");
+}
+
 TEST_CASE("golden: the GUI over a 640x480 3D frame keeps its 256x224 size and fills the backdrop") {
     GuiHarness h;
     const Frame game = fakeGame(640, 480);

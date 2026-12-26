@@ -244,18 +244,22 @@ fs::path firstPlaylistEntry(const fs::path& playlist) {
     return {};
 }
 
-const systems::System* systemOf(const fs::path& path, const std::string& extension) {
+systems::Identified systemOf(const fs::path& path, const std::string& extension) {
     if (extension == "m3u") {
         // A playlist belongs to the system of its discs (PlayStation, GameCube or Wii).
         const fs::path first = firstPlaylistEntry(path);
         if (!first.empty() && file::extensionLower(first) != "m3u") {
-            if (const auto* s = systems::systemForFile(first, file::extensionLower(first))) {
-                if (std::ranges::find(s->extensions, "m3u") != s->extensions.end()) return s;
-            }
+            const auto playlists = [](const systems::System* s) {
+                return s && std::ranges::find(s->extensions, "m3u") != s->extensions.end();
+            };
+            auto disc = systems::identifyFile(first, file::extensionLower(first));
+            std::erase_if(disc.choices, std::not_fn(playlists));
+            if (disc.choices.size() < 2) disc.choices.clear();
+            if (playlists(disc.system)) return disc;
         }
-        return systems::forExtension(extension);
+        return {systems::forExtension(extension), {}};
     }
-    return systems::systemForFile(path, extension);
+    return systems::identifyFile(path, extension);
 }
 
 bool dolphinSystem(const systems::System* s) {
@@ -273,7 +277,9 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
     }
     if (extension != "zip") {
         out.extension = extension;
-        out.system = systemOf(path, extension);
+        auto identified = systemOf(path, extension);
+        out.system = identified.system;
+        out.choices = std::move(identified.choices);
         // A file whose extension no system lists was recognized by its header.
         if (out.system &&
             std::ranges::find(out.system->extensions, extension) == out.system->extensions.end()) {
@@ -305,7 +311,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
                                system->name);
         }
         if (system) {
-            out = {system, std::move(ext), i, std::move(*zip)};
+            out = {system, std::move(ext), {}, i, std::move(*zip)};
             return {};
         }
     }

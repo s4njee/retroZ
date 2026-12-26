@@ -46,8 +46,15 @@ std::string_view sniffFileExtension(const std::filesystem::path& path);
 // the header; an unknown one by sniffExtension(). nullptr when nothing matches.
 const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header);
 
-// Reads the header, and for an ambiguous ISO may seek to its root directory.
-const System* systemForFile(const std::filesystem::path& path, std::string_view extension);
+struct Identified {
+    const System* system = nullptr; // the best guess; null when nothing matches
+    // For a disc image that no check recognizes, and that more than one system could play: those
+    // systems, so that the player can choose. `system` is the first of them.
+    std::vector<const System*> choices;
+};
+// The same for a file, by its lowercase extension. Looks inside a .chd, and at the disc a .cue
+// describes. For a disc without a system's header it may also read the root directory.
+Identified identifyFile(const std::filesystem::path& path, std::string_view extension);
 
 // The system a header shows, for extensions several systems share: PlayStation discs, and
 // GameCube and Wii discs in every container Dolphin reads.

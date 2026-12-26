@@ -233,8 +233,8 @@ struct Settings {
         bool win32SystemColors = false; // Windows only: the system's colors and dialog font
         // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
         // 0,0 = never moved).
-        std::array<int, 25> windowX{};
-        std::array<int, 25> windowY{};
+        std::array<int, 26> windowX{};
+        std::array<int, 26> windowY{};
     } gui;
 
     struct Load {
@@ -327,6 +327,10 @@ struct Settings {
     // A retroZ addition: while bound, gamepad hotkeys work only with this held, so pad buttons
     // can be both game controls and hotkeys. Keyboard hotkeys always work.
     input::Binding hotkeyEnable;
+
+    // The system the player chose for a disc image that didn't show which one it is for: the
+    // file's full path (UTF-8), and the system's key.
+    std::map<std::string, std::string> discSystems;
 
     // Core options the user changed, per core (by the name the core reports).
     std::map<std::string, std::map<std::string, std::string>> coreOptions;

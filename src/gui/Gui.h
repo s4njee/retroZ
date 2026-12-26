@@ -61,6 +61,9 @@ public:
     // Loads a game (the Load window, the recent-games menu). Returns false if it failed; the
     // host has reported why.
     virtual bool loadGame(const std::filesystem::path& path) = 0;
+    // The same for a disc image whose system the player chose (Gui::askDiscSystem), which the
+    // host remembers if the game loads.
+    virtual bool loadDisc(const std::filesystem::path&, systems::SystemId) { return false; }
     virtual void saveConfig() = 0; // MISC > SAVE CFG
     // A setting changed that the host applies (video, sound, speed...).
     virtual void settingsChanged() {}
@@ -134,6 +137,16 @@ public:
     void setGameInfo(GameInfo info) { gameInfo_ = std::move(info); }
     const GameInfo& gameInfo() const { return gameInfo_; }
     void rememberGame(const std::filesystem::path& path, std::string_view displayName = {});
+
+    // Asks which of `choices` a disc image is for, in the DISC SYSTEM window, then loads it with
+    // GuiHost::loadDisc().
+    struct DiscQuestion {
+        std::filesystem::path path;
+        std::vector<const systems::System*> choices;
+    };
+    void askDiscSystem(const std::filesystem::path& path,
+                       std::vector<const systems::System*> choices);
+    const DiscQuestion& discQuestion() const { return discQuestion_; }
 
     // Input, in GUI coordinates (0..255, 0..223).
     void mouseMoved(int x, int y);
@@ -263,6 +276,7 @@ private:
     bool chromeDirty_ = true;
     bool chromeChanged_ = false;
     GameInfo gameInfo_;
+    DiscQuestion discQuestion_;
 
     // Windows (GUIwinorder, GUIwinposx/y).
     std::vector<WindowId> windowOrder_;

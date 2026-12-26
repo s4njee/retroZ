@@ -33,6 +33,11 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
 install -m 755 "$binary" "$contents/MacOS/retroz"
 install -m 644 "$repo/LICENSE" "$contents/Resources/LICENSE.txt"
 install -m 644 "$sdl_license" "$contents/Resources/SDL-LICENSE.txt"
+install -m 644 "$repo/third_party/libchdr/LICENSE.txt" "$contents/Resources/libchdr-LICENSE.txt"
+for dep in lzma zlib zstd; do
+    install -m 644 "$repo/third_party/libchdr/deps/$dep/LICENSE" \
+        "$contents/Resources/$dep-LICENSE.txt"
+done
 mkdir -p "$contents/Resources/shaders"
 cp -R "$repo/shaders/presets/." "$contents/Resources/shaders/"
 install -m 644 "$repo/third_party/librashader/librashader.h" "$contents/Resources/librashader-header.h"

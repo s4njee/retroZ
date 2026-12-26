@@ -1,8 +1,11 @@
 #include "systems/Systems.h"
 
+#include "systems/DiscImage.h"
+
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -265,18 +268,22 @@ std::string discTitle(std::span<const std::uint8_t> b) {
     return title;
 }
 
-const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header) {
+namespace {
+
+// Every system that lists the extension.
+std::vector<const System*> candidatesFor(std::string_view extension) {
     std::vector<const System*> candidates;
     for (const System& s : table()) {
         if (std::ranges::find(s.extensions, extension) != s.extensions.end()) {
             candidates.push_back(&s);
         }
     }
-    if (candidates.empty()) {
-        const std::string_view sniffed = sniffExtension(header);
-        return sniffed.empty() ? nullptr : systemFor(sniffed, header);
-    }
-    if (candidates.size() == 1) return candidates.front();
+    return candidates;
+}
+
+// The one of `candidates` (which share `extension`) that the header shows, or null.
+const System* recognize(std::span<const System* const> candidates, std::string_view extension,
+                        std::span<const std::uint8_t> header) {
     // Homebrew has no disc header: GameCube unless its code is Wii-only (Dolphin decides the
     // same way, and runs either).
     const auto id = extension == "dol"                      ? dolSystem(header)
@@ -287,27 +294,79 @@ const System* systemFor(std::string_view extension, std::span<const std::uint8_t
             if (s->id == *id) return s;
         }
     }
+    return nullptr;
+}
+
+// Fills `out` from `offset` in a file, and returns how much of it there was.
+using ReadAt = std::function<std::size_t(std::uint64_t offset, std::span<std::uint8_t> out)>;
+
+std::size_t readTrack(DiscTrack& track, std::uint64_t offset, std::span<std::uint8_t> out) {
+    std::size_t done = 0;
+    std::array<std::uint8_t, kDiscSector> sector;
+    while (done < out.size()) {
+        const auto index = (offset + done) / kDiscSector;
+        if (index > 0xFFFFFFFFu || !track.read(static_cast<std::uint32_t>(index), sector)) break;
+        const auto from = std::span(sector).subspan((offset + done) % kDiscSector);
+        const auto count = std::min(from.size(), out.size() - done);
+        std::ranges::copy(from.first(count), out.subspan(done).begin());
+        done += count;
+    }
+    return done;
+}
+
+} // namespace
+
+const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header) {
+    const auto candidates = candidatesFor(extension);
+    if (candidates.empty()) {
+        const std::string_view sniffed = sniffExtension(header);
+        return sniffed.empty() ? nullptr : systemFor(sniffed, header);
+    }
+    if (candidates.size() == 1) return candidates.front();
+    if (const System* found = recognize(candidates, extension, header)) return found;
     return candidates.front(); // the first listed (a PlayStation .iso or .m3u, as before)
 }
 
-const System* systemForFile(const std::filesystem::path& path, std::string_view extension) {
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) return systemFor(extension, {});
-    std::array<std::uint8_t, kHeaderBytes> buffer;
-    stream.read(reinterpret_cast<char*>(buffer.data()),
-                static_cast<std::streamsize>(buffer.size()));
-    const auto header = std::span(buffer).first(static_cast<std::size_t>(stream.gcount()));
-    const auto* detected = systemFor(extension, header);
-    if (extension != "iso" || (detected && detected->id != SystemId::PSX)) return detected;
-    const auto root = isoRoot(header);
-    if (!root) return detected;
-    stream.clear();
-    stream.seekg(static_cast<std::streamoff>(root->offset));
-    if (!stream) return detected;
-    stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(root->size));
-    return pspIsoDirectory(std::span(buffer).first(static_cast<std::size_t>(stream.gcount())))
-               ? forId(SystemId::PSP)
-               : detected;
+Identified identifyFile(const std::filesystem::path& path, std::string_view extension) {
+    std::ifstream stream;
+    std::unique_ptr<DiscTrack> track;
+    ReadAt read;
+    const bool container = extension == "chd" || extension == "cue";
+    if (container) {
+        track = openDiscTrack(path, extension);
+        read = [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+            return track ? readTrack(*track, offset, out) : 0;
+        };
+    } else {
+        stream.open(path, std::ios::binary);
+        read = [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+            stream.clear();
+            if (!stream.seekg(static_cast<std::streamoff>(offset))) return std::size_t{0};
+            stream.read(reinterpret_cast<char*>(out.data()),
+                        static_cast<std::streamsize>(out.size()));
+            return static_cast<std::size_t>(stream.gcount());
+        };
+    }
+    std::vector<std::uint8_t> buffer(kHeaderBytes);
+    const auto header = std::span(buffer).first(read(0, buffer));
+
+    auto candidates = candidatesFor(extension);
+    if (candidates.size() < 2) return {systemFor(extension, header), {}};
+    const System* found = recognize(candidates, extension, header);
+    if (extension != "iso" && extension != "chd") {
+        return {found ? found : candidates.front(), {}};
+    }
+    // A PSP disc may show itself only by the files in its root directory.
+    if (!found || found->id == SystemId::PSX) {
+        if (const auto root = isoRoot(header)) {
+            std::vector<std::uint8_t> directory(root->size);
+            directory.resize(read(root->offset, directory));
+            if (pspIsoDirectory(directory)) found = forId(SystemId::PSP);
+        }
+    }
+    if (found) return {found, {}};
+    const System* first = candidates.front();
+    return {first, std::move(candidates)};
 }
 
 bool System::handheld() const {

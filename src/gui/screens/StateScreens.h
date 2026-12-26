@@ -44,4 +44,22 @@ public:
     void key(Gui& gui, GuiKey key, char character, char upper) override;
 };
 
+// retroZ's DISC SYSTEM window: which system a disc image is for, when the disc doesn't show it
+// (Gui::askDiscSystem).
+class DiscSystemScreen final : public Screen {
+public:
+    DiscSystemScreen() : Screen(WindowId::DiscSystem) {}
+    std::string_view title() const override { return "DISC SYSTEM"; }
+    void opened(Gui&) override { cursor_ = 0; }
+    void draw(Gui& gui, Painter& p) override;
+    void click(Gui& gui, int x, int y) override;
+    void buttonReleased(Gui& gui, int button) override;
+    void key(Gui& gui, GuiKey key, char character, char upper) override;
+
+private:
+    void load(Gui& gui);
+    int cursor_ = 0;
+    int lastClick_ = -1;
+};
+
 } // namespace retroz::gui

@@ -107,7 +107,9 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
 | Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
 | GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
-| PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso` and `.pbp` (use `--core ppsspp` for PSP `.chd`) | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
+| PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
+
+Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If a disc image doesn't show which system it is for, retroZ asks, and remembers the answer for that file ([changing it](docs/config.md#games)).
 
 Extract GameCube, Wii and PSP games before opening them. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
 
@@ -294,6 +296,7 @@ CONFIG → PATHS moves the saves, states, snapshots, BIOS and cores folders. Eve
 | Emulation | The [libretro API](https://github.com/libretro/libretro-common) (`libretro.h`), cores loaded with `dlopen`/`LoadLibrary`, including hardware-render, disc-control, rumble, core-options v2 and message interfaces |
 | GUI | ZSNES 1.51's GUI ported to C++: a 256×224 8-bit indexed canvas, ZSNES's palette and data tables (extracted from its source by [`tools/extract-zsnes-assets.py`](tools/extract-zsnes-assets.py)), uploaded as a texture each frame |
 | Archives | [miniz](https://github.com/richgel999/miniz) 3.1 for `.zip` ROMs and PNG output |
+| Disc images | [libchdr](https://github.com/rtissera/libchdr), to see which system a `.chd` is for |
 | NTSC filter | [snes_ntsc](https://github.com/xyproto/zsnes/tree/1da57809be7753d0344524841143ab4e9a18cbae/src/video/snes_ntsc) 0.2.2 by Shay Green |
 | Build | CMake 3.25+ presets with Ninja; universal (arm64 + x86_64) binaries on macOS |
 | Tests | [doctest](https://github.com/doctest/doctest) (254 test cases), golden-image GUI tests, OpenGL tests under Xvfb with Mesa llvmpipe, and a small deterministic libretro test core |
@@ -442,8 +445,7 @@ from this checkout on Linux or macOS:
 python3 tools/install-ppsspp.py
 ```
 
-Open a PSP game from **Load Game**. It runs inside retroZ and needs no PSP BIOS. For a PSP
-`.chd` that shares its container type with PlayStation games, run `retroz --core ppsspp /path/to/game.chd`.
+Open a PSP game from **Load Game**. It runs inside retroZ and needs no PSP BIOS.
 See [PPSSPP setup and verification](docs/ppsspp.md) for build dependencies, saves and the smoke test.
 
 ### Eden on Linux and Apple Silicon macOS
@@ -557,7 +559,7 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 
 - **ZSNES 1.51** by the ZSNES Team (zsKnight, _Demo_, pagefault, Nach and contributors). retroZ's GUI is a port of its code and data. [Provenance](assets/zsnes/PROVENANCE.md).
 - **libretro** and the authors of every core, who do the actual emulation.
-- **SDL**, **miniz**, **glad**, **doctest**, **snes_ntsc** (Shay Green), the **2xSaI** (Derek Liauw Kie Fa) and **HQx** (Maxim Stepin) algorithms.
+- **SDL**, **miniz**, **libchdr** (Romain Tisserand and the MAME team; with the LZMA SDK, zstd, zlib and dr_flac), **glad**, **doctest**, **snes_ntsc** (Shay Green), the **2xSaI** (Derek Liauw Kie Fa) and **HQx** (Maxim Stepin) algorithms.
 
 retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
 

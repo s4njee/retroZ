@@ -75,6 +75,13 @@ jobs:
           cp fuzz/corpus/patch/* fuzz-corpus/
           build/linux-asan/fuzz/retroz_fuzz_patch -max_total_time=60 -print_final_stats=1 fuzz-corpus
 
+      - name: Fuzz the disc image readers (60 s)
+        if: matrix.preset == 'linux-asan'
+        run: |
+          mkdir -p disc-corpus
+          cp fuzz/corpus/disc/* disc-corpus/
+          build/linux-asan/fuzz/retroz_fuzz_disc -max_total_time=60 -print_final_stats=1 disc-corpus
+
       - name: Upload golden-image mismatches
         if: failure()
         uses: actions/upload-artifact@v4

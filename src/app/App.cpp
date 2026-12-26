@@ -187,6 +187,7 @@ struct GuiActions final : gui::GuiHost {
     std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize, onSaveConfig,
         onSettingsChanged, onVideoModeChanged;
     std::function<bool(const fs::path&)> onLoad;
+    std::function<bool(const fs::path&, systems::SystemId)> onLoadDisc;
     std::function<CoreOptions*()> coreOptionsFn;
     std::function<std::string()> coreNameFn;
     std::function<std::string_view(unsigned, unsigned)> inputLabelFn;
@@ -270,6 +271,9 @@ struct GuiActions final : gui::GuiHost {
     void toggleFullscreen() override { onFullscreen(); }
     void minimize() override { onMinimize(); }
     bool loadGame(const fs::path& path) override { return onLoad(path); }
+    bool loadDisc(const fs::path& path, systems::SystemId system) override {
+        return onLoadDisc(path, system);
+    }
     void saveConfig() override { onSaveConfig(); }
     void settingsChanged() override { onSettingsChanged(); }
     void videoModeChanged() override { onVideoModeChanged(); }
@@ -370,11 +374,32 @@ int App::run() {
     return code;
 }
 
-std::string App::resolveCore(const fs::path& rom, fs::path& core, emu::ContentSelection& selection,
-                             const fs::path& extraCoreDir) const {
-    auto error = emu::detectContent(rom, selection);
-    if (!options_.corePath && !error.empty()) return error;
+namespace {
+// A file's name in Settings::discSystems.
+std::string discKey(const fs::path& path) {
+    std::error_code ec;
+    return platform::pathToUtf8(fs::absolute(path, ec).lexically_normal());
+}
+} // namespace
 
+std::string App::detectGame(const fs::path& rom, const config::Settings& settings,
+                            emu::ContentSelection& selection) const {
+    auto error = emu::detectContent(rom, selection);
+    if (!error.empty()) return options_.corePath ? std::string{} : error;
+    if (selection.choices.empty()) return {};
+    const auto chosen = settings.discSystems.find(discKey(rom));
+    if (chosen == settings.discSystems.end()) return {};
+    for (const auto* system : selection.choices) {
+        if (system->key != chosen->second) continue;
+        selection.system = system;
+        selection.choices.clear();
+        break;
+    }
+    return {};
+}
+
+std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& core,
+                             const fs::path& extraCoreDir) const {
     auto searchPaths = platform::coreSearchPaths();
     if (!extraCoreDir.empty()) {
         std::erase(searchPaths, extraCoreDir);
@@ -518,10 +543,16 @@ int App::runHeadless() {
     fillDefaultPaths(settings.paths, dataDir_);
     fs::path core;
     emu::ContentSelection selection;
-    if (auto err = resolveCore(rom, core, selection, platform::pathFromUtf8(settings.paths.cores));
-        !err.empty()) {
-        showError(options_, err);
+    auto coreError = detectGame(rom, settings, selection);
+    if (coreError.empty()) {
+        coreError = resolveCore(selection, core, platform::pathFromUtf8(settings.paths.cores));
+    }
+    if (!coreError.empty()) {
+        showError(options_, coreError);
         return 1;
+    }
+    if (!options_.corePath && !selection.choices.empty()) {
+        log::warn("Can't tell which system this disc is for; trying {}", selection.system->name);
     }
 
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
@@ -870,8 +901,23 @@ int App::runWindowed() {
         };
         fs::path core;
         emu::ContentSelection selection;
+        if (auto err = detectGame(rom, settings, selection); !err.empty()) {
+            reportError(err);
+            return false;
+        }
+        // Nothing shows which system the disc is for: ask. A run of a fixed length (--frames)
+        // has nobody to ask, and takes the first.
+        if (!selection.choices.empty() && !options_.corePath && options_.frames == 0) {
+            log::info("Asking which system {} is for", platform::pathToUtf8(rom.filename()));
+            if (life.state() == AppState::Running) {
+                life.transition(AppState::PausedGUI, "unknown disc");
+                showGui();
+            }
+            gui.askDiscSystem(rom, selection.choices);
+            return false;
+        }
         const auto extraCoreDir = platform::pathFromUtf8(settings.paths.cores);
-        if (auto err = resolveCore(rom, core, selection, extraCoreDir); !err.empty()) {
+        if (auto err = resolveCore(selection, core, extraCoreDir); !err.empty()) {
             reportError(err);
             return false;
         }
@@ -1008,6 +1054,14 @@ int App::runWindowed() {
     };
     actions.onMinimize = [&] { SDL_MinimizeWindow(sdl.window); };
     actions.onLoad = [&](const fs::path& rom) { return loadGame(rom); };
+    actions.onLoadDisc = [&](const fs::path& rom, systems::SystemId system) {
+        // Remembered only if it loads, so a wrong choice can be made again.
+        const std::string key = discKey(rom);
+        settings.discSystems[key] = systems::forId(system)->key;
+        const bool loaded = loadGame(rom);
+        if (!loaded) settings.discSystems.erase(key);
+        return loaded;
+    };
     actions.onSaveConfig = saveSettings;
     // Settings that take effect immediately.
     bool appliedVsync = settings.video.vsync;
@@ -1071,7 +1125,7 @@ int App::runWindowed() {
             }
         } else if (options_.frames > 0 || usesEden(options_, *options_.romPath)) {
             return 1;
-        } else if (!gui.isOpen(gui::WindowId::Bios)) {
+        } else if (!gui.isOpen(gui::WindowId::Bios) && !gui.isOpen(gui::WindowId::DiscSystem)) {
             gui.openWindow(gui::WindowId::Load);
         }
     } else {

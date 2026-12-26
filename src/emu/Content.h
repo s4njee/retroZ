@@ -28,6 +28,9 @@ std::optional<std::vector<std::uint8_t>> extractZip(const std::vector<std::uint8
 struct ContentSelection {
     const systems::System* system = nullptr;
     std::string extension;
+    // The systems a disc image could be for when no check recognized it (systems::Identified), for
+    // the player to choose from. `system` is a guess then.
+    std::vector<const systems::System*> choices;
     std::optional<unsigned> zipIndex;
     std::vector<std::uint8_t> zip;
 };

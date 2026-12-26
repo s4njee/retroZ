@@ -40,6 +40,11 @@ struct FakeHost final : gui::GuiHost {
         loads.push_back(path);
         return loadResult;
     }
+    std::vector<std::pair<std::filesystem::path, retroz::systems::SystemId>> discLoads;
+    bool loadDisc(const std::filesystem::path& path, retroz::systems::SystemId system) override {
+        discLoads.emplace_back(path, system);
+        return loadResult;
+    }
     void saveConfig() override { ++configSaves; }
     void settingsChanged() override { ++settingsChanges; }
     void openUrl(std::string_view url) override { urls.emplace_back(url); }

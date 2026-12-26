@@ -109,17 +109,18 @@ own; it makes more cores work unmodified.
 ## X2 — Disc and archive detection
 
 Disc systems share `.cue`, `.chd` and `.iso`. retroZ tells PlayStation, PSP, GameCube and Wii
-ISOs apart by their headers, but can't look inside a `.chd`: a PSP `.chd` needs
-`--core ppsspp` today. Every disc system added later (Sega CD, PC Engine CD, Saturn,
-Dreamcast) makes this worse.
+ISOs apart by their headers, and since SX2.1 looks inside a `.chd` too. Every disc system added
+later (Sega CD, PC Engine CD, Saturn, Dreamcast) needs its own check there.
 
 **SX2.1** As a player, I want any disc image to open in the right system.
-- [ ] `Content` reads the first data track of a `.chd` (libchdr, in `third_party/` with its
+- [x] `Content` reads the first data track of a `.chd` (libchdr, in `third_party/` with its
       provenance) and of a `.cue`'s `.bin`, and passes it to the same header checks ISOs get.
-- [ ] The PSP `.chd` exception leaves the README and `docs/ppsspp.md`.
-- [ ] An image no check recognizes opens a ZSNES-style list of the disc systems to choose
+- [x] The PSP `.chd` exception leaves the README and `docs/ppsspp.md`.
+- [x] An image no check recognizes opens a ZSNES-style list of the disc systems to choose
       from, and the choice is remembered for that file.
-- [ ] The CHD reader is fuzzed alongside the patch parsers.
+- [x] The CHD reader is fuzzed alongside the patch parsers. *Checked with small discs packed
+      by independent encoders in eight of version 5's nine codecs (not Huffman), not yet with a
+      `.chd` made by chdman. Files older than version 5 (2012) go to the list.*
 
 **SX2.2** As a player, I want `.7z` files to load like `.zip` files do.
 - [ ] `.7z` archives open in LOAD GAME and from the command line (LZMA SDK, public domain).

@@ -26,7 +26,7 @@ libraries.
 | --- | --- |
 | `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
 | `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
-| `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz and snes_ntsc licenses, and each core's license with a link to its source. |
+| `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz, libchdr (with its decoders) and snes_ntsc licenses, and each core's license with a link to its source. |
 | `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |
 
 Settings, saves and states go to `~/.local/share/retroZ/` as usual; the image itself is
