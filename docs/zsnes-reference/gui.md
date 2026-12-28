@@ -68,6 +68,16 @@ What retroZ changes in the windows, and why, is in [divergences.md](divergences.
 - Window icons shift colors by `GUIWincoladd` even in the front window (indices above 189 drop by one).
 - ZSNES drew a few snowflakes before they start moving; so does retroZ.
 
-## Not yet compared with real ZSNES
+## Movie options comparison
 
-Everything above comes from the source. Pixel comparison against screenshots of ZSNES 1.51 itself (plan.md E2.1) is still to do; the golden images in `tests/golden/` are retroZ's own renders and catch regressions only. The background effects use retroZ's own random numbers (ZSNES used the C library's `rand()`), so they look the same but never match ZSNES frame for frame.
+The ZSNES 1.51 SDL window was captured at 256×224 in 16-bit X11 mode over retroZ's
+original SNES test cartridge. The retroZ figure is the regression image used by
+the test suite. The tabs, slot numbers, start choices, main controls, chapter controls,
+counter and status follow the positions in the original window.
+
+| ZSNES 1.51 SDL | retroZ |
+| --- | --- |
+| ![ZSNES 1.51 Movie Options](movie-options-1.51.png) | ![retroZ Movie Options](../../tests/golden/window_movie_controls.png) |
+
+The other windows still need the comparisons from plan.md E2.1. The background
+effects use retroZ's own random numbers, so captured frames show different particles.
