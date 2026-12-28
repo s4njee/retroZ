@@ -164,8 +164,10 @@ void CoresScreen::draw(Gui& gui, Painter& p) {
         if (i > all.size()) break;
         const int y = 22 + 9 * row;
         if (static_cast<int>(i) == selected_) p.cursorBar(5, 226, y - 1, 8);
-        p.text(10, y, i == all.size() ? "Super Game Boy" : all[i].name, Ink::Value,
-               {.maxChars = 35});
+        const bool sgb = i == all.size();
+        p.text(10, y, sgb ? "Super Game Boy" : all[i].name, Ink::Value, {.maxChars = 25});
+        const auto tier = sgb ? systems::ReleaseTier::AddOn : all[i].releaseTier;
+        p.text(163, y, systems::releaseTierName(tier), Ink::Label);
     }
     p.text(7, 122, found_, Ink::Heading, {.maxChars = 38});
     p.text(7, 132, version_, Ink::Label, {.maxChars = 38});

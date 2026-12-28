@@ -17,20 +17,10 @@ controls (SX16.7) are next.
 
 ## 1. What this changes in the plan
 
-Two documents rule this feature out today:
-
-- `plan.md` §1.1 has "no library scan" as part of the *Instant boot* goal, and §1.2 lists "a game
-  library or collection browser" as a non-goal.
-- `expansion-backlog.md` lists "A game library with box art and scraping" under *Not planned*.
-
-The request replaces those decisions. *Instant boot* is worth keeping, so this plan holds to it
-in three ways: opening a ROM directly never scans anything, the library draws from a saved index
-before it looks at the disk, and with no folder added there is no library work at all.
-
-The lines to change once the design is agreed: the two in `plan.md`, the row in `expansion-backlog.md`
-(which becomes X16, section 7), and Q7 in `docs/backlog.md`, whose favourites and play time
-should use the store from SX16.3. They aren't changed yet, because other work has those files
-open.
+[The project vision](../plan.md#1-vision) makes the library the default and keeps direct game
+launch. Opening a ROM directly skips the library scan. With game folders configured, the library
+draws from its saved index while the next scan runs. The library's shared store (SX16.3) holds the
+favourites and play times that Q7 in [the quality-of-life backlog](backlog.md) refers to.
 
 ## 2. Decisions
 

@@ -51,12 +51,16 @@ bool usesSega16BitPad(SystemId id);
 enum class SegaCdRegion { USA, Europe, Japan };
 std::optional<SegaCdRegion> segaCdRegion(std::span<const std::uint8_t> header);
 
+enum class ReleaseTier { Supported, Preview, AddOn };
+std::string_view releaseTierName(ReleaseTier tier);
+
 struct System {
     SystemId id;
     std::string_view name;
     std::string_view key;
     std::vector<std::string_view> extensions; // lowercase, without dot
     std::vector<std::string_view> cores;      // core basenames in preference order
+    ReleaseTier releaseTier = ReleaseTier::Preview;
 
     bool handheld() const;
     // Keep the original save location for SNES. Separate systems can have same-named games.
@@ -65,6 +69,7 @@ struct System {
 
 std::span<const System> all();
 const System* forId(SystemId id);
+const System* forKey(std::string_view key);
 
 // The system a lowercase file extension belongs to, or nullptr.
 const System* forExtension(std::string_view extension);

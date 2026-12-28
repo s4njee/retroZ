@@ -95,33 +95,34 @@ Publishing happens from `main` and from version tags.
 
 ## R2 — Decide what 1.0 is
 
-The plans disagree about the product. plan.md's vision is seven systems, no library and no
-setup; the README describes sixteen systems and opens with a library.
+retroZ opens to the library, offers Classic menus and starts a game directly when its file is
+opened. The release tiers describe what players can expect on each download.
 
 **SR2.1** As a developer, I want one description of the product that every document shares.
-- [ ] plan.md §1 is rewritten for what retroZ is now: the library is what it opens with
+- [x] plan.md §1 is rewritten for what retroZ is now: the library is what it opens with
       (decided 2026-12-27, [library plan](docs/library-plan.md) §8), the ZSNES GUI is its
       Classic menus, and opening a file directly is still instant.
-- [ ] The "no library" lines in plan.md §1.1 and §1.2 and the row under *Not planned* in the
+- [x] The "no library" lines in plan.md §1.1 and §1.2 and the row under *Not planned* in the
       expansion backlog go, as the library plan lists.
-- [ ] M9's fidelity audit is kept for the Classic menus, or dropped from 1.0. Decide and record
-      it; it is the largest item that doesn't help someone download and play.
-- [ ] A list of what is out of 1.0, so it stops growing: netplay, movies, more systems, run-ahead,
-      RetroAchievements.
+- [x] M9 keeps the existing Classic-menu golden tests. The full side-by-side audit follows 1.0.
+- [x] [plan.md §1.2](plan.md#12-non-goals-for-v10) excludes netplay, movies, additional systems,
+      run-ahead and RetroAchievements from the 1.0 release criteria.
 
 **SR2.2** As a player, I want to know which systems I can count on.
-- [ ] Each system is in one of three tiers, shown in the README and wherever the app lists
-      systems. Proposed:
+- [x] The README, Classic core list, disc chooser and library show release tiers. Systems with
+      integrated cores are Preview while release distribution and R9 checks are outstanding.
+- [ ] Owner confirms the proposed Supported set for 1.0. Promote systems as they meet the
+      distribution and real-game requirements:
 
   | Tier | Meaning | Systems |
   | --- | --- | --- |
   | Supported | Core bundled on every OS, tested in CI, real games checked (R9) | NES, SNES, Game Boy and Color, GBA, DS, Genesis, Master System, Game Gear, Sega CD, 32X |
-  | Preview | Bundled, known gaps | PlayStation, Nintendo 64, until M7's verification is done |
-  | Add-on | Not in the download | GameCube and Wii, PSP, Wii U, Switch |
+  | Preview | Integrated, distribution or real-game checks pending | Includes PlayStation and Nintendo 64 until M7's verification is done |
+  | Add-on | A separate installation | GameCube, Wii, PSP, Wii U, Switch, PlayStation 2 and Nintendo 3DS |
 
-- [ ] Add-on systems are either installable from inside the app (SX7.2 in the expansion
-      backlog, pulled forward) or described as "for people who build from source" in 1.0.
-      Decide which; today's installer scripts need a checkout and a compiler.
+- [x] GameCube, Wii, PSP and Wii U use the source-checkout installers for 1.0. Switch,
+      PlayStation 2 and Nintendo 3DS can use separately installed emulators. CONFIG → CORES
+      remains available for the cores in the package's signed catalog.
 
 ## R3 — Cleared to distribute
 

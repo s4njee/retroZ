@@ -508,7 +508,6 @@ new information.
 
 | Idea | Why not |
 | --- | --- |
-| A game library with box art and scraping | ZSNES had a file loader, and "no library scan" is a goal (plan.md §1.1). Q7 adds favourites and play time to the loader instead. |
 | Cloud save sync | Needs accounts and a service to run. Saves are plain files in one folder, which any sync tool handles. |
 | Mobile, console and web ports | The GUI is built around a mouse pointer and a keyboard, and the cores' JITs aren't allowed on iOS. |
 | MAME | See X10: romsets tied to core versions. |

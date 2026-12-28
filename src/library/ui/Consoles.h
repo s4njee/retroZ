@@ -15,6 +15,8 @@ struct Console {
     Icon icon;
     int year; // of release, which orders them
     bool handheld;
+
+    std::string_view tierLabel() const;
 };
 
 // Arcade, then home consoles and handhelds ordered by release year.

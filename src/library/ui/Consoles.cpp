@@ -9,6 +9,12 @@
 
 namespace retroz::library::ui {
 
+std::string_view Console::tierLabel() const {
+    if (key == kSwitch) return systems::releaseTierName(systems::ReleaseTier::AddOn);
+    const auto* system = systems::forKey(key);
+    return system ? systems::releaseTierName(system->releaseTier) : std::string_view{};
+}
+
 std::span<const Console> consoles() {
     static constexpr std::array<Console, 31> kConsoles = {{
         {"arcade", "Arcade", Icon::Arcade, 0, false},

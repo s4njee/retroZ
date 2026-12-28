@@ -4,9 +4,7 @@
 
 # retroZ
 
-**A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari
-2600, Atari 7800, Atari Lynx, Saturn, Dreamcast, PlayStation 2, Nintendo 3DS and FinalBurn Neo arcade games behind the blue ZSNES GUI. Switch games open separately in Eden.
+**A cross-platform game library and libretro frontend with Classic menus based on ZSNES 1.51.**
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -17,9 +15,9 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64,
 
 </div>
 
-retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation inside retroZ is done by [libretro](https://www.libretro.com/) cores. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
+The Classic menus draw ZSNES's windows, bitmap font, mouse pointer and effects on a 256×224 canvas. CI checks the menus against golden images. [libretro](https://www.libretro.com/) cores provide emulation.
 
-> **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
+retroZ opens to the library. Browse games by console, add favourites, and show pictures and videos found by [Skyscraper](https://github.com/Gemba/skyscraper). Opening a game file directly skips the library scan. Choose **Classic menus** in the library or pause menu, or set `[gui] frontend=zsnes` in `retroz.cfg` to start with them.
 
 > **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS support savestates, rewind, cheats, fast-forward and video filters. The DS touchscreen works with the mouse. Sega 8- and 16-bit systems, PC Engine and SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy and the Atari systems also support savestates and rewind. PlayStation and Nintendo 64 have been tested with OpenGL in their bundled cores. Saturn supports disc playlists and per-game backup memory, and Dreamcast uses Flycast with per-game VMUs. FinalBurn Neo supports arcade ZIPs and vertical video. See the [roadmap](#roadmap).
 
@@ -49,7 +47,7 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 
 | | |
 |---|---|
-| <img src="docs/screenshots/load-game.png" width="400" alt="LOAD GAME window"><br>**LOAD GAME.** Started without a ROM, retroZ opens ZSNES's file loader. Typing jumps to the first matching name; this folder has 11,337 files. | <img src="docs/screenshots/title.png" width="400" alt="Chrono Trigger title screen"><br>**In game.** The game fills a 4:3 viewport; Esc pauses it and opens the GUI. |
+| <img src="docs/screenshots/load-game.png" width="400" alt="LOAD GAME window"><br>**LOAD GAME.** In Classic menus, type a filename to jump to the first match. | <img src="docs/screenshots/title.png" width="400" alt="Chrono Trigger title screen"><br>**In game.** The game fills a 4:3 viewport. Esc opens the pause menu. |
 | <img src="docs/screenshots/gui-config-menu.png" width="400" alt="CONFIG menu"><br>**CONFIG menu.** Every ZSNES menu, plus retroZ's CORE OPTS and BIOS. Mouse, keyboard letters and the gamepad all work. | <img src="docs/screenshots/video-modes.png" width="400" alt="VIDEO CONFIG modes tab"><br>**VIDEO → MODES.** Native 1×–6× windows and two fullscreen modes, with ZSNES's legend. |
 | <img src="docs/screenshots/video-filters.png" width="400" alt="VIDEO CONFIG filters tab"><br>**VIDEO → FILTERS.** 2xSaI, Super Eagle, Super 2xSaI, HQ2x–4x, NTSC, scanlines, grayscale, bilinear. | <img src="docs/screenshots/ntsc.png" width="400" alt="NTSC filter in game"><br>**NTSC filter.** Shay Green's snes_ntsc, as in ZSNES, running as a GLSL shader. |
 | <img src="docs/screenshots/input.png" width="400" alt="INPUT DEVICE window"><br>**INPUT.** Five players, keyboard or gamepad, turbo and diagonal keys, per-game bindings. | <img src="docs/screenshots/core-options.png" width="400" alt="CORE OPTIONS window"><br>**CORE OPTIONS.** The core's own settings, with descriptions, in ZSNES style. |
@@ -98,39 +96,50 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 
 ## Systems and cores
 
-retroZ picks a core for each system from the list below, in order, using the first one it finds. The **Linux AppImage bundles the default cores** except where the table calls out a separate installer.
+retroZ picks the first available core in preference order. Development packages can include cores. The tagged packages described in the [packaging guide](docs/packaging.md#core-distribution-decision) require separately installed cores.
 
-| System | File types | Bundled core | Also supported | BIOS |
-|---|---|---|---|---|
-| Super Nintendo | `.sfc` `.smc` `.swc` `.fig` `.bs` `.st` | **snes9x** (Snes9x 1.63) | `bsnes` | none |
-| NES / Famicom | `.nes` `.fds` `.unf` `.unif` | **mesen** (Mesen 0.9.9) | `fceumm` | `disksys.rom` for FDS |
-| Game Boy | `.gb` | **gambatte** | `sameboy` | none |
-| Game Boy Color | `.gbc` `.cgb` | **gambatte** | `sameboy` | none |
-| Game Boy Advance | `.gba` | **mgba** (mGBA 0.11) | | optional `gba_bios.bin` |
-| PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
-| Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
-| Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
-| GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
-| Wii U | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
-| PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
-| Genesis / Mega Drive | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
-| Master System | `.sms` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios_U.sms`, `bios_E.sms` or `bios_J.sms` |
-| Game Gear | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
-| Sega CD / Mega-CD | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
-| Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
-| Saturn | `.cue` `.chd` `.iso` `.bin` `.m3u` | **mednafen_saturn** (Beetle Saturn) | `kronos` on Linux and Windows | `sega_101.bin` or `mpr-17933.bin` |
-| Dreamcast | `.gdi` `.cdi` `.chd` | **flycast** | — | built-in replacement, optional `dc/dc_boot.bin` and `dc/dc_flash.bin` |
-| PlayStation 2 | `.iso` `.chd` `.bin` `.zso` `.m3u` | optional LRPS2 (x86-64) or ARMSX2 (ARM64) | installed PCSX2 app | PS2 BIOS |
-| Nintendo 3DS | `.3ds` `.cci` `.cxi` `.3dsx` | optional Azahar libretro core | installed Azahar app | game-specific system files |
-| PC Engine / TurboGrafx-16, SuperGrafx | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
-| PC Engine CD / TurboGrafx-CD | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
-| Neo Geo Pocket / Color | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |
-| WonderSwan / Color | `.ws` `.wsc` | **mednafen_wswan** (Beetle Cygne) | — | none |
-| Virtual Boy | `.vb` `.vboy` | **mednafen_vb** (Beetle VB) | — | none |
-| Atari 2600 | `.a26` | **stella** | — | none |
-| Atari 7800 | `.a78` and headered `.bin` | **prosystem** | — | optional `7800 BIOS (U).rom` or `7800 BIOS (E).rom` |
-| Atari Lynx | `.lnx` `.lyx` | **handy** | — | optional `lynxboot.img` |
-| Arcade | named `.zip` sets | **fbneo** (FinalBurn Neo) | — | board-specific BIOS archives such as `neogeo.zip` |
+| Tier | Meaning |
+|---|---|
+| Supported | A core ships on every release OS, passes CI and meets the real-game checks in [R9](backlog.md#r9--checked-on-real-machines-with-real-games). |
+| Preview | A core is integrated. Distribution or real-game verification is pending. |
+| Add-on | Install a separate core or emulator using the links below. |
+
+The proposed Supported systems for 1.0 are NES, SNES, Game Boy and Color, Game Boy Advance, Nintendo DS, Genesis, Master System, Game Gear, Sega CD and 32X. They are labelled Preview while distribution and game checks are pending. PlayStation and Nintendo 64 have their own verification milestone.
+
+Use **Classic menus → CONFIG → CORES** for cores offered by the package's catalog. GameCube, Wii, PSP and Wii U use the source-checkout installers listed below. Switch, PlayStation 2 and Nintendo 3DS can use a separately installed emulator.
+
+| System | Tier | File types | Default core | Alternate | BIOS |
+|---|---|---|---|---|---|
+| Super Nintendo | Preview | `.sfc` `.smc` `.swc` `.fig` `.bs` `.st` | **snes9x** (Snes9x 1.63) | `bsnes` | none |
+| NES / Famicom | Preview | `.nes` `.fds` `.unf` `.unif` | **mesen** (Mesen 0.9.9) | `fceumm` | `disksys.rom` for FDS |
+| Game Boy | Preview | `.gb` | **gambatte** | `sameboy` | none |
+| Game Boy Color | Preview | `.gbc` `.cgb` | **gambatte** | `sameboy` | none |
+| Game Boy Advance | Preview | `.gba` | **mgba** (mGBA 0.11) |  | optional `gba_bios.bin` |
+| PlayStation | Preview | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
+| Nintendo 64 | Preview | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
+| Nintendo DS | Preview | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
+| GameCube, Wii | Add-on | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
+| Wii U | Add-on | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
+| PlayStation Portable | Add-on | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
+| Genesis / Mega Drive | Preview | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
+| Master System | Preview | `.sms` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios_U.sms`, `bios_E.sms` or `bios_J.sms` |
+| Game Gear | Preview | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
+| Sega CD / Mega-CD | Preview | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
+| Sega 32X | Preview | `.32x` (and headered `.bin`) | **picodrive** | — | none |
+| Saturn | Preview | `.cue` `.chd` `.iso` `.bin` `.m3u` | **mednafen_saturn** (Beetle Saturn) | `kronos` on Linux and Windows | `sega_101.bin` or `mpr-17933.bin` |
+| Dreamcast | Preview | `.gdi` `.cdi` `.chd` | **flycast** | — | built-in replacement, optional `dc/dc_boot.bin` and `dc/dc_flash.bin` |
+| PlayStation 2 | Add-on | `.iso` `.chd` `.bin` `.zso` `.m3u` | optional LRPS2 (x86-64) or ARMSX2 (ARM64) | installed PCSX2 app | PS2 BIOS |
+| Nintendo 3DS | Add-on | `.3ds` `.cci` `.cxi` `.3dsx` | optional Azahar libretro core | installed Azahar app | game-specific system files |
+| PC Engine / TurboGrafx-16, SuperGrafx | Preview | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
+| PC Engine CD / TurboGrafx-CD | Preview | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
+| Neo Geo Pocket / Color | Preview | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |
+| WonderSwan / Color | Preview | `.ws` `.wsc` | **mednafen_wswan** (Beetle Cygne) | — | none |
+| Virtual Boy | Preview | `.vb` `.vboy` | **mednafen_vb** (Beetle VB) | — | none |
+| Atari 2600 | Preview | `.a26` | **stella** | — | none |
+| Atari 7800 | Preview | `.a78` and headered `.bin` | **prosystem** | — | optional `7800 BIOS (U).rom` or `7800 BIOS (E).rom` |
+| Atari Lynx | Preview | `.lnx` `.lyx` | **handy** | — | optional `lynxboot.img` |
+| Arcade | Preview | named `.zip` sets | **fbneo** (FinalBurn Neo) | — | board-specific BIOS archives such as `neogeo.zip` |
+| Switch | Add-on | `.nsp` `.xci` | [Install Eden](docs/eden.md) | — | See the Eden setup guide. |
 
 Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If retroZ can read the data track but can't identify the disc, it offers PC Engine CD first in the system chooser and remembers your answer ([changing it](docs/config.md#games)).
 

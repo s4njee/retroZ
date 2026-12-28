@@ -114,6 +114,8 @@ int main(int argc, char** argv) {
     std::ofstream(configDir / "retroz.cfg")
         << "[paths]\ncores=" << coreDir.string() << "\n"
         << pathKey << "=" << fake.string() << "\nsaves=" << (work / "saves").string() << "\n"
+        // The test pauses through the emulator handoff, regardless of desktop focus.
+        << "[options]\npause_in_background=0\n"
         << "[gui]\nfrontend=zsnes\n"; // library_session.cpp has the library's side
 
     std::atomic<int> coreLoads{}, launches{}, resumes{};

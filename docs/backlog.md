@@ -230,8 +230,9 @@ system.
 ## Q7 — Game-list conveniences
 
 **SQ7.1** As a player with a large ROM folder, I want to find games quickly.
-- [ ] Favourites, marked from LOAD GAME and shown first.
-- [ ] Play time and last-played date per game, shown in the LOAD GAME info area.
+- [ ] Favourites, marked from LOAD GAME and shown first, use the library store.
+- [ ] Play time and last-played date per game, shown in the LOAD GAME info area, use the
+      library store.
 - [ ] A system filter in LOAD GAME.
 
 ## Q8 — RetroAchievements

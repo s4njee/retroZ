@@ -25,8 +25,7 @@ std::uint32_t crc32(std::string_view text) {
 }
 
 bool knownConsole(std::string_view key) {
-    return key.empty() || key == kSwitch ||
-           std::ranges::find(systems::all(), key, &systems::System::key) != systems::all().end();
+    return key.empty() || key == kSwitch || systems::forKey(key);
 }
 
 bool staysInside(const fs::path& relative) {

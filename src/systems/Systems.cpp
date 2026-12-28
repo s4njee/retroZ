@@ -42,19 +42,27 @@ const std::vector<System>& table() {
          "GameCube",
          "gamecube",
          {"gcm", "tgc", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
-         {"dolphin"}},
+         {"dolphin"},
+         ReleaseTier::AddOn},
         {SystemId::Wii,
          "Wii",
          "wii",
          {"wbfs", "wad", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
-         {"dolphin"}},
+         {"dolphin"},
+         ReleaseTier::AddOn},
         // Not .elf, though Cemu's core says it opens them: it stops when one starts (2.6).
-        {SystemId::WiiU, "Wii U", "wiiu", {"wua", "wux", "wud", "rpx", "tmd"}, {"cemu"}},
+        {SystemId::WiiU,
+         "Wii U",
+         "wiiu",
+         {"wua", "wux", "wud", "rpx", "tmd"},
+         {"cemu"},
+         ReleaseTier::AddOn},
         {SystemId::PSP,
          "PlayStation Portable",
          "psp",
          {"cso", "prx", "iso", "pbp", "elf", "chd"},
-         {"ppsspp"}},
+         {"ppsspp"},
+         ReleaseTier::AddOn},
         {SystemId::Genesis,
          "Genesis / Mega Drive",
          "genesis",
@@ -83,7 +91,8 @@ const std::vector<System>& table() {
          "ps2",
          {"iso", "chd", "cue", "bin", "m3u", "zso"},
          platform::arm64() ? std::vector<std::string_view>{"armsx2", "pcsx2"}
-                           : std::vector<std::string_view>{"pcsx2", "armsx2"}},
+                           : std::vector<std::string_view>{"pcsx2", "armsx2"},
+         ReleaseTier::AddOn},
         {SystemId::PCE, "PC Engine / TurboGrafx-16", "pce", {"pce", "sgx"}, {"mednafen_pce"}},
         {SystemId::PCECD,
          "PC Engine CD / TurboGrafx-CD",
@@ -105,7 +114,8 @@ const std::vector<System>& table() {
          "Nintendo 3DS",
          "3ds",
          {"3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx"},
-         {"azahar"}},
+         {"azahar"},
+         ReleaseTier::AddOn},
     };
     return systems;
 }
@@ -552,6 +562,21 @@ const System* forId(SystemId id) {
     const auto& systems = table();
     const auto it = std::ranges::find(systems, id, &System::id);
     return it == systems.end() ? nullptr : &*it;
+}
+
+const System* forKey(std::string_view key) {
+    const auto& systems = table();
+    const auto it = std::ranges::find(systems, key, &System::key);
+    return it == systems.end() ? nullptr : &*it;
+}
+
+std::string_view releaseTierName(ReleaseTier tier) {
+    switch (tier) {
+    case ReleaseTier::Supported: return "Supported";
+    case ReleaseTier::Preview: return "Preview";
+    case ReleaseTier::AddOn: return "Add-on";
+    }
+    return {};
 }
 
 std::span<const std::string_view> internalResolutionOptionKeys() {
