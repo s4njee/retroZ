@@ -414,9 +414,10 @@ TEST_CASE("library: the scan runs on its own thread and can be cancelled") {
 TEST_CASE("library: the index file keeps everything") {
     const TempDir dir;
     auto index = sampleIndex(7);
-    index.games[0].relative = platform::pathFromUtf8("tab\there\\and\nnew line \xE3\x83\x9E.sfc");
+    const std::string title = "tab\there and\nnew line \xE3\x83\x9E";
+    index.games[0].relative = fs::path("folder") / platform::pathFromUtf8(title + ".sfc");
     index.games[1].modified = -5;
-    CHECK(index.games[0].title() == "tab\there\\and\nnew line \xE3\x83\x9E");
+    CHECK(index.games[0].title() == title);
     REQUIRE(library::saveIndex(index, dir / "library.index").empty());
     CHECK(library::loadIndex(dir / "library.index") == index);
     CHECK(library::parseIndex(library::serialize({})) == library::Index{});

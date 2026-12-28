@@ -182,28 +182,30 @@ TEST_CASE("Skyscraper's output is understood however it is cut up") {
 }
 
 TEST_CASE("the command for Skyscraper") {
+    const TempDir dir;
     library::ScrapeOrder order;
-    order.program = "/bin/Skyscraper";
-    order.folder = "/data";
-    const std::vector<library::ScrapeGame> games{{"gamecube", "/roms/gc/A  B.tgc", "A"}};
+    order.program = dir / "bin/Skyscraper";
+    order.folder = dir / "data";
+    const auto roms = dir / "roms" / "gc";
+    const std::vector<library::ScrapeGame> games{{"gamecube", roms / "A  B.tgc", "A"}};
     const auto has = [](const std::vector<std::string>& command, std::string_view option,
                         std::string_view value) {
         const auto it = std::ranges::find(command, option);
         return it != command.end() && it + 1 != command.end() && *(it + 1) == value;
     };
     auto command = library::skyscraperCommand(order, games, true);
-    CHECK(command.front() == "/bin/Skyscraper");
-    CHECK(command.back() == "/roms/gc/A  B.tgc");
+    CHECK(command.front() == platform::pathToUtf8(order.program));
+    CHECK(command.back() == platform::pathToUtf8(games[0].path));
     CHECK(has(command, "-p", "gc"));
     CHECK(has(command, "-s", "screenscraper"));
-    CHECK(has(command, "-i", "/roms/gc"));
-    CHECK(has(command, "-d", "/data/cache/gamecube"));
+    CHECK(has(command, "-i", platform::pathToUtf8(roms)));
+    CHECK(has(command, "-d", platform::pathToUtf8(order.folder / "cache" / "gamecube")));
     CHECK(has(command, "--flags", "unattend,nohints,nosubdirs,videos,nomarquees,notextures"));
     CHECK(has(command, "--addext", "*.gcm *.tgc *.iso *.rvz *.gcz *.wia *.ciso *.dol *.elf *.m3u"));
     order.videos = false;
     command = library::skyscraperCommand(order, games, false);
     CHECK(std::ranges::find(command, "-s") == command.end());
-    CHECK(has(command, "-a", "/data/artwork.xml"));
+    CHECK(has(command, "-a", platform::pathToUtf8(order.folder / "artwork.xml")));
     // Every console has a name there; these differ.
     CHECK(library::skyscraperPlatform("genesis") == "megadrive");
     CHECK(library::skyscraperPlatform("sms") == "mastersystem");
@@ -213,22 +215,24 @@ TEST_CASE("the command for Skyscraper") {
 }
 
 TEST_CASE("new results are added to a list and don't take away what it had") {
+    const TempDir dir;
+    const auto roms = dir / "roms", data = dir / "data";
     std::vector<library::ListedGame> games(1);
-    games[0].path = "/roms/Kite.sfc";
+    games[0].path = platform::pathToUtf8(roms / "Kite.sfc");
     games[0].details.name = "Kite";
     games[0].video = "../../media/snes/1/Kite.mp4";
     std::vector<library::ListedGame> written(3);
     written[0].path = "./Kite.sfc"; // Skyscraper's settings can ask for relative paths
-    written[0].screenshot = "/data/media/snes/1/Kite.png";
-    written[1].path = "/roms/Tide.sfc";
+    written[0].screenshot = platform::pathToUtf8(data / "media/snes/1/Kite.png");
+    written[1].path = platform::pathToUtf8(roms / "Tide.sfc");
     written[1].details.name = "Tide";
-    written[2].path = "/roms/folder";
+    written[2].path = platform::pathToUtf8(roms / "folder");
     written[2].folder = true;
-    library::mergeGames(games, written, "/roms", "/data/lists/snes");
+    library::mergeGames(games, written, roms, data / "lists/snes");
     REQUIRE(games.size() == 2);
     CHECK(games[0].details.name == "Kite");
     CHECK(games[0].video == "../../media/snes/1/Kite.mp4");
-    CHECK(games[0].screenshot == "../../media/snes/1/Kite.png");
+    CHECK(platform::pathFromUtf8(games[0].screenshot) == fs::path("../../media/snes/1/Kite.png"));
     CHECK(games[1].details.name == "Tide");
 }
 
