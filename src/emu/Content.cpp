@@ -399,7 +399,8 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
             if (track.empty() || !accepts(ext)) {
                 return "Open the PlayStation 2 disc as an ISO, CHD or single-track BIN";
             }
-            if (!fs::is_regular_file(track, ec)) return "The PlayStation 2 disc track was not found";
+            if (!fs::is_regular_file(track, ec))
+                return "The PlayStation 2 disc track was not found";
             out.corePath = track;
             out.extension = ext;
             if (!needFullpath(ext)) {

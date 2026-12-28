@@ -65,7 +65,8 @@ void MovieScreen::draw(Gui& gui, Painter& p) {
         p.button(7, 96, 49, 107, "DUMP", gui.pressedButton() == Dump);
         p.button(55, 96, 97, 107, "STOP", gui.pressedButton() == Stop);
     }
-    if (gui.host().dumpingVideo()) p.textYellow(6, 192, "STATUS: DUMPING");
+    if (gui.host().dumpingVideo())
+        p.textYellow(6, 192, "STATUS: DUMPING");
     else if (gui.host().movieMode() == emu::MovieMode::Recording) {
         p.textYellow(6, 192, "STATUS: RECORDING");
     } else if (gui.host().movieMode() == emu::MovieMode::Playing) {
@@ -107,8 +108,9 @@ void MovieScreen::click(Gui& gui, int x, int y) {
             if (widgets::inArea(x, y, control.field, 109, control.field + 26, 119)) {
                 gui.promptBinding({"ENTER THE KEY", "OR BUTTON TO USE", "(ESC TO CLEAR)"},
                                   [key = control.hotkey](Gui& g, std::optional<input::Binding> b) {
-                    g.settings().hotkeys[static_cast<std::size_t>(key)] = b.value_or(input::Binding{});
-                });
+                                      g.settings().hotkeys[static_cast<std::size_t>(key)] =
+                                          b.value_or(input::Binding{});
+                                  });
                 return;
             }
             button(control.left, 108, control.right, 119, control.button);

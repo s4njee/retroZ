@@ -94,11 +94,11 @@ bool hashContent(const Content& content, Fnv1a64& combined) {
 
 } // namespace
 
-std::optional<std::uint64_t> movieChecksum(const Content& primary,
-                                          std::span<const Content> other) {
+std::optional<std::uint64_t> movieChecksum(const Content& primary, std::span<const Content> other) {
     Fnv1a64 hash;
-    if (!hashContent(primary, hash) ||
-        !std::ranges::all_of(other, [&](const Content& content) { return hashContent(content, hash); })) {
+    if (!hashContent(primary, hash) || !std::ranges::all_of(other, [&](const Content& content) {
+            return hashContent(content, hash);
+        })) {
         return std::nullopt;
     }
     return hash.value();
@@ -278,8 +278,8 @@ void Movie::beginFrame() {
     for (std::uint64_t i = 0; i < count; ++i) {
         Input key{};
         for (unsigned& field : key) field = static_cast<unsigned>(read(bytes_, offset_, 4));
-        const auto value = std::bit_cast<std::int16_t>(
-            static_cast<std::uint16_t>(read(bytes_, offset_, 2)));
+        const auto value =
+            std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(read(bytes_, offset_, 2)));
         inputs_.emplace(key, value);
     }
 }
@@ -298,8 +298,8 @@ void Movie::recordInput(const Input& key, std::int16_t value) {
 bool Movie::endFrame() {
     if (!std::exchange(inFrame_, false)) return false;
     if (mode_ == MovieMode::Playing) return ++frame_ == frames_;
-    const auto count = static_cast<std::size_t>(std::ranges::count_if(
-        inputs_, [](const auto& entry) { return entry.second != 0; }));
+    const auto count = static_cast<std::size_t>(
+        std::ranges::count_if(inputs_, [](const auto& entry) { return entry.second != 0; }));
     if (count > std::numeric_limits<std::uint16_t>::max() ||
         2 + count * kInputSize > kMaxFileSize - bytes_.size() - chapterBytes_) {
         full_ = true;

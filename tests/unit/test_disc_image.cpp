@@ -311,8 +311,8 @@ TEST_CASE("an unclaimed cue offers PC Engine CD before PlayStation and Sega CD")
 TEST_CASE("Saturn and Dreamcast discs are recognized by their first user sector") {
     using enum systems::SystemId;
     TempDir dir;
-    for (const auto& [signature, system] : {
-             std::pair{"SEGA SEGASATURN", Saturn}, std::pair{"SEGA SEGAKATANA", Dreamcast}}) {
+    for (const auto& [signature, system] :
+         {std::pair{"SEGA SEGASATURN", Saturn}, std::pair{"SEGA SEGAKATANA", Dreamcast}}) {
         auto iso = makeIso(DiscKind::Unknown);
         std::ranges::copy(std::string_view(signature), iso.begin());
         const auto disc = dir / "sega.chd";

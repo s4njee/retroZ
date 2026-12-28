@@ -128,11 +128,13 @@ TEST_CASE("final rotation draws scanlines in the arcade frame's original orienta
     video::Presenter presenter;
     video::FilterPipeline pipeline;
     presenter.upload({4, 2, std::vector<std::uint32_t>(8, kWhite)});
-    const auto filtered = pipeline.apply(presenter.texture(), {.scanlines = video::Scanlines::Full});
+    const auto filtered =
+        pipeline.apply(presenter.texture(), {.scanlines = video::Scanlines::Full});
     REQUIRE_FALSE(filtered.failed);
     REQUIRE(filtered.image.valid());
     const video::Frame raw{static_cast<unsigned>(filtered.image.width),
-                           static_cast<unsigned>(filtered.image.height), readTexture(filtered.image)};
+                           static_cast<unsigned>(filtered.image.height),
+                           readTexture(filtered.image)};
     const video::Rect viewport{0, 0, 64, 64};
     const auto readViewport = [] {
         std::array<std::uint32_t, 64 * 64> result{};

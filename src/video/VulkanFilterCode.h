@@ -3,6 +3,7 @@
 #include <cstdint>
 
 namespace retroz::video::vulkanFilters {
+// clang-format off
 inline constexpr std::uint32_t sai[] = {
     0x07230203, 0x00010000, 0x0008000b, 0x00001931, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
     0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
@@ -1555,4 +1556,5 @@ inline constexpr std::uint32_t adjust[] = {
     0x0004003d, 0x00000086, 0x00000089, 0x00000088, 0x00040063, 0x00000089, 0x0000007b, 0x000000ca,
     0x000200f9, 0x0000008e, 0x000200f8, 0x0000008e, 0x000100fd, 0x00010038,
 };
-}
+// clang-format on
+} // namespace retroz::video::vulkanFilters

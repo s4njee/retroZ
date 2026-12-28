@@ -37,7 +37,8 @@ struct ArcadeLoadLog {
         constexpr std::string_view present = "[FBNeo] Romset found at ";
         if (line.starts_with(missing) || line.starts_with(present)) {
             const bool available = line.starts_with(present);
-            const auto path = platform::pathFromUtf8(line.substr(available ? present.size() : missing.size()));
+            const auto path =
+                platform::pathFromUtf8(line.substr(available ? present.size() : missing.size()));
             auto name = platform::pathToUtf8(path.filename());
             if (name.ends_with(".zip") || name.ends_with(".7z")) name.resize(name.rfind('.'));
             if (!name.empty()) (available ? found : searched).insert(std::move(name));
@@ -541,8 +542,9 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
         const auto error = stopMovie();
         if (!error.empty()) log::error("Could not save movie: {}", error);
         if (onMovieFinished) {
-            onMovieFinished(error.empty() ? (playback ? "MOVIE FINISHED." : "MOVIE FILE LIMIT REACHED.")
-                                          : "MOVIE COULD NOT BE SAVED.");
+            onMovieFinished(error.empty()
+                                ? (playback ? "MOVIE FINISHED." : "MOVIE FILE LIMIT REACHED.")
+                                : "MOVIE COULD NOT BE SAVED.");
         }
     }
 }
@@ -722,11 +724,11 @@ std::string Session::recordMovie(const fs::path& path) {
     if (options_.find(kWonderSwanRotation)) displayMode = (rotation_ & 1u) == 0 ? 1 : 2;
     if (const auto* option = options_.find(kLynxRotation)) {
         const auto turn = std::ranges::find(kLynxTurns, option->value);
-        displayMode = turn == kLynxTurns.end() ? 1
-                    : static_cast<std::uint8_t>(turn - kLynxTurns.begin() + 1);
+        displayMode =
+            turn == kLynxTurns.end() ? 1 : static_cast<std::uint8_t>(turn - kLynxTurns.begin() + 1);
     }
-    auto error = movie_.record(path, *checksum, coreInfo()->name, coreInfo()->version, state,
-                               displayMode);
+    auto error =
+        movie_.record(path, *checksum, coreInfo()->name, coreInfo()->version, state, displayMode);
     if (error.empty() && displayMode != 0) movieOptionsUpdated_ = true;
     return error;
 }
@@ -778,7 +780,8 @@ std::string Session::movieChapter(MovieChapter action) {
             return "COULD NOT INSERT CHAPTER.";
         }
         if (!movie_.insertChapter(std::move(state))) return "COULD NOT INSERT CHAPTER.";
-        return movieMode() == MovieMode::Playing ? "EXTERNAL CHAPTER ADDED." : "INTERNAL CHAPTER ADDED.";
+        return movieMode() == MovieMode::Playing ? "EXTERNAL CHAPTER ADDED."
+                                                 : "INTERNAL CHAPTER ADDED.";
     }
     if (movieMode() == MovieMode::Recording) return "NO SEEKING DURING RECORD.";
     const bool next = action == MovieChapter::Next;
@@ -840,7 +843,8 @@ std::string Session::frameHash() const {
 
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
     if (netplayActive_ || now - lastAutosave_ < interval || !sramWritable_ ||
-        movieMode() == MovieMode::Playing) return;
+        movieMode() == MovieMode::Playing)
+        return;
     lastAutosave_ = now;
     if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
@@ -1393,8 +1397,8 @@ std::int16_t Session::onInputState(unsigned port, unsigned device, unsigned inde
         if (id == RETRO_DEVICE_ID_JOYPAD_SELECT) value = 0;
         if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
             constexpr auto selects = 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
-            value = std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(
-                std::bit_cast<std::uint16_t>(value) & ~selects));
+            value = std::bit_cast<std::int16_t>(
+                static_cast<std::uint16_t>(std::bit_cast<std::uint16_t>(value) & ~selects));
         }
     }
     movie_.recordInput(key, value);

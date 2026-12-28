@@ -17,8 +17,7 @@ enum class MovieMode { Inactive, Recording, Playing };
 enum class MovieStart { Now, Power, Reset };
 enum class MovieChapter { Insert, Previous, Next };
 
-std::optional<std::uint64_t> movieChecksum(const Content& primary,
-                                          std::span<const Content> other);
+std::optional<std::uint64_t> movieChecksum(const Content& primary, std::span<const Content> other);
 
 // One input stream and the libretro state it starts from. All integer fields on disk are
 // little-endian. Each frame stores its nonzero input values, with zeros implicit.

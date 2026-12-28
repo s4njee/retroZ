@@ -135,10 +135,9 @@ std::span<const OptionDefault> optionDefaults(std::string_view libraryName, plat
 std::string coreFileName(std::string_view coreBaseName, platform::Os os);
 
 // Searches each directory in order, using the first preferred core in that directory.
-std::optional<std::filesystem::path> findCore(std::span<const std::string_view> cores,
-                                              std::span<const std::filesystem::path> searchPaths,
-                                              platform::Os os,
-                                              const std::function<bool(const std::filesystem::path&)>&
-                                                  usable = {});
+std::optional<std::filesystem::path>
+findCore(std::span<const std::string_view> cores,
+         std::span<const std::filesystem::path> searchPaths, platform::Os os,
+         const std::function<bool(const std::filesystem::path&)>& usable = {});
 
 } // namespace retroz::systems

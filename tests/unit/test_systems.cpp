@@ -285,7 +285,9 @@ TEST_CASE("PS2 boot config and Nintendo 3DS file types identify their systems") 
     constexpr std::size_t rootRecord = 16 * sector + 156;
     constexpr std::string_view config = "BOOT2 = cdrom0:\\RZTEST.ELF;1\r\nVER = 1.00\r\n";
     std::vector<std::uint8_t> iso(64 * sector);
-    putText(iso, 16 * sector, "\x01" "CD001\x01");
+    putText(iso, 16 * sector,
+            "\x01"
+            "CD001\x01");
     iso[rootRecord] = 34;
     iso[rootRecord + 25] = 2;
     put32le(iso, rootRecord + 2, 19);

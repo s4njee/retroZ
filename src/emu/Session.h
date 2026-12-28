@@ -46,8 +46,8 @@ struct AudioBufferStatus {
 
 // What a savestate is for (GET_SAVESTATE_CONTEXT).
 enum class StateUse {
-    Disk,   // may be loaded by another run, or on another computer
-    Rewind, // stays in memory, for this run of the core only
+    Disk,     // may be loaded by another run, or on another computer
+    Rewind,   // stays in memory, for this run of the core only
     Rollback, // same instance, with netplay frame timing
 };
 

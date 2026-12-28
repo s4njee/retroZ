@@ -40,15 +40,28 @@ struct LaunchSpec {
 };
 
 constexpr std::array kEmulators{
-    LaunchSpec{{EmulatorId::Eden, "Eden", "Switch", "eden", kSwitchFiles}, kEdenNames, kEdenArgs,
-               "eden.app", "Eden", "", "From a retroZ checkout, run:\n  python3 tools/install-eden.py"},
-    LaunchSpec{{EmulatorId::PCSX2, "PCSX2", "PlayStation 2", "pcsx2", kPS2Files}, kPCSX2Names,
-               kPCSX2Args, "PCSX2.app", "PCSX2", "net.pcsx2.PCSX2",
+    LaunchSpec{{EmulatorId::Eden, "Eden", "Switch", "eden", kSwitchFiles},
+               kEdenNames,
+               kEdenArgs,
+               "eden.app",
+               "Eden",
+               "",
+               "From a retroZ checkout, run:\n  python3 tools/install-eden.py"},
+    LaunchSpec{{EmulatorId::PCSX2, "PCSX2", "PlayStation 2", "pcsx2", kPS2Files},
+               kPCSX2Names,
+               kPCSX2Args,
+               "PCSX2.app",
+               "PCSX2",
+               "net.pcsx2.PCSX2",
                "Install PCSX2 from pcsx2.net, or put a compatible PS2 core in your cores folder."},
-    LaunchSpec{{EmulatorId::Azahar, "Azahar", "Nintendo 3DS", "azahar", k3DSFiles}, kAzaharNames,
-               {}, "Azahar.app", "Azahar", "org.azahar_emu.Azahar",
-               "Install Azahar from azahar-emu.org, or put its libretro core in your cores folder."}
-};
+    LaunchSpec{
+        {EmulatorId::Azahar, "Azahar", "Nintendo 3DS", "azahar", k3DSFiles},
+        kAzaharNames,
+        {},
+        "Azahar.app",
+        "Azahar",
+        "org.azahar_emu.Azahar",
+        "Install Azahar from azahar-emu.org, or put its libretro core in your cores folder."}};
 
 const LaunchSpec& launchSpec(EmulatorId id) { return kEmulators[static_cast<std::size_t>(id)]; }
 
@@ -114,10 +127,12 @@ EmulatorExecutable findEmulator(EmulatorId id, const fs::path& configured, const
                 }
             }
         }
-        return {{}, {}, std::format("[paths] {} must be an absolute path to {}: {}", spec.info.key,
-                                    currentOs() == Os::MacOS ? "the executable or app bundle"
-                                                             : "an executable file",
-                                    pathToUtf8(configured))};
+        return {{},
+                {},
+                std::format("[paths] {} must be an absolute path to {}: {}", spec.info.key,
+                            currentOs() == Os::MacOS ? "the executable or app bundle"
+                                                     : "an executable file",
+                            pathToUtf8(configured))};
     }
 
     std::string searched;
@@ -159,25 +174,29 @@ EmulatorExecutable findEmulator(EmulatorId id, const fs::path& configured, const
     if (currentOs() == Os::Linux && !spec.flatpak.empty()) {
         constexpr std::array kFlatpak{"flatpak"sv};
         const auto flatpak = pathBinary(searchPath, kFlatpak);
-        for (const auto& root : {home.empty() ? fs::path{} : home / ".local/share/flatpak",
-                                 flatpakSystem}) {
+        for (const auto& root :
+             {home.empty() ? fs::path{} : home / ".local/share/flatpak", flatpakSystem}) {
             if (root.empty() || flatpak.empty()) continue;
             std::error_code ec;
-            if (fs::is_directory(root / "app" / pathFromUtf8(spec.flatpak) / "current/active", ec)) {
+            if (fs::is_directory(root / "app" / pathFromUtf8(spec.flatpak) / "current/active",
+                                 ec)) {
                 return {flatpak, {"run", std::string(spec.flatpak)}, {}};
             }
         }
     }
-    return {{}, {}, std::format("{} not found in {}PATH. {}\n"
-                                "For a custom install, set [paths] {} in retroz.cfg.",
-                                spec.info.name, searched, spec.install, spec.info.key)};
+    return {{},
+            {},
+            std::format("{} not found in {}PATH. {}\n"
+                        "For a custom install, set [paths] {} in retroz.cfg.",
+                        spec.info.name, searched, spec.install, spec.info.key)};
 }
 
 ExternalLauncher::~ExternalLauncher() {
     if (process_) SDL_DestroyProcess(process_);
 }
 
-std::string ExternalLauncher::start(EmulatorId id, const fs::path& configured, const fs::path& game) {
+std::string ExternalLauncher::start(EmulatorId id, const fs::path& configured,
+                                    const fs::path& game) {
     const auto& spec = launchSpec(id);
     if (process_) return "An external emulator is already running.";
     std::error_code ec;

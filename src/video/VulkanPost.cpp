@@ -23,8 +23,10 @@ constexpr VkFormat kInputFormat = VK_FORMAT_B8G8R8A8_UNORM;
 constexpr VkFormat kTargetFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkImageUsageFlags kSample = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 constexpr VkImageUsageFlags kOutput = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-constexpr auto kFormatFeatures = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+                                      VK_IMAGE_USAGE_SAMPLED_BIT |
+                                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+constexpr auto kFormatFeatures =
+    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
 struct Constants {
     int inputWidth, inputHeight, outputWidth, outputHeight;
@@ -57,21 +59,52 @@ struct VulkanPost::Impl {
     std::uint32_t family = 0;
     VkPhysicalDeviceMemoryProperties memory{};
 
-#define RETROZ_VULKAN_POST_FUNCTIONS(X) \
-    X(vkGetDeviceQueue) X(vkQueueWaitIdle) X(vkQueueSubmit) \
-    X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) \
-    X(vkResetCommandPool) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) \
-    X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkBindImageMemory) \
-    X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateBuffer) X(vkDestroyBuffer) \
-    X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkAllocateMemory) X(vkFreeMemory) \
-    X(vkMapMemory) X(vkUnmapMemory) X(vkCmdPipelineBarrier) \
-    X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) \
-    X(vkCreateSampler) X(vkDestroySampler) X(vkCreateDescriptorSetLayout) \
-    X(vkDestroyDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) \
-    X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
-    X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkCreateShaderModule) \
-    X(vkDestroyShaderModule) X(vkCreateComputePipelines) X(vkDestroyPipeline) \
-    X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) X(vkCmdPushConstants) X(vkCmdDispatch)
+#define RETROZ_VULKAN_POST_FUNCTIONS(X)                                                            \
+    X(vkGetDeviceQueue)                                                                            \
+    X(vkQueueWaitIdle)                                                                             \
+    X(vkQueueSubmit)                                                                               \
+    X(vkCreateCommandPool)                                                                         \
+    X(vkDestroyCommandPool)                                                                        \
+    X(vkAllocateCommandBuffers)                                                                    \
+    X(vkResetCommandPool)                                                                          \
+    X(vkBeginCommandBuffer)                                                                        \
+    X(vkEndCommandBuffer)                                                                          \
+    X(vkCreateImage)                                                                               \
+    X(vkDestroyImage)                                                                              \
+    X(vkGetImageMemoryRequirements)                                                                \
+    X(vkBindImageMemory)                                                                           \
+    X(vkCreateImageView)                                                                           \
+    X(vkDestroyImageView)                                                                          \
+    X(vkCreateBuffer)                                                                              \
+    X(vkDestroyBuffer)                                                                             \
+    X(vkGetBufferMemoryRequirements)                                                               \
+    X(vkBindBufferMemory)                                                                          \
+    X(vkAllocateMemory)                                                                            \
+    X(vkFreeMemory)                                                                                \
+    X(vkMapMemory)                                                                                 \
+    X(vkUnmapMemory)                                                                               \
+    X(vkCmdPipelineBarrier)                                                                        \
+    X(vkCmdCopyBufferToImage)                                                                      \
+    X(vkCmdCopyImageToBuffer)                                                                      \
+    X(vkCreateSampler)                                                                             \
+    X(vkDestroySampler)                                                                            \
+    X(vkCreateDescriptorSetLayout)                                                                 \
+    X(vkDestroyDescriptorSetLayout)                                                                \
+    X(vkCreateDescriptorPool)                                                                      \
+    X(vkDestroyDescriptorPool)                                                                     \
+    X(vkResetDescriptorPool)                                                                       \
+    X(vkAllocateDescriptorSets)                                                                    \
+    X(vkUpdateDescriptorSets)                                                                      \
+    X(vkCreatePipelineLayout)                                                                      \
+    X(vkDestroyPipelineLayout)                                                                     \
+    X(vkCreateShaderModule)                                                                        \
+    X(vkDestroyShaderModule)                                                                       \
+    X(vkCreateComputePipelines)                                                                    \
+    X(vkDestroyPipeline)                                                                           \
+    X(vkCmdBindPipeline)                                                                           \
+    X(vkCmdBindDescriptorSets)                                                                     \
+    X(vkCmdPushConstants)                                                                          \
+    X(vkCmdDispatch)
 
 #define DECLARE(name) PFN_##name name = nullptr;
     RETROZ_VULKAN_POST_FUNCTIONS(DECLARE)
@@ -125,23 +158,26 @@ struct VulkanPost::Impl {
 
 bool VulkanPost::Impl::start(SDL_Renderer* renderer) {
     const auto props = SDL_GetRendererProperties(renderer);
-    instance = static_cast<VkInstance>(SDL_GetPointerProperty(
-        props, SDL_PROP_RENDERER_VULKAN_INSTANCE_POINTER, nullptr));
-    gpu = static_cast<VkPhysicalDevice>(SDL_GetPointerProperty(
-        props, SDL_PROP_RENDERER_VULKAN_PHYSICAL_DEVICE_POINTER, nullptr));
-    device = static_cast<VkDevice>(SDL_GetPointerProperty(
-        props, SDL_PROP_RENDERER_VULKAN_DEVICE_POINTER, nullptr));
+    instance = static_cast<VkInstance>(
+        SDL_GetPointerProperty(props, SDL_PROP_RENDERER_VULKAN_INSTANCE_POINTER, nullptr));
+    gpu = static_cast<VkPhysicalDevice>(
+        SDL_GetPointerProperty(props, SDL_PROP_RENDERER_VULKAN_PHYSICAL_DEVICE_POINTER, nullptr));
+    device = static_cast<VkDevice>(
+        SDL_GetPointerProperty(props, SDL_PROP_RENDERER_VULKAN_DEVICE_POINTER, nullptr));
     entry = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
     const auto familyIndex = SDL_GetNumberProperty(
         props, SDL_PROP_RENDERER_VULKAN_GRAPHICS_QUEUE_FAMILY_INDEX_NUMBER, -1);
     if (!instance || !gpu || !device || !entry || familyIndex < 0) return false;
     family = static_cast<std::uint32_t>(familyIndex);
-    const auto deviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(entry(instance, "vkGetDeviceProcAddr"));
+    const auto deviceProc =
+        reinterpret_cast<PFN_vkGetDeviceProcAddr>(entry(instance, "vkGetDeviceProcAddr"));
     const auto getMemory = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
         entry(instance, "vkGetPhysicalDeviceMemoryProperties"));
     if (!deviceProc || !getMemory) return false;
     getMemory(gpu, &memory);
-#define LOAD(name) name = reinterpret_cast<PFN_##name>(deviceProc(device, #name)); if (!name) return false;
+#define LOAD(name)                                                                                 \
+    name = reinterpret_cast<PFN_##name>(deviceProc(device, #name));                                \
+    if (!name) return false;
     RETROZ_VULKAN_POST_FUNCTIONS(LOAD)
 #undef LOAD
 #undef RETROZ_VULKAN_POST_FUNCTIONS
@@ -168,8 +204,9 @@ bool VulkanPost::Impl::start(SDL_Renderer* renderer) {
 
     std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
-        bindings[i] = {i, i == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                 : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        bindings[i] = {i,
+                       i == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                              : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                        1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     }
     VkDescriptorSetLayoutCreateInfo descriptorInfo{};
@@ -186,7 +223,8 @@ bool VulkanPost::Impl::start(SDL_Renderer* renderer) {
     poolInfo.maxSets = 3;
     poolInfo.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
     poolInfo.pPoolSizes = sizes.data();
-    if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) return false;
+    if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS)
+        return false;
     const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Constants)};
     VkPipelineLayoutCreateInfo layout{};
     layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -207,7 +245,8 @@ VulkanPost::Impl::~Impl() {
     free(hostInput);
     free(hostOutput);
     free(tableInput);
-    for (auto pipeline : pipelines) if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+    for (auto pipeline : pipelines)
+        if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
     if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
     if (descriptorPool) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
     if (descriptors) vkDestroyDescriptorSetLayout(device, descriptors, nullptr);
@@ -217,7 +256,8 @@ VulkanPost::Impl::~Impl() {
 
 bool VulkanPost::Impl::begin() {
     if (vkResetCommandPool(device, commandPool, 0) != VK_SUCCESS ||
-        vkResetDescriptorPool(device, descriptorPool, 0) != VK_SUCCESS) return false;
+        vkResetDescriptorPool(device, descriptorPool, 0) != VK_SUCCESS)
+        return false;
     VkCommandBufferBeginInfo info{};
     info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -247,7 +287,8 @@ bool VulkanPost::Impl::finish() {
 
 std::uint32_t VulkanPost::Impl::memoryType(std::uint32_t bits, VkMemoryPropertyFlags flags) const {
     for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
-        if ((bits & (1u << i)) != 0 && (memory.memoryTypes[i].propertyFlags & flags) == flags) return i;
+        if ((bits & (1u << i)) != 0 && (memory.memoryTypes[i].propertyFlags & flags) == flags)
+            return i;
     }
     return VK_MAX_MEMORY_TYPES;
 }
@@ -287,7 +328,8 @@ bool VulkanPost::Impl::fit(Image& image, unsigned w, unsigned h, VkFormat format
     alloc.memoryTypeIndex = memoryType(wanted.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (alloc.memoryTypeIndex == VK_MAX_MEMORY_TYPES ||
         vkAllocateMemory(device, &alloc, nullptr, &image.memory) != VK_SUCCESS ||
-        vkBindImageMemory(device, image.image, image.memory, 0) != VK_SUCCESS) return false;
+        vkBindImageMemory(device, image.image, image.memory, 0) != VK_SUCCESS)
+        return false;
     VkImageViewCreateInfo view{};
     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     view.image = image.image;
@@ -317,7 +359,8 @@ bool VulkanPost::Impl::fit(Buffer& buffer, VkDeviceSize size, VkBufferUsageFlags
     if (alloc.memoryTypeIndex == VK_MAX_MEMORY_TYPES ||
         vkAllocateMemory(device, &alloc, nullptr, &buffer.memory) != VK_SUCCESS ||
         vkBindBufferMemory(device, buffer.buffer, buffer.memory, 0) != VK_SUCCESS ||
-        vkMapMemory(device, buffer.memory, 0, size, 0, &mapped) != VK_SUCCESS) return false;
+        vkMapMemory(device, buffer.memory, 0, size, 0, &mapped) != VK_SUCCESS)
+        return false;
     buffer.map = static_cast<std::uint8_t*>(mapped);
     buffer.size = size;
     return true;
@@ -334,8 +377,9 @@ void VulkanPost::Impl::transition(Image& image, VkImageLayout layout) const {
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image.image;
     barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                         0, 0, nullptr, 0, nullptr, 1, &barrier);
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                         &barrier);
     image.layout = layout;
 }
 
@@ -371,7 +415,7 @@ Frame VulkanPost::Impl::download(Image& image) {
 }
 
 bool VulkanPost::Impl::dispatch(Effect effect, Image& from, Image& to, const Constants& values,
-                               Image* pattern, Image* table) {
+                                Image* pattern, Image* table) {
     const auto i = static_cast<std::size_t>(effect);
     auto& pipeline = pipelines[i];
     if (!pipeline) {
@@ -391,12 +435,14 @@ bool VulkanPost::Impl::dispatch(Effect effect, Image& from, Image& to, const Con
         info.stage.module = module;
         info.stage.pName = "main";
         info.layout = pipelineLayout;
-        const auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+        const auto result =
+            vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
         vkDestroyShaderModule(device, module, nullptr);
         if (result != VK_SUCCESS) return false;
     }
-    if (!fit(to, static_cast<unsigned>(values.outputWidth), static_cast<unsigned>(values.outputHeight),
-             kTargetFormat, kOutput)) return false;
+    if (!fit(to, static_cast<unsigned>(values.outputWidth),
+             static_cast<unsigned>(values.outputHeight), kTargetFormat, kOutput))
+        return false;
     transition(to, VK_IMAGE_LAYOUT_GENERAL);
     VkDescriptorSetAllocateInfo alloc{};
     alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -405,10 +451,11 @@ bool VulkanPost::Impl::dispatch(Effect effect, Image& from, Image& to, const Con
     alloc.pSetLayouts = &descriptors;
     VkDescriptorSet set = VK_NULL_HANDLE;
     if (vkAllocateDescriptorSets(device, &alloc, &set) != VK_SUCCESS) return false;
-    const std::array images{VkDescriptorImageInfo{sampler, from.view, from.layout},
-                            VkDescriptorImageInfo{sampler, pattern ? pattern->view : from.view, from.layout},
-                            VkDescriptorImageInfo{sampler, table ? table->view : from.view, from.layout},
-                            VkDescriptorImageInfo{VK_NULL_HANDLE, to.view, to.layout}};
+    const std::array images{
+        VkDescriptorImageInfo{sampler, from.view, from.layout},
+        VkDescriptorImageInfo{sampler, pattern ? pattern->view : from.view, from.layout},
+        VkDescriptorImageInfo{sampler, table ? table->view : from.view, from.layout},
+        VkDescriptorImageInfo{VK_NULL_HANDLE, to.view, to.layout}};
     std::array<VkWriteDescriptorSet, 4> writes{};
     for (std::uint32_t binding = 0; binding < writes.size(); ++binding) {
         writes[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -416,13 +463,16 @@ bool VulkanPost::Impl::dispatch(Effect effect, Image& from, Image& to, const Con
         writes[binding].dstBinding = binding;
         writes[binding].descriptorCount = 1;
         writes[binding].descriptorType = binding == 3 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                                       : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                                                      : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[binding].pImageInfo = &images[binding];
     }
-    vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0,
+                           nullptr);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
-    vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(values), &values);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0,
+                            nullptr);
+    vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(values),
+                       &values);
     vkCmdDispatch(commands, (to.width + 7) / 8, (to.height + 7) / 8, 1);
     transition(to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return true;
@@ -441,13 +491,15 @@ VulkanPost::Impl::Image* VulkanPost::Impl::lookup(unsigned index) {
             for (const auto tap : row) taps.push_back(static_cast<std::uint32_t>(tap));
         }
         if (!fit(image, size, size, VK_FORMAT_R32_UINT, kSample) ||
-            !upload(image, tableInput, raw(std::span<const std::uint32_t>(taps)))) return nullptr;
+            !upload(image, tableInput, raw(std::span<const std::uint32_t>(taps))))
+            return nullptr;
     } else {
         constexpr std::array<std::span<const std::uint8_t>, 3> images{shaders::hq2, shaders::hq3,
-                                                                    shaders::hq4};
+                                                                      shaders::hq4};
         const auto frame = png::decode(images[index], nullptr, true);
         if (!frame || !fit(image, frame->width, frame->height, kInputFormat, kSample) ||
-            !upload(image, tableInput, raw(std::span<const std::uint32_t>(frame->pixels)))) return nullptr;
+            !upload(image, tableInput, raw(std::span<const std::uint32_t>(frame->pixels))))
+            return nullptr;
     }
     return &image;
 }
@@ -492,20 +544,29 @@ Frame VulkanPost::filter(const Frame& frame, const FilterOptions& options, std::
     return result;
 }
 
-Frame VulkanPost::Impl::filter(const Frame& frame, const FilterOptions& options, std::uint64_t phase) {
+Frame VulkanPost::Impl::filter(const Frame& frame, const FilterOptions& options,
+                               std::uint64_t phase) {
     if (!begin()) return {};
     auto& impl = *this;
     if (!impl.fit(impl.input, frame.width, frame.height, kInputFormat, kSample) ||
-        !impl.upload(impl.input, impl.hostInput, raw(std::span<const std::uint32_t>(frame.pixels)))) return {};
+        !impl.upload(impl.input, impl.hostInput, raw(std::span<const std::uint32_t>(frame.pixels))))
+        return {};
     auto* current = &impl.input;
     std::size_t next = 0;
     const int variant = static_cast<int>(options.filter) - static_cast<int>(Filter::Sai);
     const auto pass = [&](Effect effect, int width, int height, int scale,
                           Impl::Image* pattern = nullptr, Impl::Image* table = nullptr) {
         auto& target = impl.passes[next++];
-        const Constants values{static_cast<int>(current->width), static_cast<int>(current->height),
-                               width, height, scale, variant, static_cast<int>(phase & 1u),
-                               scanlineStrength(options.scanlines), options.grayscale, options.gamma};
+        const Constants values{static_cast<int>(current->width),
+                               static_cast<int>(current->height),
+                               width,
+                               height,
+                               scale,
+                               variant,
+                               static_cast<int>(phase & 1u),
+                               scanlineStrength(options.scanlines),
+                               options.grayscale,
+                               options.gamma};
         if (!impl.dispatch(effect, *current, target, values, pattern, table)) return false;
         current = &target;
         return true;
@@ -535,7 +596,8 @@ Frame VulkanPost::Impl::filter(const Frame& frame, const FilterOptions& options,
     }
     case Filter::Ntsc: {
         auto* table = impl.lookup(3);
-        if (!table || !pass(Effect::Ntsc, ((width + 1) / 3 + 1) * 7, height * 2, 2, nullptr, table)) {
+        if (!table ||
+            !pass(Effect::Ntsc, ((width + 1) / 3 + 1) * 7, height * 2, 2, nullptr, table)) {
             return {};
         }
         usedTable = 3;
@@ -545,7 +607,8 @@ Frame VulkanPost::Impl::filter(const Frame& frame, const FilterOptions& options,
     if (options.scanlines != Scanlines::None || options.grayscale || options.gamma != 0) {
         const int scale = options.scanlines != Scanlines::None ? 2 : 1;
         if (!pass(Effect::Adjust, static_cast<int>(current->width),
-                  static_cast<int>(current->height) * scale, scale)) return {};
+                  static_cast<int>(current->height) * scale, scale))
+            return {};
     }
     auto result = impl.download(*current);
     if (!result.pixels.empty() && usedTable >= 0) {

@@ -56,8 +56,7 @@ struct UdpPeer::Impl {
         u_long nonblocking = 1;
         return ioctlsocket(socket, FIONBIO, &nonblocking) == 0;
 #else
-        return fcntl(socket, F_SETFD, FD_CLOEXEC) == 0 &&
-               fcntl(socket, F_SETFL, O_NONBLOCK) == 0;
+        return fcntl(socket, F_SETFD, FD_CLOEXEC) == 0 && fcntl(socket, F_SETFL, O_NONBLOCK) == 0;
 #endif
     }
 };
@@ -115,8 +114,8 @@ std::string UdpPeer::join(std::string_view host, std::uint16_t port) {
         close();
         return "COULD NOT FIND THAT ADDRESS.";
     }
-    const int result = connect(s.socket, addresses->ai_addr,
-                               static_cast<SocketLength>(addresses->ai_addrlen));
+    const int result =
+        connect(s.socket, addresses->ai_addr, static_cast<SocketLength>(addresses->ai_addrlen));
     freeaddrinfo(addresses);
     if (result != 0) {
         close();
@@ -136,9 +135,8 @@ std::uint16_t UdpPeer::localPort() const {
 bool UdpPeer::pinSender() {
     auto& s = *impl_;
     if (s.pinned) return true;
-    s.pinned = s.sawSender &&
-               connect(s.socket, reinterpret_cast<const sockaddr*>(&s.sender),
-                       static_cast<SocketLength>(sizeof(s.sender))) == 0;
+    s.pinned = s.sawSender && connect(s.socket, reinterpret_cast<const sockaddr*>(&s.sender),
+                                      static_cast<SocketLength>(sizeof(s.sender))) == 0;
     return s.pinned;
 }
 

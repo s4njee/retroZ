@@ -40,8 +40,7 @@ void NetplayScreen::draw(Gui& gui, Painter& p) {
 void NetplayScreen::click(Gui& gui, int x, int y) {
     editing_ = x >= 6 && x <= 229 && y >= 25 && y <= 38;
     if (gui.host().netplayActive()) {
-        if (x >= 6 && x <= 85 && y >= 62 && y <= 75)
-            gui.holdButton(6, 62, 85, 75, kStop);
+        if (x >= 6 && x <= 85 && y >= 62 && y <= 75) gui.holdButton(6, 62, 85, 75, kStop);
         return;
     }
     if (y >= 44 && y <= 56) {
@@ -69,8 +68,8 @@ void NetplayScreen::key(Gui& gui, GuiKey key, char value, char) {
     } else if (key == GuiKey::Backspace && !address_.empty()) {
         address_.pop_back();
     } else if (key == GuiKey::Character && address_.size() < 253 &&
-               (std::isalnum(static_cast<unsigned char>(value)) || value == '.' ||
-                value == '-' || value == ':')) {
+               (std::isalnum(static_cast<unsigned char>(value)) || value == '.' || value == '-' ||
+                value == ':')) {
         address_ += value;
     }
 }

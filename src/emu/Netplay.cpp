@@ -16,8 +16,11 @@ constexpr std::uint32_t kMagic = 0x525a4e01; // RZN, wire version 1
 constexpr std::size_t kHeader = 24;
 constexpr std::uint8_t kHello = 1, kInputs = 2, kEnd = 3, kReject = 4;
 constexpr std::array<std::string_view, 5> kMismatch{
-    "THE GAME CHECKSUM DIFFERS.", "THE CORE DIFFERS.", "THE CORE VERSION DIFFERS.",
-    "CORE OPTIONS OR DEVICES DIFFER.", "STARTING STATE DIFFERS. RELOAD THE SAME GAME.",
+    "THE GAME CHECKSUM DIFFERS.",
+    "THE CORE DIFFERS.",
+    "THE CORE VERSION DIFFERS.",
+    "CORE OPTIONS OR DEVICES DIFFER.",
+    "STARTING STATE DIFFERS. RELOAD THE SAME GAME.",
 };
 
 template <typename T>
@@ -36,7 +39,8 @@ T read(std::span<const std::uint8_t> bytes, std::size_t offset) {
     return value;
 }
 
-void header(std::span<std::uint8_t> packet, std::uint8_t type, std::uint64_t from, std::uint64_t to) {
+void header(std::span<std::uint8_t> packet, std::uint8_t type, std::uint64_t from,
+            std::uint64_t to) {
     store(packet, 0, kMagic);
     packet[4] = type;
     store(packet, 8, from);
@@ -94,7 +98,8 @@ std::string Netplay::prepare(unsigned delay, bool hosting) {
         return "COULD NOT SAVE THE STARTING STATE.";
     Fnv1a64 start;
     start.update(state.data(), state.size());
-    identity_ = {*checksum, textHash(info->name), textHash(info->version), options.value(), start.value()};
+    identity_ = {*checksum, textHash(info->name), textHash(info->version), options.value(),
+                 start.value()};
     hosting_ = hosting;
     token_ = socketToken();
     started_ = lastReceive_ = lastSend_ = {};
@@ -163,7 +168,8 @@ void Netplay::receive(std::span<const std::uint8_t> packet, Clock::time_point no
         const std::array values{identity_.game, identity_.core, identity_.version,
                                 identity_.options, identity_.start};
         for (std::size_t i = 0; i < values.size(); ++i) {
-            if (values[i] == read<std::uint64_t>(packet, kHeader + i * sizeof(std::uint64_t))) continue;
+            if (values[i] == read<std::uint64_t>(packet, kHeader + i * sizeof(std::uint64_t)))
+                continue;
             if (hosting_) {
                 std::array<std::uint8_t, kHeader + 1> reject{};
                 header(reject, kReject, token_, from);
@@ -191,9 +197,11 @@ void Netplay::receive(std::span<const std::uint8_t> packet, Clock::time_point no
         const auto first = read<std::uint32_t>(packet, kHeader);
         const auto count = packet[kHeader + 4];
         if (count > Rollback::kHistory || packet.size() != kHeader + 5u + 2u * count ||
-            first > Rollback::kLastFrame || first + count > Rollback::kLastFrame) return;
+            first > Rollback::kLastFrame || first + count > Rollback::kLastFrame)
+            return;
         for (unsigned i = 0; i < count; ++i) {
-            if (!rollback_->receive(first + i, read<std::uint16_t>(packet, kHeader + 5u + 2u * i))) {
+            if (!rollback_->receive(first + i,
+                                    read<std::uint16_t>(packet, kHeader + 5u + 2u * i))) {
                 const auto error = rollback_->error();
                 stop(error);
                 return;

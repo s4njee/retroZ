@@ -9,8 +9,8 @@
 #include <glad/gl.h>
 
 #define LIBRA_RUNTIME_OPENGL
-#include "video/VulkanShaderContext.h"
 #include "video/VulkanPost.h"
+#include "video/VulkanShaderContext.h"
 
 #include <algorithm>
 #include <cmath>
@@ -296,8 +296,8 @@ std::string ShaderPreset::load(const fs::path& path, const fs::path& overlay) {
     std::string error;
     if (post_) {
         const filter_chain_vk_opt_t options{LIBRASHADER_CURRENT_VERSION, 1, false, false, false};
-        error = r.consume(r.createVk(&preset, post_->shaderContext()->device, &options,
-                                     &r.vkChain));
+        error =
+            r.consume(r.createVk(&preset, post_->shaderContext()->device, &options, &r.vkChain));
     } else {
         GLint major = 3, minor = 3;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -423,7 +423,8 @@ const Frame& ShaderPreset::render(const Frame& input, int width, int height, std
         return vkOutput_;
     }
     const auto w = static_cast<unsigned>(width), h = static_cast<unsigned>(height);
-    if (!dirty_ && lastFrame_ == frame && (paused || (vkOutput_.width == w && vkOutput_.height == h)))
+    if (!dirty_ && lastFrame_ == frame &&
+        (paused || (vkOutput_.width == w && vkOutput_.height == h)))
         return vkOutput_;
 
     frame_vk_opt_t options{};
@@ -438,7 +439,8 @@ const Frame& ShaderPreset::render(const Frame& input, int width, int height, std
     auto& r = *runtime_;
     VulkanShaderContext context;
     context.record = [&](VkCommandBuffer command, libra_image_vk_t in, libra_image_vk_t out) {
-        error = r.consume(r.frameVk(&r.vkChain, command, frame, in, out, nullptr, nullptr, &options));
+        error =
+            r.consume(r.frameVk(&r.vkChain, command, frame, in, out, nullptr, nullptr, &options));
         return error.empty();
     };
     vkOutput_ = post_->shader(input, w, h, context);

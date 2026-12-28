@@ -66,8 +66,9 @@ struct Link {
                 ++dropped;
             } else {
                 const unsigned lag = 1u + (seq * 7u + lane) % 6u;
-                queues[lane].push_back({tick + lag, {packet.begin(), packet.begin() +
-                                                                    static_cast<std::ptrdiff_t>(count)}});
+                queues[lane].push_back(
+                    {tick + lag,
+                     {packet.begin(), packet.begin() + static_cast<std::ptrdiff_t>(count)}});
             }
         }
         std::erase_if(queues[lane], [&](const Pending& pending) {
@@ -98,15 +99,19 @@ int client(const fs::path& work, std::string_view address, bool mismatch) {
     const auto start = emu::Netplay::Clock::now();
     bool wrote = false;
     for (unsigned tick = 0; tick < 5000; ++tick) {
-        netplay.tick(buttons(netplay.position(), 1), netplay.position() < kFrames, start + tick * 16ms);
+        netplay.tick(buttons(netplay.position(), 1), netplay.position() < kFrames,
+                     start + tick * 16ms);
         if (!netplay.active()) {
             if (mismatch && netplay.status() == "THE GAME CHECKSUM DIFFERS." &&
-                game.session.frameCount() == 0) return 0;
+                game.session.frameCount() == 0)
+                return 0;
             return fail(netplay.status());
         }
         if (!wrote && netplay.position() == kFrames && netplay.confirmed() >= kFrames) {
-            if (const auto error = retroz::file::writeAtomic(work / "peer.txt", bytes(report(game, netplay)));
-                !error.empty()) return fail(error);
+            if (const auto error =
+                    retroz::file::writeAtomic(work / "peer.txt", bytes(report(game, netplay)));
+                !error.empty())
+                return fail(error);
             wrote = true;
         }
         if (wrote && fs::exists(work / "done")) return 0;
@@ -141,8 +146,9 @@ int match(const char* executable, bool mismatch) {
     Link link(netplay.port());
     const auto work = retroz::platform::pathToUtf8(dir.path());
     const auto address = "127.0.0.1:" + std::to_string(link.front.localPort());
-    const char* args[]{executable, "--client", work.c_str(), address.c_str(),
-                      mismatch ? "mismatch" : "match", nullptr};
+    const char* args[]{
+        executable, "--client", work.c_str(), address.c_str(), mismatch ? "mismatch" : "match",
+        nullptr};
     Process worker{SDL_CreateProcess(args, false)};
     if (!worker.process) return fail(SDL_GetError());
 
@@ -150,14 +156,17 @@ int match(const char* executable, bool mismatch) {
     int result = 1;
     for (unsigned tick = 0; tick < 5000; ++tick) {
         link.transfer(tick);
-        netplay.tick(buttons(netplay.position(), 0), netplay.position() < kFrames, start + tick * 16ms);
+        netplay.tick(buttons(netplay.position(), 0), netplay.position() < kFrames,
+                     start + tick * 16ms);
         if (!netplay.active()) return fail(netplay.status());
         if (mismatch && SDL_WaitProcess(worker.process, false, &result)) {
-            return result == 0 && !netplay.connected() && game.session.frameCount() == 0 ? 0
-                                          : fail("Different games got past the handshake");
+            return result == 0 && !netplay.connected() && game.session.frameCount() == 0
+                       ? 0
+                       : fail("Different games got past the handshake");
         }
         if (netplay.position() == kFrames && netplay.confirmed() >= kFrames &&
-            fs::exists(dir / "peer.txt")) break;
+            fs::exists(dir / "peer.txt"))
+            break;
         SDL_Delay(1);
     }
     const auto hostHash = game.session.frameHash();
@@ -168,11 +177,13 @@ int match(const char* executable, bool mismatch) {
     const auto peer = retroz::file::readAll(dir / "peer.txt");
     if (!peer) return fail("The peer did not write a result");
     const std::string peerReport(peer->begin(), peer->end());
-    if (!retroz::file::writeAtomic(dir / "done", bytes("quit")).empty()) return fail("Peer cleanup failed");
+    if (!retroz::file::writeAtomic(dir / "done", bytes("quit")).empty())
+        return fail("Peer cleanup failed");
     if (!SDL_WaitProcess(worker.process, true, &result) || result != 0)
         return fail("The peer did not finish 600 frames");
     if (!peerReport.starts_with(hostHash + " ") || peerReport == hostHash + " 0 600" ||
-        !peerReport.ends_with(" 600")) return fail("The peer did not reach the host's corrected frame");
+        !peerReport.ends_with(" 600"))
+        return fail("The peer did not reach the host's corrected frame");
     netplay.stop();
     game.session.unload();
 
@@ -185,16 +196,19 @@ int match(const char* executable, bool mismatch) {
             frame >= 3 ? buttons(frame - 3, 1) : std::uint16_t{0}};
         reference.session.runNetplayFrame(inputs, false);
     }
-    std::cout << "Host " << hostReport << ", peer " << peerReport
-              << ", reference " << reference.session.frameHash() << ", dropped " << link.dropped << '\n';
-    return reference.session.frameHash() == hostHash ? 0 : fail("Rollback differs from reference input");
+    std::cout << "Host " << hostReport << ", peer " << peerReport << ", reference "
+              << reference.session.frameHash() << ", dropped " << link.dropped << '\n';
+    return reference.session.frameHash() == hostHash
+               ? 0
+               : fail("Rollback differs from reference input");
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 5 && std::string_view(argv[1]) == "--client") {
-        return client(retroz::platform::pathFromUtf8(argv[2]), argv[3], std::string_view(argv[4]) == "mismatch");
+        return client(retroz::platform::pathFromUtf8(argv[2]), argv[3],
+                      std::string_view(argv[4]) == "mismatch");
     }
     if (argc != 2) return 1;
     try {

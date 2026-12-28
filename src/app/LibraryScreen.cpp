@@ -412,13 +412,17 @@ void LibraryScreen::draw(SDL_Window* window, video::Presenter& presenter, int wi
     playVideos(window);
     drawn = view_.render(width, height, scale) || drawn;
     if (drawn || !uploaded_) {
-        if (vulkan) vulkan->upload(video::VulkanPresenter::Layer::Library, view_.frame());
-        else presenter.upload(view_.frame());
+        if (vulkan)
+            vulkan->upload(video::VulkanPresenter::Layer::Library, view_.frame());
+        else
+            presenter.upload(view_.frame());
         uploaded_ = true;
     }
     drawVideos(height, vulkan);
-    if (vulkan) vulkan->draw(video::VulkanPresenter::Layer::Library, {0, 0, width, height}, true);
-    else presenter.overlay(height, {0, 0, width, height});
+    if (vulkan)
+        vulkan->draw(video::VulkanPresenter::Layer::Library, {0, 0, width, height}, true);
+    else
+        presenter.overlay(height, {0, 0, width, height});
     const auto screen = view_.screenName();
     if (drawn && screen != displayedView_) {
         displayedView_ = screen;
@@ -478,8 +482,10 @@ void LibraryScreen::drawVideos(int height, video::VulkanPresenter* vulkan) {
         if (it == images_.end()) continue;
         const video::Rect rect{static_cast<int>(spot.box.x), static_cast<int>(spot.box.y),
                                static_cast<int>(spot.box.w), static_cast<int>(spot.box.h)};
-        if (vulkan) vulkan->drawVideo(it->second.vulkanImage, rect);
-        else planar_->draw(height, rect, it->second.image);
+        if (vulkan)
+            vulkan->drawVideo(it->second.vulkanImage, rect);
+        else
+            planar_->draw(height, rect, it->second.image);
     }
 }
 

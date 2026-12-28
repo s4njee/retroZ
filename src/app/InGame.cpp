@@ -189,11 +189,12 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     hotkeys_.update(settings_.hotkeys, settings_.hotkeyEnable, held);
     if (session_.netplayActive()) {
         const auto pressed = [&](Hotkey key) { return hotkeys_.pressed(key); };
-        if (pressed(Hotkey::LoadState) || pressed(Hotkey::SaveState) || pressed(Hotkey::PickState) ||
-            pressed(Hotkey::Rewind) || pressed(Hotkey::QuickReset) || pressed(Hotkey::Pause) ||
-            pressed(Hotkey::FrameAdvance) || pressed(Hotkey::FastForward) ||
-            pressed(Hotkey::SlowDown) || pressed(Hotkey::SpeedUp) || pressed(Hotkey::SpeedDown) ||
-            pressed(Hotkey::DiscEject) || pressed(Hotkey::DiscNext) || pressed(Hotkey::DiscPrevious))
+        if (pressed(Hotkey::LoadState) || pressed(Hotkey::SaveState) ||
+            pressed(Hotkey::PickState) || pressed(Hotkey::Rewind) || pressed(Hotkey::QuickReset) ||
+            pressed(Hotkey::Pause) || pressed(Hotkey::FrameAdvance) ||
+            pressed(Hotkey::FastForward) || pressed(Hotkey::SlowDown) || pressed(Hotkey::SpeedUp) ||
+            pressed(Hotkey::SpeedDown) || pressed(Hotkey::DiscEject) || pressed(Hotkey::DiscNext) ||
+            pressed(Hotkey::DiscPrevious))
             osd_.show("THAT CONTROL IS DISABLED DURING NETPLAY.");
         if (pressed(Hotkey::Snapshot)) takeSnapshot();
         if (pressed(Hotkey::QuickExit) && actions_.quit) actions_.quit();
@@ -215,12 +216,14 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     const bool sd = toggled ? sdLock_ : keyHeld(Hotkey::SlowDown);
     plan_ = speedPlan(settings_.speed, ff, sd);
     const bool movieActive = session_.movieMode() != emu::MovieMode::Inactive;
-    session_.setThrottle(movieActive              ? RETRO_THROTTLE_NONE
-                         : paused_                ? RETRO_THROTTLE_FRAME_STEPPING
+    session_.setThrottle(movieActive               ? RETRO_THROTTLE_NONE
+                         : paused_                 ? RETRO_THROTTLE_FRAME_STEPPING
                          : plan_.framesPerDraw > 1 ? RETRO_THROTTLE_FAST_FORWARD
                          : plan_.drawsPerFrame > 1 ? RETRO_THROTTLE_SLOW_MOTION
                                                    : RETRO_THROTTLE_NONE,
-                         movieActive ? 1.0 : paused_ ? 0.0 : plan_.factor());
+                         movieActive ? 1.0
+                         : paused_   ? 0.0
+                                     : plan_.factor());
     // At normal speed the core is told how long its last frame really took, unless something
     // held the application up.
     constexpr std::uint64_t kStallNs = 250'000'000;
@@ -283,7 +286,8 @@ void InGame::handleHotkeys(std::int64_t now) {
     }
     if (gameFocus_) return;
     if (pressed(Hotkey::ChapterInsert)) osd_.show(session_.movieChapter(emu::MovieChapter::Insert));
-    if (pressed(Hotkey::ChapterPrevious)) osd_.show(session_.movieChapter(emu::MovieChapter::Previous));
+    if (pressed(Hotkey::ChapterPrevious))
+        osd_.show(session_.movieChapter(emu::MovieChapter::Previous));
     if (pressed(Hotkey::ChapterNext)) osd_.show(session_.movieChapter(emu::MovieChapter::Next));
     auto& speed = settings_.speed;
 

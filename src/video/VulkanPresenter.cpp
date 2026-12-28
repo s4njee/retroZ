@@ -12,7 +12,8 @@ VulkanPresenter::Image::~Image() {
     if (texture) SDL_DestroyTexture(texture);
 }
 
-VulkanPresenter::VulkanPresenter(SDL_Window* window) : renderer_(SDL_CreateRenderer(window, "vulkan")) {}
+VulkanPresenter::VulkanPresenter(SDL_Window* window)
+    : renderer_(SDL_CreateRenderer(window, "vulkan")) {}
 
 VulkanPresenter::~VulkanPresenter() {
     if (!renderer_) return;
@@ -25,7 +26,9 @@ bool VulkanPresenter::clear() const {
     return SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255) && SDL_RenderClear(renderer_);
 }
 
-bool VulkanPresenter::vsync(bool enabled) const { return SDL_SetRenderVSync(renderer_, enabled ? 1 : 0); }
+bool VulkanPresenter::vsync(bool enabled) const {
+    return SDL_SetRenderVSync(renderer_, enabled ? 1 : 0);
+}
 
 bool VulkanPresenter::present() const { return SDL_RenderPresent(renderer_); }
 
@@ -45,7 +48,8 @@ Frame VulkanPresenter::read(const Rect* area) const {
     const auto* pixels = static_cast<const std::uint8_t*>(argb->pixels);
     for (unsigned y = 0; y < out.height; ++y) {
         const auto row = std::size_t{y} * out.width;
-        std::memcpy(out.pixels.data() + row, pixels + std::size_t{y} * static_cast<unsigned>(argb->pitch),
+        std::memcpy(out.pixels.data() + row,
+                    pixels + std::size_t{y} * static_cast<unsigned>(argb->pitch),
                     std::size_t{out.width} * sizeof(std::uint32_t));
     }
     return out;
@@ -54,8 +58,8 @@ Frame VulkanPresenter::read(const Rect* area) const {
 bool VulkanPresenter::fit(Image& image, int width, int height, std::uint32_t format,
                           std::uint32_t colorSpace) {
     if (width <= 0 || height <= 0) return false;
-    if (image.texture && image.width == width && image.height == height &&
-        image.format == format && image.colorSpace == colorSpace) {
+    if (image.texture && image.width == width && image.height == height && image.format == format &&
+        image.colorSpace == colorSpace) {
         return true;
     }
     if (image.texture) SDL_DestroyTexture(image.texture);
@@ -64,7 +68,8 @@ bool VulkanPresenter::fit(Image& image, int width, int height, std::uint32_t for
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_COLORSPACE_NUMBER, colorSpace);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, width);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, height);
-    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STREAMING);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER,
+                          SDL_TEXTUREACCESS_STREAMING);
     image.texture = SDL_CreateTextureWithProperties(renderer_, props);
     SDL_DestroyProperties(props);
     image.width = width;
@@ -100,16 +105,18 @@ bool VulkanPresenter::draw(const Image& image, const Rect& rect, bool blend, boo
         area.y -= delta;
         std::swap(area.w, area.h);
     }
-    return quarterTurns == 0 ? SDL_RenderTexture(renderer_, image.texture, nullptr, &area)
-           : SDL_RenderTextureRotated(renderer_, image.texture, nullptr, &area,
-                                      -90.0 * quarterTurns, nullptr, SDL_FLIP_NONE);
+    return quarterTurns == 0
+               ? SDL_RenderTexture(renderer_, image.texture, nullptr, &area)
+               : SDL_RenderTextureRotated(renderer_, image.texture, nullptr, &area,
+                                          -90.0 * quarterTurns, nullptr, SDL_FLIP_NONE);
 }
 
 bool VulkanPresenter::uploadVideo(Image& image, int width, int height, const std::uint8_t* y,
-                                  const std::uint8_t* u, const std::uint8_t* v,
-                                  bool fullRange, bool bt709) {
-    const auto space = bt709 ? (fullRange ? SDL_COLORSPACE_BT709_FULL : SDL_COLORSPACE_BT709_LIMITED)
-                            : (fullRange ? SDL_COLORSPACE_BT601_FULL : SDL_COLORSPACE_BT601_LIMITED);
+                                  const std::uint8_t* u, const std::uint8_t* v, bool fullRange,
+                                  bool bt709) {
+    const auto space = bt709
+                           ? (fullRange ? SDL_COLORSPACE_BT709_FULL : SDL_COLORSPACE_BT709_LIMITED)
+                           : (fullRange ? SDL_COLORSPACE_BT601_FULL : SDL_COLORSPACE_BT601_LIMITED);
     const int chromaPitch = (width + 1) / 2;
     return fit(image, width, height, SDL_PIXELFORMAT_IYUV, space) &&
            SDL_UpdateYUVTexture(image.texture, nullptr, y, width, u, chromaPitch, v, chromaPitch);

@@ -12,7 +12,7 @@ struct Options {
     std::optional<std::filesystem::path> romPath;
     std::optional<std::filesystem::path> corePath; // overrides automatic core selection
     std::optional<std::filesystem::path> saveDir;  // overrides <user data>/saves
-    std::optional<bool> vulkanPresenter; // overrides the display backend in retroz.cfg
+    std::optional<bool> vulkanPresenter;           // overrides the display backend in retroz.cfg
     bool verbose = false;
     bool showHelp = false;
     bool showVersion = false;

@@ -899,7 +899,7 @@ TEST_CASE("bundled cores: Beetle Saturn swaps a playlist and preserves both back
     REQUIRE(selection.system);
     REQUIRE(selection.system->id == retroz::systems::SystemId::Saturn);
     const auto core = fs::path(cores) / retroz::systems::coreFileName(
-                                           "mednafen_saturn", retroz::platform::currentOs());
+                                            "mednafen_saturn", retroz::platform::currentOs());
     TempDir temp;
     emu::Session session{{temp / "saves", fs::path(roms) / "saturn-system", temp / "work"}};
     session.loadOptions = [](const retroz::CoreInfo&) {

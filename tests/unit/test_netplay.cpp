@@ -21,24 +21,34 @@ TEST_CASE("bundled cores: rollback savestate sizes and 95th percentile timings")
     struct Fixture {
         std::string_view core, rom, bios = {};
     };
-    constexpr std::array fixtures{
-        Fixture{"snes9x", "loop.sfc"}, Fixture{"bsnes", "loop.sfc"}, Fixture{"mesen", "loop.nes"},
-        Fixture{"gambatte", "loop.gb"}, Fixture{"mgba", "loop.gba"}, Fixture{"melondsds", "loop.nds"},
-        Fixture{"genesis_plus_gx", "loop.md"}, Fixture{"genesis_plus_gx", "loop.sms"},
-        Fixture{"genesis_plus_gx", "loop.gg"},
-        Fixture{"genesis_plus_gx", "sega-cd.cue", "sega-cd-system"},
-        Fixture{"picodrive", "loop.32x"}, Fixture{"mednafen_pce", "loop.pce"},
-        Fixture{"mednafen_pce", "loop.sgx"}, Fixture{"mednafen_pce", "pce-cd.cue", "pce-cd-system"},
-        Fixture{"mednafen_ngp", "loop.ngp"}, Fixture{"mednafen_ngp", "loop.ngc"},
-        Fixture{"mednafen_wswan", "loop.ws"}, Fixture{"mednafen_wswan", "loop.wsc"},
-        Fixture{"mednafen_vb", "loop.vb"}, Fixture{"stella", "loop.a26"},
-        Fixture{"prosystem", "loop.a78"}, Fixture{"handy", "loop.lnx"}};
+    constexpr std::array fixtures{Fixture{"snes9x", "loop.sfc"},
+                                  Fixture{"bsnes", "loop.sfc"},
+                                  Fixture{"mesen", "loop.nes"},
+                                  Fixture{"gambatte", "loop.gb"},
+                                  Fixture{"mgba", "loop.gba"},
+                                  Fixture{"melondsds", "loop.nds"},
+                                  Fixture{"genesis_plus_gx", "loop.md"},
+                                  Fixture{"genesis_plus_gx", "loop.sms"},
+                                  Fixture{"genesis_plus_gx", "loop.gg"},
+                                  Fixture{"genesis_plus_gx", "sega-cd.cue", "sega-cd-system"},
+                                  Fixture{"picodrive", "loop.32x"},
+                                  Fixture{"mednafen_pce", "loop.pce"},
+                                  Fixture{"mednafen_pce", "loop.sgx"},
+                                  Fixture{"mednafen_pce", "pce-cd.cue", "pce-cd-system"},
+                                  Fixture{"mednafen_ngp", "loop.ngp"},
+                                  Fixture{"mednafen_ngp", "loop.ngc"},
+                                  Fixture{"mednafen_wswan", "loop.ws"},
+                                  Fixture{"mednafen_wswan", "loop.wsc"},
+                                  Fixture{"mednafen_vb", "loop.vb"},
+                                  Fixture{"stella", "loop.a26"},
+                                  Fixture{"prosystem", "loop.a78"},
+                                  Fixture{"handy", "loop.lnx"}};
     for (const auto& fixture : fixtures) {
         CAPTURE(fixture.core);
         CAPTURE(fixture.rom);
         TempDir dir;
-        const auto core = fs::path(cores) /
-                          retroz::systems::coreFileName(fixture.core, retroz::platform::currentOs());
+        const auto core = fs::path(cores) / retroz::systems::coreFileName(
+                                                fixture.core, retroz::platform::currentOs());
         const auto rom = fs::path(roms) / fixture.rom;
         const auto system = fixture.bios.empty() ? dir / "system" : fs::path(roms) / fixture.bios;
         emu::Session session{{dir / "saves", system, dir / "tmp"}};

@@ -384,7 +384,8 @@ std::vector<std::string> cueFiles(std::string_view sheet) {
         if (line.ends_with('\r')) line.remove_suffix(1);
         if (upper(nextWord(line)) != "FILE") continue;
         const auto name = nextWord(line);
-        if (!name.empty() && std::ranges::find(files, name) == files.end()) files.emplace_back(name);
+        if (!name.empty() && std::ranges::find(files, name) == files.end())
+            files.emplace_back(name);
     }
     return files;
 }

@@ -59,9 +59,9 @@ private:
     std::array<Input, kHistory> remote_{};
     std::array<std::uint16_t, kHistory> local_{};
     std::array<Checkpoint, kWindow + 1> states_{};
-    std::uint32_t sampled_ = 0; // exclusive
+    std::uint32_t sampled_ = 0;   // exclusive
     std::uint32_t confirmed_ = 0; // first missing remote input
-    std::uint32_t position_ = 0; // next frame to run
+    std::uint32_t position_ = 0;  // next frame to run
     std::uint32_t dirty_ = kLastFrame + 1;
     std::size_t corrections_ = 0;
     std::uint16_t previous_ = 0;

@@ -22,7 +22,7 @@ namespace {
 // choice. BIOS (23) starts at row 20 to fit the GameCube's IPL files. DEVICES (17) is retroZ's own
 // window, 250x188 rather than ZSNES's 200x120, to list Dolphin's twelve Wii devices.
 constexpr std::array<int, kWindowCount> kPosX{0,  6, 65, 33, 42, 5, 34, 6,  8, 8, 5,  33, 56, 64,
-                                              56, 5, 3,  3,  48, 6, 28, 53, 6,  6, 28, 28, 6};
+                                              56, 5, 3,  3,  48, 6, 28, 53, 6, 6, 28, 28, 6};
 constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30,
                                               30, 20, 20, 60, 30, 60, 20, 20, 20,
                                               60, 20, 30, 20, 20, 20, 40, 50, 20};

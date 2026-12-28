@@ -48,15 +48,17 @@ int unavailable(const char* error) {
 namespace retroz::test {
 
 video::Frame presentGolden(const video::Frame& frame) {
-    return present(frame, Layer::Gui, static_cast<int>(frame.width), static_cast<int>(frame.height));
+    return present(frame, Layer::Gui, static_cast<int>(frame.width),
+                   static_cast<int>(frame.height));
 }
 
 } // namespace retroz::test
 
 TEST_CASE("Vulkan filters preserve layout and chain color passes at native game sizes") {
     constexpr std::array filters{
-        video::Filter::Sai, video::Filter::SuperEagle, video::Filter::SuperSai, video::Filter::Hq2x,
-        video::Filter::Hq3x, video::Filter::Hq4x, video::Filter::Ntsc,
+        video::Filter::Sai,  video::Filter::SuperEagle, video::Filter::SuperSai,
+        video::Filter::Hq2x, video::Filter::Hq3x,       video::Filter::Hq4x,
+        video::Filter::Ntsc,
     };
     constexpr std::array scales{2u, 2u, 2u, 2u, 3u, 4u, 2u};
     for (const auto& [width, height] : {std::pair{160u, 144u}, std::pair{240u, 160u},
@@ -83,17 +85,17 @@ TEST_CASE("Vulkan filters preserve layout and chain color passes at native game 
                                           std::pair{video::Scanlines::Half, 0xFF808080u},
                                           std::pair{video::Scanlines::Full, kBlack}}) {
         const auto output = post->filter(white, {.scanlines = strength}, 0);
-        CHECK(output.pixels == std::vector<std::uint32_t>{kWhite, kWhite, shade, shade,
-                                                          kWhite, kWhite, shade, shade});
+        CHECK(output.pixels == std::vector<std::uint32_t>{kWhite, kWhite, shade, shade, kWhite,
+                                                          kWhite, shade, shade});
     }
-    const auto gray = post->filter({1, 1, {0xFFFF0000u}},
-                                   {.filter = video::Filter::Hq4x, .grayscale = true}, 0);
+    const auto gray =
+        post->filter({1, 1, {0xFFFF0000u}}, {.filter = video::Filter::Hq4x, .grayscale = true}, 0);
     CHECK(gray.pixels == std::vector<std::uint32_t>(16, 0xFF4C4C4Cu));
 }
 
 TEST_CASE("Vulkan present rotates arcade frames and supports linear scaling") {
-    const video::Frame input{2, 3, {0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, kWhite, kBlack,
-                                     0xFFFFFF00u}};
+    const video::Frame input{
+        2, 3, {0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, kWhite, kBlack, 0xFFFFFF00u}};
     for (unsigned turns = 1; turns <= 3; ++turns) {
         CAPTURE(turns);
         video::Frame rotated;
@@ -155,7 +157,8 @@ int main(int argc, char** argv) {
     int result = 0;
     {
         const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-            SDL_CreateWindow("retroZ Vulkan tests", 1600, 1000, SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN),
+            SDL_CreateWindow("retroZ Vulkan tests", 1600, 1000,
+                             SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN),
             SDL_DestroyWindow);
         if (!window) {
             result = unavailable(SDL_GetError());

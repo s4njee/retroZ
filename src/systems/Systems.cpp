@@ -68,9 +68,15 @@ const std::vector<System>& table() {
          {"cue", "chd", "iso", "bin", "m3u"},
          {"genesis_plus_gx"}},
         {SystemId::Sega32X, "Sega 32X", "32x", {"32x", "bin"}, {"picodrive"}},
-        {SystemId::Saturn, "Sega Saturn", "saturn", {"cue", "chd", "toc", "ccd", "m3u"},
+        {SystemId::Saturn,
+         "Sega Saturn",
+         "saturn",
+         {"cue", "chd", "toc", "ccd", "m3u"},
          {"mednafen_saturn", "kronos"}},
-        {SystemId::Dreamcast, "Sega Dreamcast", "dreamcast", {"gdi", "cdi", "chd", "cue", "m3u"},
+        {SystemId::Dreamcast,
+         "Sega Dreamcast",
+         "dreamcast",
+         {"gdi", "cdi", "chd", "cue", "m3u"},
          {"flycast"}},
         {SystemId::PS2,
          "PlayStation 2",
@@ -485,7 +491,8 @@ Identified identify(std::string_view extension, const ReadAt& read) {
             }
             const auto psp = std::ranges::find(candidates, SystemId::PSP, &System::id);
             if ((!found || found->id == SystemId::PSX) && psp != candidates.end() &&
-                pspIsoDirectory(directory)) found = *psp;
+                pspIsoDirectory(directory))
+                found = *psp;
         }
     }
     if (found) return {found, {}, region};
@@ -549,14 +556,14 @@ const System* forId(SystemId id) {
 
 std::span<const std::string_view> internalResolutionOptionKeys() {
     static constexpr std::array<std::string_view, 8> kKeys{
-        "reicast_internal_resolution",     // Flycast
+        "reicast_internal_resolution",       // Flycast
         "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
         "swanstation_GPU_ResolutionScale",   // SwanStation
         "beetle_psx_hw_internal_resolution", // Beetle PSX HW
         "mupen64plus-EnableNativeResFactor", // Mupen64Plus-Next (GLideN64): 0 is off
         "ppsspp_internal_resolution",        // PPSSPP: 480x272 and integer multiples
         "cemu_internal_resolution",          // Cemu: 0.25x..3x of the game's own
-        "citra_resolution_factor",          // Azahar
+        "citra_resolution_factor",           // Azahar
     };
     return kKeys;
 }
@@ -714,10 +721,10 @@ std::string coreFileName(std::string_view coreBaseName, platform::Os os) {
     return name;
 }
 
-std::optional<std::filesystem::path> findCore(std::span<const std::string_view> cores,
-                                              std::span<const std::filesystem::path> searchPaths,
-                                              platform::Os os,
-                                              const std::function<bool(const std::filesystem::path&)>& usable) {
+std::optional<std::filesystem::path>
+findCore(std::span<const std::string_view> cores,
+         std::span<const std::filesystem::path> searchPaths, platform::Os os,
+         const std::function<bool(const std::filesystem::path&)>& usable) {
     for (const auto& dir : searchPaths) {
         for (std::string_view core : cores) {
             auto candidate = dir / coreFileName(core, os);

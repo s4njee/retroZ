@@ -18,8 +18,8 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::int64_t kMaxFile = 0x7fff'fff0;
 
 constexpr std::uint32_t tag(const char (&text)[5]) {
-    return std::uint32_t{text[0] & 255u} | ((text[1] & 255u) << 8u) |
-           ((text[2] & 255u) << 16u) | ((text[3] & 255u) << 24u);
+    return std::uint32_t{text[0] & 255u} | ((text[1] & 255u) << 8u) | ((text[2] & 255u) << 16u) |
+           ((text[3] & 255u) << 24u);
 }
 
 void append(Bytes& bytes, std::uint32_t value, unsigned size = 4) {
@@ -66,7 +66,7 @@ std::size_t stream(Bytes& data, std::uint32_t type, std::uint32_t handler, std::
     append(data, 0); // start
     const auto length = data.size();
     append(data, 0);
-    append(data, 0); // suggested buffer size
+    append(data, 0);            // suggested buffer size
     append(data, 0xffff'ffffu); // default quality
     append(data, sampleSize);
     append(data, 0); // left and top
@@ -95,9 +95,9 @@ AviWriter::~AviWriter() { discard(); }
 std::string AviWriter::start(const fs::path& path, unsigned width, unsigned height, double fps,
                              double sampleRate) {
     if (open()) return "A video dump is already open";
-    if (width == 0 || height == 0 || width > 8192 || height > 8192 ||
-        !std::isfinite(fps) || fps < 1 || fps > 1000 ||
-        !std::isfinite(sampleRate) || sampleRate < 1 || sampleRate > 192000) {
+    if (width == 0 || height == 0 || width > 8192 || height > 8192 || !std::isfinite(fps) ||
+        fps < 1 || fps > 1000 || !std::isfinite(sampleRate) || sampleRate < 1 ||
+        sampleRate > 192000) {
         return "The core supplied an unsupported video or audio format";
     }
     std::error_code ec;
@@ -130,8 +130,8 @@ std::string AviWriter::start(const fs::path& path, unsigned width, unsigned heig
     const auto hdrl = beginList(header, tag("hdrl"));
     const auto avih = beginChunk(header, tag("avih"));
     append(header, static_cast<std::uint32_t>(std::llround(1'000'000.0 / fps)));
-    append(header, 0); // max bytes per second, unspecified
-    append(header, 0); // alignment padding
+    append(header, 0);     // max bytes per second, unspecified
+    append(header, 0);     // alignment padding
     append(header, 0x110); // AVIF_HASINDEX | AVIF_ISINTERLEAVED
     totalFrames_ = header.size();
     append(header, 0);
@@ -164,9 +164,9 @@ std::string AviWriter::start(const fs::path& path, unsigned width, unsigned heig
     append(header, 2, 2); // stereo
     append(header, hz);
     append(header, hz * 4);
-    append(header, 4, 2); // block alignment
+    append(header, 4, 2);  // block alignment
     append(header, 16, 2); // bits per sample
-    append(header, 0, 2); // extra bytes
+    append(header, 0, 2);  // extra bytes
     endChunk(header, wave);
     endChunk(header, audio);
     endChunk(header, hdrl);
@@ -239,11 +239,13 @@ std::string AviWriter::finish() {
     auto* handle = file_.get();
     const bool valid =
         indexAt > movi_ && write(handle, index) &&
-        patch(handle, 4, static_cast<std::uint32_t>(indexAt + static_cast<std::int64_t>(index.size()) - 8)) &&
+        patch(handle, 4,
+              static_cast<std::uint32_t>(indexAt + static_cast<std::int64_t>(index.size()) - 8)) &&
         patch(handle, movi_ - 4, static_cast<std::uint32_t>(indexAt - movi_)) &&
         patch(handle, static_cast<std::int64_t>(totalFrames_), videoFrames_) &&
         patch(handle, static_cast<std::int64_t>(videoLength_), videoFrames_) &&
-        patch(handle, static_cast<std::int64_t>(audioLength_), audioFrames_) && std::fflush(handle) == 0;
+        patch(handle, static_cast<std::int64_t>(audioLength_), audioFrames_) &&
+        std::fflush(handle) == 0;
     file_.reset();
     std::error_code ec;
     if (valid) fs::rename(temporary_, path_, ec);

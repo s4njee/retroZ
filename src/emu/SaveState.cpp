@@ -180,10 +180,9 @@ std::optional<StateFile> readState(std::span<const std::uint8_t> bytes, std::str
     std::span<const std::uint8_t> payload;
     if (!r.integer(timestamp) || !r.string(state.info.coreName) ||
         !r.string(state.info.coreVersion) || !r.integer(width) || !r.integer(height) ||
-        !r.bytes(std::size_t{width} * height * 3, rgb) ||
-        (deflated && !r.integer(originalSize)) || !r.integer(payloadSize) ||
-        payloadSize > bytes.size() || !r.bytes(static_cast<std::size_t>(payloadSize), payload) ||
-        !r.atEnd()) {
+        !r.bytes(std::size_t{width} * height * 3, rgb) || (deflated && !r.integer(originalSize)) ||
+        !r.integer(payloadSize) || payloadSize > bytes.size() ||
+        !r.bytes(static_cast<std::size_t>(payloadSize), payload) || !r.atEnd()) {
         error = "truncated savestate";
         return std::nullopt;
     }

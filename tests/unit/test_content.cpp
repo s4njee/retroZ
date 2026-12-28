@@ -6,9 +6,9 @@
 #include "systems/Systems.h"
 #include "util/File.h"
 
+#include <SDL3/SDL.h>
 #include <doctest.h>
 #include <miniz.h>
-#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -154,8 +154,10 @@ TEST_CASE("an arcade romset is passed to the core whole, after checking for cons
     CHECK(selection.extension == "zip");
     CHECK_FALSE(selection.archive);
     emu::Content content;
-    REQUIRE(emu::openContent(zip, [](std::string_view ext) { return ext == "zip"; }, true,
-                             dir.path(), content, &selection, true).empty());
+    REQUIRE(emu::openContent(
+                zip, [](std::string_view ext) { return ext == "zip"; }, true, dir.path(), content,
+                &selection, true)
+                .empty());
     CHECK(content.corePath == zip);
     CHECK(content.data.empty());
 
@@ -178,10 +180,10 @@ TEST_CASE("bundled cores: FBNeo names a missing parent and BIOS archive") {
     emu::ContentSelection selection;
     selection.system = arcade;
     selection.extension = "zip";
-    const auto core = std::filesystem::path(cores) / retroz::systems::coreFileName(
-                                                        "fbneo", retroz::platform::currentOs());
-    for (const auto& [name, missing] : {std::pair{"pacman.zip", "puckman.zip"},
-                                        std::pair{"mslug.zip", "neogeo.zip"}}) {
+    const auto core = std::filesystem::path(cores) /
+                      retroz::systems::coreFileName("fbneo", retroz::platform::currentOs());
+    for (const auto& [name, missing] :
+         {std::pair{"pacman.zip", "puckman.zip"}, std::pair{"mslug.zip", "neogeo.zip"}}) {
         const auto archive = dir / name;
         REQUIRE(retroz::file::writeAtomic(archive, makeZip({{"fixture.bin", "original fixture"}}))
                     .empty());

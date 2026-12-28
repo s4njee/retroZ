@@ -20,7 +20,8 @@ double elapsed(Clock::time_point start) {
 RollbackProbe probeRollback(Session& session) {
     RollbackProbe result;
     if (!session.loaded() || session.hardwareRendered() || session.discCount() > 1 ||
-        session.movieMode() != MovieMode::Inactive) return result;
+        session.movieMode() != MovieMode::Inactive)
+        return result;
     result.bytes = session.stateSize();
     // Benchmark larger states once per sample to report why they are unsuitable for
     // a ring of checkpoints. Keep a separate bound on temporary benchmarking memory.
@@ -48,7 +49,8 @@ RollbackProbe probeRollback(Session& session) {
 }
 
 Rollback::Rollback(Session& session, unsigned slot, unsigned delay)
-    : session_(session), slot_(std::min(slot, 1u)), delay_(std::min(delay, kDelay)), sampled_(delay_) {}
+    : session_(session), slot_(std::min(slot, 1u)), delay_(std::min(delay, kDelay)),
+      sampled_(delay_) {}
 
 bool Rollback::receive(std::uint32_t frame, std::uint16_t buttons) {
     const auto oldest = position_ > kWindow ? position_ - kWindow : 0;

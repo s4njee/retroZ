@@ -167,8 +167,8 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
     case SystemId::PS2:
     case SystemId::N3DS:
     case SystemId::Arcade: return std::nullopt;
-    case SystemId::PSP:                        // PPSSPP reads its own CWCheat files.
-    case SystemId::WiiU: return std::nullopt;  // Cemu has graphic packs instead.
+    case SystemId::PSP:                       // PPSSPP reads its own CWCheat files.
+    case SystemId::WiiU: return std::nullopt; // Cemu has graphic packs instead.
     case SystemId::SNES: single = snesPart; break;
     case SystemId::NES: single = nesPart; break;
     case SystemId::GB:

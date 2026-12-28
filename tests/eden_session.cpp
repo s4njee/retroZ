@@ -77,8 +77,9 @@ int main(int argc, char** argv) {
     if (threeDs) std::ofstream(coreDir / ("azahar_libretro" + std::string(suffix))) << "unloadable";
     const auto fake = work / "fake emulator";
     const auto title = work / (ps2 ? "fake game.zso" : threeDs ? "fake game.3ds" : "fake game.NRO");
-    const auto detachedTitle =
-        work / (ps2 ? "keep running.zso" : threeDs ? "keep running.cci" : "keep running.nsp");
+    const auto detachedTitle = work / (ps2       ? "keep running.zso"
+                                       : threeDs ? "keep running.cci"
+                                                 : "keep running.nsp");
     const auto rom = work / "ongoing.nes";
     const auto sram = work / "saves/nes/ongoing.srm";
     const auto invoked = title.string() + ".calls";
@@ -86,12 +87,14 @@ int main(int argc, char** argv) {
     std::ofstream(rom) << "test";
     std::ofstream(title) << "test";
     std::ofstream(detachedTitle) << "test";
-    const auto argsCheck = ps2 ? "[ \"$#\" = 3 ] && [ \"$1\" = -batch ] && [ \"$2\" = -- ] || exit 99\n"
-                         : threeDs ? "[ \"$#\" = 1 ] || exit 99\n"
-                                   : "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n";
+    const auto argsCheck =
+        ps2       ? "[ \"$#\" = 3 ] && [ \"$1\" = -batch ] && [ \"$2\" = -- ] || exit 99\n"
+        : threeDs ? "[ \"$#\" = 1 ] || exit 99\n"
+                  : "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n";
     const auto titleArg = ps2 ? "game=$3\n" : threeDs ? "game=$1\n" : "game=$2\n";
-    std::ofstream(fake) << "#!/bin/sh\n" << argsCheck << titleArg <<
-                           "echo invoked >> \"$game.calls\"\n"
+    std::ofstream(fake) << "#!/bin/sh\n"
+                        << argsCheck << titleArg
+                        << "echo invoked >> \"$game.calls\"\n"
                            "for i in $(seq 1 200); do\n"
                            "    if [ -f \"$game.release\" ]; then\n"
                            "        echo finished > \"$game.finished\"\n"
@@ -109,8 +112,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::ofstream(configDir / "retroz.cfg")
-        << "[paths]\ncores=" << coreDir.string() << "\n" << pathKey << "=" << fake.string()
-        << "\nsaves=" << (work / "saves").string() << "\n"
+        << "[paths]\ncores=" << coreDir.string() << "\n"
+        << pathKey << "=" << fake.string() << "\nsaves=" << (work / "saves").string() << "\n"
         << "[gui]\nfrontend=zsnes\n"; // library_session.cpp has the library's side
 
     std::atomic<int> coreLoads{}, launches{}, resumes{};
@@ -118,8 +121,10 @@ int main(int argc, char** argv) {
     const auto sink = retroz::log::addSink([&](auto, std::string_view message) {
         if (message.starts_with("Core: retroZ Test Core")) ++coreLoads;
         if (message == "State Loading -> Running (loaded)") started = true;
-        if (message.starts_with(std::string("Launched ") + std::string(emulator) + " for")) ++launches;
-        if (message == std::string("State Running -> PausedGUI (") + std::string(emulator) + " launched)") {
+        if (message.starts_with(std::string("Launched ") + std::string(emulator) + " for"))
+            ++launches;
+        if (message ==
+            std::string("State Running -> PausedGUI (") + std::string(emulator) + " launched)") {
             paused = true;
         }
         if (message == "State PausedGUI -> Running (resume)") ++resumes;
