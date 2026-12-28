@@ -35,13 +35,15 @@ modules:
     sources:
       - type: archive
         url: https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-3.4.20
+        archive-type: tar-gzip
         sha256: 5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb
   - name: retroz
     buildsystem: simple
     build-commands:
       - >-
         cmake -S . -B _flatpak-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-        -DCMAKE_PREFIX_PATH=/app -DRETROZ_BUILD_TESTS=OFF -DRETROZ_WARNINGS_AS_ERRORS=ON
+        -DCMAKE_PREFIX_PATH=/app -DCMAKE_CXX_FLAGS="-isystem /app/include"
+        -DRETROZ_BUILD_TESTS=OFF -DRETROZ_WARNINGS_AS_ERRORS=ON
       - cmake --build _flatpak-build
       - install -Dm755 _flatpak-build/retroz /app/bin/retroz
       - install -d /app/lib/retroz/cores /app/share/retroz/shaders

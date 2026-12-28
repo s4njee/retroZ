@@ -287,13 +287,13 @@ Linux x86-64 lists reference fixed stable archives.
 Linux ARM64 uses hash-pinned source archives for every bundled core and their build
 dependencies. The native ARM64 tests ran 120 frames each through Mupen64Plus-Next's
 dynamic recompiler and a JIT-enabled melonDS DS build. The ARM AppImage job builds
-on Ubuntu 22.04 and runs an AppImage smoke test on an ARM runner. A local ARM64
-AppImage passed the full game and GUI smoke suite with all 17 cores built against
-Ubuntu 22.04. The hosted package job will run this path on its first CI run.
+on Ubuntu 22.04 and runs an AppImage smoke test on an ARM runner. A local build in
+the same Ubuntu 22.04 ARM64 environment passed CTest, the bundled-core checks and
+the AppImage game and GUI smoke suite. The hosted job still needs its first run.
 
 The Flatpak workflow builds separate application and core bundles and checks that a
-ROM uses a core from the mounted extension. Game Mode starts fullscreen with integer
-scaling. The workflow exercises it at 1280×800 under Xvfb. See the
+ROM uses a core from the mounted extension. Game Mode was verified fullscreen with integer
+scaling at 1280×800 under Xvfb and Openbox. See the
 [Steam Deck layout and artwork](packaging/steam-deck/README.md) for the shortcut setup.
 The Flatpak manifests and desktop metadata passed validation. The complete sandbox
 build is still pending.
