@@ -176,6 +176,5 @@ existing retroZ app.
 | The AppImage's library paths affect an external process | Check the packaged launch path and scope any environment fixes to the Eden child. |
 | A homebrew sample needs extra system files | Choose and document a redistributable fixture that works at the pin, or split launcher automation from manual boot verification. |
 
-Future decisions: a native Windows installer, additional content formats, and whether
-a separately packaged Eden is worth the release burden. A libretro port or in-window emulation
-would need its own plan.
+The Windows x86-64 installer uses a pinned Eden release ZIP. Additional content formats,
+bundling Eden with retroZ and any in-window port are separate decisions.

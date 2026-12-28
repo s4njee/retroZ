@@ -51,6 +51,8 @@ enum class Icon : std::uint8_t {
     Saturn,
     Dreamcast,
     Arcade,
+    PlayStation2,
+    Nintendo3ds,
     Cartridge, // any other
     Count
 };

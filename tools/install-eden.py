@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Build and install the pinned standalone Eden Switch emulator from a retroZ checkout."""
+"""Install the pinned standalone Eden Switch emulator from a retroZ checkout."""
 
 import argparse
+import hashlib
 import os
 import platform
 import re
@@ -10,11 +11,62 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "eden"
 DEPS = "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/Deps.md"
+WINDOWS_VERSION = "v0.2.1"
+WINDOWS_ARCHIVE = (
+    f"https://stable.eden-emu.dev/{WINDOWS_VERSION}/"
+    f"Eden-Windows-{WINDOWS_VERSION}-amd64-clang-pgo.zip"
+)
+WINDOWS_SHA256 = "6c1b53ce325170a026cc0f87098380027dc6170d94ba95f913aab7596fd097cb"
+
+
+def windows_install_dir():
+    local = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+    return local / "Programs" / "retroZ" / "Eden"
+
+
+def extract_windows_archive(archive, destination):
+    digest = hashlib.sha256()
+    with archive.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != WINDOWS_SHA256:
+        raise ValueError("the Eden Windows archive does not match its pinned SHA-256")
+    with zipfile.ZipFile(archive) as payload:
+        for member in payload.infolist():
+            name = PurePosixPath(member.filename)
+            if (name.is_absolute() or ".." in name.parts or ":" in member.filename or
+                    "\\" in member.filename or (member.external_attr >> 16) & 0o170000 == 0o120000):
+                raise ValueError(f"unsafe path in the Eden Windows archive: {member.filename}")
+        payload.extractall(destination)
+
+
+def install_windows(destination):
+    executable = destination / "eden.exe"
+    stamp = destination / ".retroz-release"
+    if destination.is_symlink() or destination.exists():
+        if (not destination.is_symlink() and executable.is_file() and stamp.is_file()
+                and stamp.read_text(encoding="ascii").strip() == WINDOWS_SHA256):
+            return executable
+        raise ValueError(f"{destination} is already in use; choose another --install-to folder")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".eden-install-", dir=destination.parent) as work:
+        archive = Path(work) / "eden.zip"
+        pending = Path(work) / "Eden"
+        with urllib.request.urlopen(WINDOWS_ARCHIVE, timeout=30) as remote, archive.open("wb") as out:
+            shutil.copyfileobj(remote, out)
+        extract_windows_archive(archive, pending)
+        if not (pending / executable.name).is_file() or not (pending / "LICENSE.txt").is_file():
+            raise ValueError("the Eden Windows archive is missing the executable or license")
+        (pending / stamp.name).write_text(WINDOWS_SHA256 + "\n", encoding="ascii")
+        pending.rename(destination)
+    return executable
 
 
 def run(*cmd, capture=False, env=None):
@@ -93,22 +145,31 @@ def install_macos_bundle(build, prefix):
 
 def main():
     macos = sys.platform == "darwin"
-    default_prefix = Path.home() / ("Applications" if macos else ".local")
+    windows = sys.platform == "win32"
+    default_prefix = windows_install_dir() if windows else Path.home() / (
+        "Applications" if macos else ".local"
+    )
     parser = argparse.ArgumentParser(description=__doc__, epilog=f"Build dependencies: {DEPS}")
     parser.add_argument("--fetch-only", action="store_true", help="fetch the pinned source and stop")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build" / "eden",
                         help="build directory (default: build/eden in the checkout)")
     parser.add_argument("--install-to", type=Path, default=default_prefix, metavar="DIR",
-                        help="install prefix on Linux (default: ~/.local) or folder for eden.app "
-                             "on macOS (default: ~/Applications)")
+                        help="install prefix on Linux, Applications folder on macOS, or Eden "
+                             "installation folder on Windows")
     parser.add_argument("--jobs", type=positive_int, help="limit parallel build jobs")
     args = parser.parse_args()
-    if not args.fetch_only and not (sys.platform.startswith("linux") or macos):
-        parser.error("this installer supports Linux and Apple Silicon macOS builds")
+    if not args.fetch_only and not (sys.platform.startswith("linux") or macos or windows):
+        parser.error("this installer supports Linux, Apple Silicon macOS and Windows x86-64")
     if not args.fetch_only and macos and platform.machine() != "arm64":
         parser.error("macOS builds require Apple Silicon and a native arm64 Python")
 
     try:
+        if windows and not args.fetch_only:
+            if platform.machine().lower() not in ("amd64", "x86_64"):
+                raise ValueError("the pinned Eden Windows build requires an x86-64 machine")
+            executable = install_windows(args.install_to.expanduser().absolute())
+            print(f"Installed Eden {WINDOWS_VERSION} at {executable}")
+            return 0
         require_tool("git")
         if not args.fetch_only:
             require_tool("cmake", (3, 31))
@@ -151,7 +212,7 @@ def main():
         print(f"Eden installer: {shlex.join(exc.cmd)} failed (exit {exc.returncode}).", file=sys.stderr)
         if exc.cmd[0] == "cmake":
             print(f"See Eden's build dependencies: {DEPS}", file=sys.stderr)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(f"Eden installer: {exc}", file=sys.stderr)
     return 1
 

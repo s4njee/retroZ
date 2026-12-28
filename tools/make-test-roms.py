@@ -182,6 +182,13 @@ def nds():
     return bytes(rom)
 
 
+def n3ds():
+    """An original ARM loop in a 3DSX homebrew container."""
+    code = struct.pack("<4I", 0xE3A00000, 0xE3A01001, 0xE2800001, 0xEAFFFFFD)
+    header = struct.pack("<4sHHIIIIII", b"3DSX", 32, 8, 0, 0, len(code), 4, 4, 0)
+    return header + bytes(24) + code + bytes(8)
+
+
 def dolphin_loop(timing_switch):
     code = b""
     if timing_switch:
@@ -588,6 +595,7 @@ def main():
     dreamcast_fixtures(out)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()), ("loop.z64", n64()),
+                       ("loop.3dsx", n3ds()),
                        ("loop.md", sega16()), ("loop.sms", sega8(False)),
                        ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),
                        ("sega-cd.iso", sega_cd()), ("loop.pce", pc_engine()),

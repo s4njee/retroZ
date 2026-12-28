@@ -16,9 +16,10 @@
 #include "input/InputManager.h"
 #include "library/History.h"
 #include "libretro/CoreOptions.h"
-#include "platform/Eden.h"
+#include "platform/ExternalLauncher.h"
 #include "platform/Platform.h"
 #include "systems/Bios.h"
+#include "systems/DiscImage.h"
 #include "systems/Systems.h"
 #include "util/File.h"
 #include "util/Log.h"
@@ -72,8 +73,24 @@ bool usesEden(const Options& options, const fs::path& path) {
     return !options.corePath && systems::isSwitchExtension(file::extensionLower(path));
 }
 
-constexpr auto kEdenWindowedOnly = "Eden runs in its own window and does not support retroZ's "
-                                   "--headless, --frames or --hash options.";
+std::optional<platform::EmulatorId> externalFallback(const Options& options,
+                                                     const emu::ContentSelection& selection) {
+    if (options.corePath || !selection.system) return std::nullopt;
+    if (selection.system->id == systems::SystemId::PS2) return platform::EmulatorId::PCSX2;
+    if (selection.system->id == systems::SystemId::N3DS) return platform::EmulatorId::Azahar;
+    return std::nullopt;
+}
+
+std::string externalWindowOnly(platform::EmulatorId id) {
+    return std::format("{} runs in its own window and does not support retroZ's "
+                       "--headless, --frames or --hash options.", platform::emulator(id).name);
+}
+
+const std::string& externalPath(platform::EmulatorId id, const config::Settings::Paths& paths) {
+    if (id == platform::EmulatorId::PCSX2) return paths.pcsx2;
+    if (id == platform::EmulatorId::Azahar) return paths.azahar;
+    return paths.eden;
+}
 
 // SDL subsystems, window and GL context, released in reverse order.
 struct SdlSession {
@@ -404,7 +421,7 @@ int App::run() {
     int code = 1;
     if (options_.romPath && usesEden(options_, *options_.romPath) &&
         (options_.headless || options_.frames > 0 || options_.printHash)) {
-        log::error("{}", kEdenWindowedOnly);
+        log::error("{}", externalWindowOnly(platform::EmulatorId::Eden));
     } else {
         code = options_.headless ? runHeadless() : runWindowed();
     }
@@ -479,7 +496,18 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
         preferences = selection.system->cores;
     }
 
-    if (auto found = systems::findCore(preferences, searchPaths, os)) {
+    std::function<bool(const fs::path&)> usable;
+    if (externalFallback(options_, selection)) {
+        // If an installed core can't even open, keep the running session for the standalone
+        // emulator. A probe binds symbols without initializing the candidate core.
+        usable = [](const fs::path& candidate) {
+            std::string error;
+            if (CoreHost::open(candidate, error)) return true;
+            log::warn("{}", error);
+            return false;
+        };
+    }
+    if (auto found = systems::findCore(preferences, searchPaths, os, usable)) {
         core = *found;
         return {};
     }
@@ -702,6 +730,9 @@ int App::runHeadless() {
                                 addOnCore(selection, superGameBoy));
     }
     if (!coreError.empty()) {
+        if (const auto external = externalFallback(options_, selection)) {
+            coreError = externalWindowOnly(*external);
+        }
         showError(options_, coreError);
         return 1;
     }
@@ -1150,7 +1181,8 @@ int App::runWindowed() {
         }
     };
 
-    platform::EdenProcess eden;
+    platform::ExternalLauncher launcher;
+    const platform::ExternalEmulator* launched = nullptr;
     // Favourites and play time. A run of a fixed length (--frames) isn't somebody playing.
     library::History history(dataDir_.empty() || options_.frames > 0 ? fs::path{}
                                                                      : dataDir_ / "history.txt");
@@ -1207,35 +1239,47 @@ int App::runWindowed() {
         loadedSystem = nullptr;
     };
     fs::path sufamiCartB;
-    // Loads a libretro game or starts Eden without replacing the current session.
+    const auto startExternal = [&](platform::EmulatorId id, const fs::path& game,
+                                   std::string_view console) {
+        if (options_.frames > 0 || options_.printHash) {
+            showError(options_, externalWindowOnly(id));
+            return false;
+        }
+        const auto executable = platform::pathFromUtf8(externalPath(id, settings.paths));
+        auto target = game;
+        if (id == platform::EmulatorId::PCSX2 && file::extensionLower(game) == "cue") {
+            target = systems::cueDataFile(game);
+        }
+        const auto error = target.empty() ? "Open the PlayStation 2 disc as an ISO, CHD or single-track BIN"
+                                          : launcher.start(id, executable, target);
+        if (!error.empty()) {
+            if (libraryVisible()) {
+                log::error("{}", error);
+                library->say("The game didn’t start", error);
+            } else {
+                showError(options_, error);
+            }
+            return false;
+        }
+        launched = &platform::emulator(id);
+        log::info("Launched {} for {}", launched->name, platform::pathToUtf8(game));
+        edenTime.start({console, game}, wallClock());
+        if (life.state() == AppState::Running) {
+            life.transition(AppState::PausedGUI, std::format("{} launched", launched->name));
+            showGui();
+        }
+        if (!classicMenus) showLibrary(false);
+        input.releaseAll();
+        input.clearTaps();
+        return true;
+    };
+
+    // Prefer the available libretro core. A standalone emulator keeps the existing session.
     auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {},
                         bool loadAutoState = true) {
-        if (eden.active()) return false;
+        if (launcher.active()) return false;
         if (usesEden(options_, requested)) {
-            if (options_.frames > 0 || options_.printHash) {
-                showError(options_, kEdenWindowedOnly);
-                return false;
-            }
-            if (auto error = eden.start(platform::pathFromUtf8(settings.paths.eden), requested);
-                !error.empty()) {
-                if (libraryVisible()) {
-                    log::error("{}", error);
-                    library->say("The game didn’t start", error);
-                } else {
-                    showError(options_, error);
-                }
-                return false;
-            }
-            log::info("Launched Eden for {}", platform::pathToUtf8(requested));
-            edenTime.start({library::kSwitch, requested}, wallClock());
-            if (life.state() == AppState::Running) {
-                life.transition(AppState::PausedGUI, "Eden launched");
-                showGui();
-            }
-            if (!classicMenus) showLibrary(false);
-            input.releaseAll();
-            input.clearTaps();
-            return true;
+            return startExternal(platform::EmulatorId::Eden, requested, library::kSwitch);
         }
         std::error_code ec;
         const fs::path rom = emu::preferCueSheet(fs::absolute(requested, ec).lexically_normal());
@@ -1305,6 +1349,13 @@ int App::runWindowed() {
         if (auto err =
                 resolveCore(selection, core, extraCoreDir, addOnCore(selection, superGameBoy));
             !err.empty()) {
+            if (const auto external = externalFallback(options_, selection)) {
+                if (selection.archive) {
+                    reportError("Extract the game before opening it in an external emulator.");
+                    return false;
+                }
+                return startExternal(*external, rom, selection.system->key);
+            }
             reportError(err);
             return false;
         }
@@ -1683,7 +1734,7 @@ int App::runWindowed() {
     if (options_.romPath) {
         if (loadGame(*options_.romPath)) {
             gui.rememberGame(fs::absolute(*options_.romPath));
-            if (eden.active()) {
+            if (launcher.active()) {
                 showGui();
                 showLibrary(false);
                 configurePacing();
@@ -2077,12 +2128,12 @@ int App::runWindowed() {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
         if (minimized &&
-            (eden.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
+            (launcher.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
             SDL_PushEvent(&event);
         }
 
         while (SDL_PollEvent(&event)) {
-            if (eden.active()) {
+            if (launcher.active()) {
                 // Keep window lifecycle and controller connections current, but do not send
                 // gameplay or menu input to retroZ while the external emulator is running.
                 switch (event.type) {
@@ -2128,7 +2179,7 @@ int App::runWindowed() {
                 const float y = (motion ? event.motion.y : event.button.y) * density;
                 input.setPointer(input::pointerAt(gameRect, x, y, pointerDown));
             }
-            if (guiWasVisible && !eden.active()) {
+            if (guiWasVisible && !launcher.active()) {
                 if (libraryVisible())
                     library->handleEvent(event, sdl.window);
                 else
@@ -2238,7 +2289,7 @@ int App::runWindowed() {
                 SDL_ShowCursor();
             }
         }
-        if (const auto code = eden.pollExit()) {
+        if (const auto code = launcher.pollExit()) {
             input.releaseAll();
             input.clearTaps();
             pointerDown = false;
@@ -2246,13 +2297,13 @@ int App::runWindowed() {
                                !(SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_INPUT_FOCUS);
             nextFrameNs = SDL_GetTicksNS();
             if (*code == 0) {
-                log::info("Eden exited normally");
+                log::info("{} exited normally", launched->name);
             } else {
-                log::error("Eden exited with status {}", *code);
-                gui.showMessage("EDEN EXITED WITH AN ERROR.");
+                log::error("{} exited with status {}", launched->name, *code);
+                gui.showMessage(std::format("{} exited with an error.", launched->name));
                 if (libraryVisible()) {
                     library->say(
-                        "Eden stopped with an error",
+                        std::format("{} stopped with an error", launched->name),
                         std::format("It ended with status {}. Its own log may say why.", *code));
                 }
             }
@@ -2261,7 +2312,7 @@ int App::runWindowed() {
         playTime.tick(SDL_GetTicksNS(), life.state() == AppState::Running && session.loaded() &&
                                             !minimized && !backgroundPaused && !inGame.paused() &&
                                             !inGame.pickerOpen());
-        edenTime.tick(SDL_GetTicksNS(), eden.active());
+        edenTime.tick(SDL_GetTicksNS(), launcher.active());
         if (std::exchange(quickLoad, false)) showLibrary(false);
         if (library) library->setPlaying(life.state() == AppState::Running);
         if (library) library->update();

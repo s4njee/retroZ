@@ -141,6 +141,8 @@ void visit(S& s, V&& v) {
     v.string("paths", "bios", p.bios);
     v.string("paths", "cores", p.cores);
     v.string("paths", "eden", p.eden);
+    v.string("paths", "pcsx2", p.pcsx2);
+    v.string("paths", "azahar", p.azahar);
     v.string("paths", "skyscraper", p.skyscraper);
 
     auto& sa = s.saves;

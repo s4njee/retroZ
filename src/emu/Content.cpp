@@ -1,6 +1,7 @@
 #include "emu/Content.h"
 
 #include "platform/Platform.h"
+#include "systems/DiscImage.h"
 #include "util/File.h"
 #include "util/Log.h"
 
@@ -390,6 +391,23 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         }
         if (out.extension.empty() || !accepts(out.extension)) {
             out.extension = acceptedExtension(original, accepts);
+        }
+        if (out.extension.empty() && original == "cue" && selection && selection->system &&
+            selection->system->id == systems::SystemId::PS2) {
+            const auto track = systems::cueDataFile(path);
+            const auto ext = file::extensionLower(track);
+            if (track.empty() || !accepts(ext)) {
+                return "Open the PlayStation 2 disc as an ISO, CHD or single-track BIN";
+            }
+            if (!fs::is_regular_file(track, ec)) return "The PlayStation 2 disc track was not found";
+            out.corePath = track;
+            out.extension = ext;
+            if (!needFullpath(ext)) {
+                auto data = file::readAll(track);
+                if (!data) return "Could not read the PlayStation 2 disc track";
+                out.data = std::move(*data);
+            }
+            return {};
         }
         const bool pceIso = original == "iso" && selection && selection->system &&
                             selection->system->id == systems::SystemId::PCECD;

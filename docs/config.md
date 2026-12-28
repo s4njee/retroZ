@@ -215,3 +215,24 @@ play, return to the window and press **STOP**. **INCLUDE VIDEO FILTERS** capture
 current filter or shader with the game picture. Files go in the **SNAPSHOTS**
 folder as `.avi`, with lossless PNG frames and stereo PCM audio timed at the
 core's rates. A dump ends when its audio or video format changes or it reaches 2 GB.
+
+## PlayStation 2, Nintendo 3DS and Switch
+
+**LOAD GAME** recognizes PS2 discs by the `BOOT2` entry in the disc's `SYSTEM.CNF`.
+Install the LRPS2 core on x86-64 or the ARMSX2 core on ARM64 to play in retroZ, with
+the BIOS and resources in the directories documented by the core. If retroZ cannot
+open an installed PS2 core, it looks for standalone PCSX2. [LRPS2](https://docs.libretro.com/library/lrps2/) · [ARMSX2](https://docs.libretro.com/library/armsx2/)
+
+Nintendo 3DS files open in the Azahar libretro core when retroZ can load it. The
+standalone Azahar app is the fallback. The core's **CORE OPTS** includes screen layout,
+rendering and touch settings. [Azahar core](https://docs.libretro.com/library/azahar/)
+
+For standalone apps, retroZ searches the usual app folders, PATH and installed
+Flatpaks on Linux. Set `pcsx2`, `azahar` or `eden` under `[paths]` to use an
+absolute executable path or a macOS app bundle. When the standalone emulator exits,
+the previous retroZ game can resume from its paused session.
+
+Switch files open in Eden. On Windows x86-64, `python tools/install-eden.py` installs
+Eden's pinned release ZIP in `%LOCALAPPDATA%\Programs\retroZ\Eden`. On Apple Silicon
+and Linux, the same script builds the source pinned by the checkout. Use
+`--install-to DIR` to choose a different location.

@@ -436,17 +436,32 @@ std::optional<CueTrack> firstDataTrack(std::string_view sheet) {
     return std::nullopt;
 }
 
-std::unique_ptr<DiscTrack> openDiscTrack(const fs::path& path, std::string_view extension) {
-    if (extension == "chd") return openChd(FileSource::open(path));
-    if (extension != "cue") return nullptr;
+namespace {
+
+std::string readCueSheet(const fs::path& path) {
     auto cue = FileSource::open(path);
-    if (!cue) return nullptr;
+    if (!cue) return {};
     // Cue sheets are short. Anything longer has its tracks in the part this reads, or isn't one.
     std::string sheet(static_cast<std::size_t>(std::min<std::uint64_t>(cue->size(), 0x10000)),
                       '\0');
     sheet.resize(
         cue->read(0, std::span(reinterpret_cast<std::uint8_t*>(sheet.data()), sheet.size())));
+    return sheet;
+}
+
+} // namespace
+
+std::filesystem::path cueDataFile(const fs::path& path) {
+    const auto sheet = readCueSheet(path);
     const auto track = firstDataTrack(sheet);
+    if (!track || track->offset != 0 || cueFiles(sheet).size() != 1) return {};
+    return path.parent_path() / platform::pathFromUtf8(track->file);
+}
+
+std::unique_ptr<DiscTrack> openDiscTrack(const fs::path& path, std::string_view extension) {
+    if (extension == "chd") return openChd(FileSource::open(path));
+    if (extension != "cue") return nullptr;
+    const auto track = firstDataTrack(readCueSheet(path));
     if (!track) return nullptr;
     const fs::path name = platform::pathFromUtf8(track->file);
     auto file = FileSource::open(name.is_absolute() ? name : path.parent_path() / name);

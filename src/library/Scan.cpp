@@ -30,7 +30,7 @@ std::string lowercase(std::string_view text) {
 }
 
 // Names other than a system's own key and name.
-constexpr std::array<std::pair<std::string_view, std::string_view>, 52> kFolderNames = {{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 53> kFolderNames = {{
     {"sfc", "snes"},
     {"super famicom", "snes"},
     {"super nintendo entertainment system", "snes"},
@@ -43,6 +43,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 52> kFolderN
     {"sony playstation", "psx"},
     {"psone", "psx"},
     {"playstation 1", "psx"},
+    {"sony playstation 2", "ps2"},
     {"ds", "nds"},
     {"gc", "gamecube"},
     {"ngc", "gamecube"},

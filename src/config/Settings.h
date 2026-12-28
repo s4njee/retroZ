@@ -315,6 +315,8 @@ struct Settings {
         std::string bios;        // the libretro system directory (empty = <data dir>/system)
         std::string cores;       // extra core directory, searched first (empty = none)
         std::string eden;        // absolute Eden executable or macOS bundle (empty = search)
+        std::string pcsx2;       // absolute PCSX2 executable or macOS bundle (empty = search)
+        std::string azahar;      // absolute Azahar executable or macOS bundle (empty = search)
         std::string skyscraper;  // absolute path of the Skyscraper program (empty = search)
     } paths;
 

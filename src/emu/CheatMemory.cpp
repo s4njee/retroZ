@@ -47,6 +47,8 @@ Layout layoutFor(std::optional<SystemId> system) {
     case SystemId::PSP: return {{}, 0x08000000};
     case SystemId::Saturn:
     case SystemId::Dreamcast:
+    case SystemId::PS2:
+    case SystemId::N3DS:
     case SystemId::Arcade: return {};
     case SystemId::SNES: return {{{0x7E0000, 0x800000}}, 0x7E0000};
     // Internal RAM (not its mirrors) and the cartridge's work RAM.

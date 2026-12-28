@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -40,7 +41,9 @@ enum class SystemId {
     Atari2600,
     Atari7800,
     Lynx,
-    Arcade
+    Arcade,
+    PS2,
+    N3DS
 };
 
 bool usesSega16BitPad(SystemId id);
@@ -134,6 +137,8 @@ std::string coreFileName(std::string_view coreBaseName, platform::Os os);
 // Searches each directory in order, using the first preferred core in that directory.
 std::optional<std::filesystem::path> findCore(std::span<const std::string_view> cores,
                                               std::span<const std::filesystem::path> searchPaths,
-                                              platform::Os os);
+                                              platform::Os os,
+                                              const std::function<bool(const std::filesystem::path&)>&
+                                                  usable = {});
 
 } // namespace retroz::systems

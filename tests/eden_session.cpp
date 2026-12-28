@@ -1,4 +1,4 @@
-// Drive the windowed app with SDL events. Eden and the libretro core are both test doubles.
+// Drive the windowed app with SDL events. The external emulator and core are test doubles.
 #include "TestUtil.h"
 #include "app/App.h"
 #include "library/History.h"
@@ -46,7 +46,12 @@ void postQuit() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 1;
+    if (argc != 2 && argc != 3) return 1;
+    const std::string_view console = argc == 3 ? argv[2] : "switch";
+    const bool ps2 = console == "ps2";
+    const bool threeDs = console == "3ds";
+    const std::string_view emulator = ps2 ? "PCSX2" : threeDs ? "Azahar" : "Eden";
+    const std::string_view pathKey = ps2 ? "pcsx2" : threeDs ? "azahar" : "eden";
     const auto os = retroz::platform::currentOs();
     const bool macos = os == retroz::platform::Os::MacOS;
     retroz::test::TempDir work;
@@ -68,9 +73,12 @@ int main(int argc, char** argv) {
     fs::create_directories(coreDir);
     const auto suffix = retroz::platform::dynamicLibraryExtension(os);
     fs::copy_file(argv[1], coreDir / ("mesen_libretro" + std::string(suffix)));
-    const auto fake = work / "fake eden";
-    const auto title = work / "fake game.NRO";
-    const auto detachedTitle = work / "keep running.nsp";
+    if (ps2) std::ofstream(coreDir / ("pcsx2_libretro" + std::string(suffix))) << "unloadable";
+    if (threeDs) std::ofstream(coreDir / ("azahar_libretro" + std::string(suffix))) << "unloadable";
+    const auto fake = work / "fake emulator";
+    const auto title = work / (ps2 ? "fake game.zso" : threeDs ? "fake game.3ds" : "fake game.NRO");
+    const auto detachedTitle =
+        work / (ps2 ? "keep running.zso" : threeDs ? "keep running.cci" : "keep running.nsp");
     const auto rom = work / "ongoing.nes";
     const auto sram = work / "saves/nes/ongoing.srm";
     const auto invoked = title.string() + ".calls";
@@ -78,12 +86,15 @@ int main(int argc, char** argv) {
     std::ofstream(rom) << "test";
     std::ofstream(title) << "test";
     std::ofstream(detachedTitle) << "test";
-    std::ofstream(fake) << "#!/bin/sh\n"
-                           "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n"
-                           "echo invoked >> \"$2.calls\"\n"
+    const auto argsCheck = ps2 ? "[ \"$#\" = 3 ] && [ \"$1\" = -batch ] && [ \"$2\" = -- ] || exit 99\n"
+                         : threeDs ? "[ \"$#\" = 1 ] || exit 99\n"
+                                   : "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n";
+    const auto titleArg = ps2 ? "game=$3\n" : threeDs ? "game=$1\n" : "game=$2\n";
+    std::ofstream(fake) << "#!/bin/sh\n" << argsCheck << titleArg <<
+                           "echo invoked >> \"$game.calls\"\n"
                            "for i in $(seq 1 200); do\n"
-                           "    if [ -f \"$2.release\" ]; then\n"
-                           "        echo finished > \"$2.finished\"\n"
+                           "    if [ -f \"$game.release\" ]; then\n"
+                           "        echo finished > \"$game.finished\"\n"
                            "        exit 23\n"
                            "    fi\n"
                            "    sleep .05\n"
@@ -98,7 +109,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::ofstream(configDir / "retroz.cfg")
-        << "[paths]\ncores=" << coreDir.string() << "\neden=" << fake.string()
+        << "[paths]\ncores=" << coreDir.string() << "\n" << pathKey << "=" << fake.string()
         << "\nsaves=" << (work / "saves").string() << "\n"
         << "[gui]\nfrontend=zsnes\n"; // library_session.cpp has the library's side
 
@@ -107,10 +118,12 @@ int main(int argc, char** argv) {
     const auto sink = retroz::log::addSink([&](auto, std::string_view message) {
         if (message.starts_with("Core: retroZ Test Core")) ++coreLoads;
         if (message == "State Loading -> Running (loaded)") started = true;
-        if (message.starts_with("Launched Eden for")) ++launches;
-        if (message == "State Running -> PausedGUI (Eden launched)") paused = true;
+        if (message.starts_with(std::string("Launched ") + std::string(emulator) + " for")) ++launches;
+        if (message == std::string("State Running -> PausedGUI (") + std::string(emulator) + " launched)") {
+            paused = true;
+        }
         if (message == "State PausedGUI -> Running (resume)") ++resumes;
-        if (message == "Eden exited with status 23") exited = true;
+        if (message == std::string(emulator) + " exited with status 23") exited = true;
     });
     std::atomic<bool> passed{};
     const auto titleUtf8 = retroz::platform::pathToUtf8(title);
@@ -158,8 +171,8 @@ int main(int argc, char** argv) {
     const retroz::library::History history(configDir / "history.txt");
     const auto played = history.get({"nes", rom});
     const bool kept = played.lastPlayed > 0 && played.seconds >= 1 && played.seconds < 20 &&
-                      history.get({"switch", title}).lastPlayed > 0 &&
-                      history.get({"switch", detachedTitle}).lastPlayed > 0;
+                      history.get({console, title}).lastPlayed > 0 &&
+                      history.get({console, detachedTitle}).lastPlayed > 0;
     if (passed && !kept) std::cerr << "The games' play history wasn't kept\n";
     // App and SDL have shut down. The second Eden must still be able to finish on its own.
     std::ofstream(detachedUtf8 + ".release").put('\n');

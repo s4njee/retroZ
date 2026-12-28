@@ -10,7 +10,7 @@
 namespace retroz::library::ui {
 
 std::span<const Console> consoles() {
-    static constexpr std::array<Console, 29> kConsoles = {{
+    static constexpr std::array<Console, 31> kConsoles = {{
         {"arcade", "Arcade", Icon::Arcade, 0, false},
         {"atari2600", "Atari 2600", Icon::Atari2600, 1977, false},
         {"nes", "NES", Icon::Nes, 1983, false},
@@ -26,6 +26,7 @@ std::span<const Console> consoles() {
         {"saturn", "Sega Saturn", Icon::Saturn, 1994, false},
         {"n64", "Nintendo 64", Icon::N64, 1996, false},
         {"dreamcast", "Sega Dreamcast", Icon::Dreamcast, 1998, false},
+        {"ps2", "PlayStation 2", Icon::PlayStation2, 2000, false},
         {"gamecube", "GameCube", Icon::GameCube, 2001, false},
         {"wii", "Wii", Icon::Wii, 2006, false},
         {"wiiu", "Wii U", Icon::WiiU, 2012, false},
@@ -40,6 +41,7 @@ std::span<const Console> consoles() {
         {"gba", "Game Boy Advance", Icon::GameBoyAdvance, 2001, true},
         {"nds", "Nintendo DS", Icon::Ds, 2004, true},
         {"psp", "PSP", Icon::Psp, 2004, true},
+        {"3ds", "Nintendo 3DS", Icon::Nintendo3ds, 2011, true},
     }};
     return kConsoles;
 }

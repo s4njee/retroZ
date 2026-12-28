@@ -72,6 +72,12 @@ const std::vector<System>& table() {
          {"mednafen_saturn", "kronos"}},
         {SystemId::Dreamcast, "Sega Dreamcast", "dreamcast", {"gdi", "cdi", "chd", "cue", "m3u"},
          {"flycast"}},
+        {SystemId::PS2,
+         "PlayStation 2",
+         "ps2",
+         {"iso", "chd", "cue", "bin", "m3u", "zso"},
+         platform::arm64() ? std::vector<std::string_view>{"armsx2", "pcsx2"}
+                           : std::vector<std::string_view>{"pcsx2", "armsx2"}},
         {SystemId::PCE, "PC Engine / TurboGrafx-16", "pce", {"pce", "sgx"}, {"mednafen_pce"}},
         {SystemId::PCECD,
          "PC Engine CD / TurboGrafx-CD",
@@ -89,6 +95,11 @@ const std::vector<System>& table() {
         {SystemId::Atari7800, "Atari 7800", "atari7800", {"a78", "bin"}, {"prosystem"}},
         {SystemId::Lynx, "Atari Lynx", "lynx", {"lnx", "lyx"}, {"handy"}},
         {SystemId::Arcade, "Arcade", "arcade", {}, {"fbneo"}},
+        {SystemId::N3DS,
+         "Nintendo 3DS",
+         "3ds",
+         {"3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx"},
+         {"azahar"}},
     };
     return systems;
 }
@@ -196,21 +207,65 @@ std::optional<IsoRoot> isoRoot(std::span<const std::uint8_t> b) {
                    std::min<std::size_t>(length, kHeaderBytes)};
 }
 
-bool pspIsoDirectory(std::span<const std::uint8_t> root) {
+std::optional<IsoRoot> isoEntry(std::span<const std::uint8_t> root, std::string_view name,
+                                bool directory = false) {
     for (std::size_t pos = 0; pos < root.size();) {
         const auto length = root[pos];
         if (!length) {
             pos = (pos / kIsoSector + 1) * kIsoSector;
             continue;
         }
-        if (length < 34 || length > root.size() - pos) return false;
+        if (length < 34 || length > root.size() - pos) return std::nullopt;
         const auto record = root.subspan(pos, length);
-        if (record[32] == 8 && (record[25] & 2) && matches(record, 33, "PSP_GAME")) return true;
-        if (record[32] == 14 && !(record[25] & 2) && matches(record, 33, "UMD_DATA.BIN;1"))
-            return true;
+        if (record[32] == name.size() && ((record[25] & 2) != 0) == directory &&
+            matches(record, 33, name)) {
+            return IsoRoot{std::uint64_t{le32(record, 2)} * kIsoSector, le32(record, 10)};
+        }
         pos += length;
     }
+    return std::nullopt;
+}
+
+bool pspIsoDirectory(std::span<const std::uint8_t> root) {
+    return isoEntry(root, "PSP_GAME", true) || isoEntry(root, "UMD_DATA.BIN;1");
+}
+
+std::optional<IsoRoot> ps2BootFile(std::span<const std::uint8_t> root) {
+    if (auto entry = isoEntry(root, "SYSTEM.CNF;1")) return entry;
+    return isoEntry(root, "SYSTEM.CNF");
+}
+
+bool ps2BootConfig(std::span<const std::uint8_t> data) {
+    std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+    while (!text.empty()) {
+        const auto newline = std::min(text.find('\n'), text.size());
+        const auto line = text.substr(0, newline);
+        text.remove_prefix(std::min(newline + 1, text.size()));
+        const auto start = line.find_first_not_of(" \t");
+        const auto equal = line.find('=');
+        if (start == std::string_view::npos || equal == std::string_view::npos || equal <= start) {
+            continue;
+        }
+        const auto last = line.find_last_not_of(" \t", equal - 1);
+        auto value = line.substr(equal + 1);
+        const auto first = value.find_first_not_of(" \t");
+        if (first == std::string_view::npos) continue;
+        value.remove_prefix(first);
+        if (line.substr(start, last - start + 1) == "BOOT2" && value.starts_with("cdrom0:")) {
+            return true;
+        }
+    }
     return false;
+}
+
+bool ps2Iso(std::span<const std::uint8_t> header) {
+    const auto root = isoRoot(header);
+    if (!root || root->offset >= header.size()) return false;
+    const auto at = static_cast<std::size_t>(root->offset);
+    const auto config = ps2BootFile(header.subspan(at, std::min(root->size, header.size() - at)));
+    if (!config || config->offset >= header.size()) return false;
+    const auto start = static_cast<std::size_t>(config->offset);
+    return ps2BootConfig(header.subspan(start, std::min(config->size, header.size() - start)));
 }
 
 bool pspIso(std::span<const std::uint8_t> b) {
@@ -320,6 +375,7 @@ std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> b) {
     // CISO: a 32 KB block map, then the disc's first block.
     if (matches(b, 0, "CISO")) return discAt(b, 0x8000);
     if (matches(b, 0, "WBFS")) return SystemId::Wii;
+    if (ps2Iso(b)) return SystemId::PS2;
     if (pspIso(b) || pspPbp(b) || pspElf(b)) return SystemId::PSP;
     // A PlayStation disc (the same checks as sniffExtension's).
     if (sniffExtension(b) == "iso") return SystemId::PSX;
@@ -385,6 +441,7 @@ std::size_t readTrack(DiscTrack& track, std::uint64_t offset, std::span<std::uin
 const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header) {
     if (extension == "bin") {
         if (segaCdRegion(header)) return forId(SystemId::SegaCD);
+        if (ps2Iso(header)) return forId(SystemId::PS2);
         const auto sniffed = sniffExtension(header);
         return sniffed.empty() ? nullptr : systemFor(sniffed, header);
     }
@@ -412,13 +469,23 @@ Identified identify(std::string_view extension, const ReadAt& read) {
     if (extension != "iso" && extension != "chd" && extension != "cue") {
         return {found ? found : candidates.front(), {}, region};
     }
-    // A PSP disc may show itself only by the files in its root directory.
-    const auto psp = std::ranges::find(candidates, SystemId::PSP, &System::id);
-    if (psp != candidates.end() && (!found || found->id == SystemId::PSX)) {
+    // A PS2 disc's BOOT2 entry distinguishes it from a PlayStation CD. PSP discs can
+    // sometimes be identified only by their root directory.
+    if (!found || found->id == SystemId::PSX) {
         if (const auto root = isoRoot(header)) {
             std::vector<std::uint8_t> directory(root->size);
             directory.resize(read(root->offset, directory));
-            if (pspIsoDirectory(directory)) found = *psp;
+            const auto ps2 = std::ranges::find(candidates, SystemId::PS2, &System::id);
+            if (ps2 != candidates.end()) {
+                if (const auto config = ps2BootFile(directory)) {
+                    std::array<std::uint8_t, 4096> text{};
+                    const auto section = std::span(text).first(std::min(config->size, text.size()));
+                    if (ps2BootConfig(section.first(read(config->offset, section)))) found = *ps2;
+                }
+            }
+            const auto psp = std::ranges::find(candidates, SystemId::PSP, &System::id);
+            if ((!found || found->id == SystemId::PSX) && psp != candidates.end() &&
+                pspIsoDirectory(directory)) found = *psp;
         }
     }
     if (found) return {found, {}, region};
@@ -465,7 +532,7 @@ bool System::handheld() const {
     return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA ||
            id == SystemId::NDS || id == SystemId::PSP || id == SystemId::GameGear ||
            id == SystemId::NGP || id == SystemId::WonderSwan || id == SystemId::VirtualBoy ||
-           id == SystemId::Lynx;
+           id == SystemId::Lynx || id == SystemId::N3DS;
 }
 
 std::filesystem::path System::dataSubdirectory() const {
@@ -481,7 +548,7 @@ const System* forId(SystemId id) {
 }
 
 std::span<const std::string_view> internalResolutionOptionKeys() {
-    static constexpr std::array<std::string_view, 7> kKeys{
+    static constexpr std::array<std::string_view, 8> kKeys{
         "reicast_internal_resolution",     // Flycast
         "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
         "swanstation_GPU_ResolutionScale",   // SwanStation
@@ -489,11 +556,15 @@ std::span<const std::string_view> internalResolutionOptionKeys() {
         "mupen64plus-EnableNativeResFactor", // Mupen64Plus-Next (GLideN64): 0 is off
         "ppsspp_internal_resolution",        // PPSSPP: 480x272 and integer multiples
         "cemu_internal_resolution",          // Cemu: 0.25x..3x of the game's own
+        "citra_resolution_factor",          // Azahar
     };
     return kKeys;
 }
 
-bool canUseVulkan(std::string_view libraryName) { return libraryName == "dolphin-emu"; }
+bool canUseVulkan(std::string_view libraryName) {
+    return libraryName == "dolphin-emu" || libraryName == "ARMSX2" || libraryName == "LRPS2" ||
+           libraryName == "PCSX2";
+}
 
 std::span<const OptionDefault> optionDefaults(std::string_view libraryName, platform::Os os) {
     // The game waits for melonDS's render thread in every frame. When a Mac is busy with other
@@ -526,13 +597,16 @@ bool isSwitchExtension(std::string_view extension) {
 }
 
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
+    if (matches(bytes, 0, "3DSX")) return "3dsx";
+    if (matches(bytes, 0x100, "NCSD")) return "3ds";
+    if (matches(bytes, 0x100, "NCCH")) return "cxi";
     if (segaCdRegion(bytes)) return "iso";
     if (bytes.size() >= 128 && bytes[0] != 0 && matches(bytes, 1, "ATARI7800")) return "a78";
     if (bytes.size() >= 64 && bytes[8] == 1 && bytes[9] == 0 && matches(bytes, 0, "LYNX"))
         return "lnx";
     if (pspElf(bytes)) return "prx"; // unique PSP mapping when the file has no known extension
     if (pspPbp(bytes)) return "pbp";
-    if (pspIso(bytes)) return "iso";
+    if (pspIso(bytes) || ps2Iso(bytes)) return "iso";
     if (matches(bytes, 0, "NES\x1A")) return "nes";
     if (matches(bytes, 0, "FDS\x1A")) return "fds";
     if (matches(bytes, 0, "UNIF")) return "unif";
@@ -622,6 +696,8 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "DeSmuME") return "GPLV2";
     if (libraryName == "PPSSPP") return "GPLV2";
     if (libraryName == "Cemu") return "MPLV2";
+    if (libraryName == "Azahar") return "GPLV2+";
+    if (libraryName == "ARMSX2" || libraryName == "LRPS2" || libraryName == "PCSX2") return "GPLV3";
     if (libraryName == "Beetle Saturn" || libraryName == "Kronos" || libraryName == "Flycast")
         return "GPLV2";
     if (libraryName == "Beetle NeoPop" || libraryName == "Beetle WonderSwan" ||
@@ -640,12 +716,15 @@ std::string coreFileName(std::string_view coreBaseName, platform::Os os) {
 
 std::optional<std::filesystem::path> findCore(std::span<const std::string_view> cores,
                                               std::span<const std::filesystem::path> searchPaths,
-                                              platform::Os os) {
+                                              platform::Os os,
+                                              const std::function<bool(const std::filesystem::path&)>& usable) {
     for (const auto& dir : searchPaths) {
         for (std::string_view core : cores) {
             auto candidate = dir / coreFileName(core, os);
             std::error_code ec;
-            if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
+            if (std::filesystem::is_regular_file(candidate, ec) && (!usable || usable(candidate))) {
+                return candidate;
+            }
         }
     }
     return std::nullopt;

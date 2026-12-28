@@ -154,7 +154,7 @@ add_library(retroz_lib STATIC
     src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
-    src/platform/Eden.cpp
+    src/platform/ExternalLauncher.cpp
     src/platform/Https.cpp
     src/platform/Signatures.cpp
     src/platform/Platform.cpp

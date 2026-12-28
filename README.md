@@ -6,7 +6,7 @@
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
 NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari
-2600, Atari 7800, Atari Lynx, Saturn, Dreamcast and FinalBurn Neo arcade games behind the blue ZSNES GUI. Switch games open separately in Eden.
+2600, Atari 7800, Atari Lynx, Saturn, Dreamcast, PlayStation 2, Nintendo 3DS and FinalBurn Neo arcade games behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -120,6 +120,8 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
 | Saturn | `.cue` `.chd` `.iso` `.bin` `.m3u` | **mednafen_saturn** (Beetle Saturn) | `kronos` on Linux and Windows | `sega_101.bin` or `mpr-17933.bin` |
 | Dreamcast | `.gdi` `.cdi` `.chd` | **flycast** | — | built-in replacement, optional `dc/dc_boot.bin` and `dc/dc_flash.bin` |
+| PlayStation 2 | `.iso` `.chd` `.bin` `.zso` `.m3u` | optional LRPS2 (x86-64) or ARMSX2 (ARM64) | installed PCSX2 app | PS2 BIOS |
+| Nintendo 3DS | `.3ds` `.cci` `.cxi` `.3dsx` | optional Azahar libretro core | installed Azahar app | game-specific system files |
 | PC Engine / TurboGrafx-16, SuperGrafx | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
 | PC Engine CD / TurboGrafx-CD | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
 | Neo Geo Pocket / Color | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |

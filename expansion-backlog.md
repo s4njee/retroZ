@@ -382,32 +382,43 @@ ZSNES recorded input movies (`.zmv`) and dumped video. retroZ implements both th
 - [x] The dump can include the video filter or shader preset.
 
 The test core also verifies replayed controller values, audio samples and chapter seeks.
-The macOS test passed with all 22 game fixtures. A 600-frame AVI checked with `ffprobe`
+The macOS and native Linux ARM64 tests passed with all 22 game fixtures. A 600-frame AVI checked with `ffprobe`
 contained 600 lossless 256×224 frames at 60 Hz and 320,400 stereo samples at 32,040 Hz,
 for 10 seconds. FinalBurn Neo movie playback still needs a complete player-owned set.
 
 ## X12 — More launched emulators
 
-Eden runs outside retroZ: `src/platform/Eden.cpp` finds it, hands the file over and waits.
+Eden runs outside retroZ through `src/platform/ExternalLauncher.cpp`.
 Other systems have no usable libretro core but a good standalone emulator, and can use the
 same seam.
 
 **SX12.1** As a developer, I want the Eden launcher to be a general one.
-- [ ] `platform/Eden` becomes a table-driven external launcher: for each emulator, how to
+- [x] `platform/Eden` becomes a table-driven external launcher: for each emulator, how to
       find it, its arguments, its file types and its install message. Eden's tests keep
       passing against the new code with the fake executable.
 
 **SX12.2** As a player, I want PlayStation 2 and 3DS games to open from LOAD GAME.
-- [ ] PCSX2 for PlayStation 2 discs (recognized through SX2.1) and Azahar for 3DS (`.3ds`
-      `.cci` `.cxi`). Before building either, check whether a maintained libretro core
-      exists at the time; in-window play is better than a launcher when it's available.
-- [ ] Each is found if installed (PATH, Flatpak, the usual app folders); retroZ installs
+- [x] PS2 discs are recognized by `BOOT2` in `SYSTEM.CNF`, including when the config is beyond
+      the initial header read. Prefer an installed, loadable LRPS2 or ARMSX2 core, with
+      PCSX2 as the fallback. Prefer the maintained Azahar core for 3DS, with standalone
+      Azahar as the fallback. [LRPS2](https://docs.libretro.com/library/lrps2/) ·
+      [ARMSX2](https://docs.libretro.com/library/armsx2/) · [Azahar](https://docs.libretro.com/library/azahar/)
+- [x] Each is found if installed (PATH, Flatpak, the usual app folders); retroZ installs
       nothing and touches none of their data.
-- [ ] retroZ's game keeps its state while the other emulator runs, as with Eden.
+- [x] retroZ's game keeps its state while the other emulator runs, as with Eden.
 
 **SX12.3** As a player on Windows, I want Switch games to launch too.
-- [ ] `tools/install-eden.py` and the launcher work on Windows (plan-eden.md lists this as a
-      future decision), with the smoke test's homebrew NRO.
+- [x] Windows x86-64 launcher lookup and the installer use Eden's verified release ZIP.
+- [ ] Run the Windows launcher with the smoke test's original homebrew NRO on native Windows.
+
+Azahar 2127.1.1 ran the original `loop.3dsx` for 120 frames through Vulkan on Apple Silicon.
+The macOS fake-emulator tests checked argument passing, pause, resume and process lifetime
+for all three standalone emulators. The published macOS ARMSX2 nightly links to libraries
+at build-machine paths, so the launcher skips that unloadable build. Booting a PS2 game in
+LRPS2 or ARMSX2 still needs a usable core build and a player-provided BIOS. The Eden 0.2.1
+ZIP's checksum, executable and licenses were verified.
+The Windows executable timed out under Wine on the Apple Silicon test host, before a
+guest boot could be verified.
 
 ## X13 — Vulkan rendering
 

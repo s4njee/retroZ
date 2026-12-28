@@ -250,16 +250,17 @@ TEST_CASE("a .chd opens in the system its disc is for") {
     // Guess PC Engine CD only for readable data. A broken CHD keeps PlayStation first.
     const auto unclaimed = check(makeCdChd(makeIso(DiscKind::Unknown), "cdzl"));
     CHECK(unclaimed.system->id == PCECD);
-    REQUIRE(unclaimed.choices.size() == 6);
+    REQUIRE(unclaimed.choices.size() == 7);
     CHECK(unclaimed.choices[0]->id == PCECD);
     CHECK(unclaimed.choices[1]->id == PSX);
     CHECK(unclaimed.choices[2]->id == PSP);
     CHECK(unclaimed.choices[3]->id == SegaCD);
     CHECK(unclaimed.choices[4]->id == Saturn);
     CHECK(unclaimed.choices[5]->id == Dreamcast);
+    CHECK(unclaimed.choices[6]->id == PS2);
     const auto broken = check(Bytes(1000));
     CHECK(broken.system->id == PSX);
-    REQUIRE(broken.choices.size() == 6);
+    REQUIRE(broken.choices.size() == 7);
     CHECK(broken.choices.back()->id == PCECD);
 }
 
@@ -270,10 +271,10 @@ TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that 
     retroz::emu::ContentSelection selection;
     REQUIRE(retroz::emu::detectContent(dir / "Disc.iso", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PCECD);
-    CHECK(selection.choices.size() == 6);
+    CHECK(selection.choices.size() == 7);
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
-    CHECK(selection.choices.size() == 4); // PSP and the bundled Beetle PCE don't take playlists
+    CHECK(selection.choices.size() == 5); // PSP and the bundled Beetle PCE don't take playlists
     write(dir / "Disc.iso", makeIso(DiscKind::PlayStation));
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
     CHECK(selection.choices.empty());
@@ -284,7 +285,7 @@ TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that 
     write(dir / "Chd.m3u", retroz::test::bytes("Disc.chd\n"));
     REQUIRE(retroz::emu::detectContent(dir / "Chd.m3u", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
-    REQUIRE(selection.choices.size() == 4);
+    REQUIRE(selection.choices.size() == 5);
     CHECK(selection.choices[1]->id == systems::SystemId::SegaCD);
 }
 
@@ -298,12 +299,13 @@ TEST_CASE("an unclaimed cue offers PC Engine CD before PlayStation and Sega CD")
     REQUIRE(retroz::emu::detectContent(dir / "Disc.cue", selection).empty());
     REQUIRE(selection.system);
     CHECK(selection.system->id == PCECD);
-    REQUIRE(selection.choices.size() == 5);
+    REQUIRE(selection.choices.size() == 6);
     CHECK(selection.choices[0]->id == PCECD);
     CHECK(selection.choices[1]->id == PSX);
     CHECK(selection.choices[2]->id == SegaCD);
     CHECK(selection.choices[3]->id == Saturn);
     CHECK(selection.choices[4]->id == Dreamcast);
+    CHECK(selection.choices[5]->id == PS2);
 }
 
 TEST_CASE("Saturn and Dreamcast discs are recognized by their first user sector") {

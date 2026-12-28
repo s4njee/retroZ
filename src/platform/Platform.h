@@ -29,6 +29,14 @@ constexpr Os currentOs() {
 #endif
 }
 
+constexpr bool arm64() {
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    return true;
+#else
+    return false;
+#endif
+}
+
 std::string_view osName(Os os);
 
 // ".dll", ".dylib" or ".so".

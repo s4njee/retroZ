@@ -159,12 +159,14 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
     target_include_directories(retroz_eden_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     retroz_set_warnings(retroz_eden_session)
     add_test(NAME eden_session COMMAND retroz_eden_session $<TARGET_FILE:retroz_testcore>)
+    add_test(NAME pcsx2_session COMMAND retroz_eden_session $<TARGET_FILE:retroz_testcore> ps2)
+    add_test(NAME azahar_session COMMAND retroz_eden_session $<TARGET_FILE:retroz_testcore> 3ds)
     if(APPLE)
         set(EDEN_TEST_VIDEO cocoa)
     else()
         set(EDEN_TEST_VIDEO offscreen)
     endif()
-    set_tests_properties(eden_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25
+    set_tests_properties(eden_session pcsx2_session azahar_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25
         ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
     # The library in the running app: starting, pausing, leaving and closing games.
     add_executable(retroz_library_session library_session.cpp)

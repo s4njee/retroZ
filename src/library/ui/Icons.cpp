@@ -80,6 +80,10 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     "M12 6a4 3 0 0 1 0 6a4 3 0 0 1 0-6",
     // Arcade: cabinet, control panel, and coin door
     "M6 3h12l-2 8 4 4v6H4v-6l4-4zM9 6h6l-1 5h-4zM4 15h16M9 13h.01M15 13h.01M11 18h2",
+    // PlayStation 2: vertical console with a disc slot and vents.
+    "M7 2h10v20H7zM10 3v18M13 6h2M13 9h2M13 15h2M13 18h2",
+    // Nintendo 3DS: two displays with a wider top screen and a circle pad.
+    "M3 3h18v8H3zM6 5.5h12M3 13h18v8H3zM9 15h6v4H9zM6 16h.01M18 17h.01",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

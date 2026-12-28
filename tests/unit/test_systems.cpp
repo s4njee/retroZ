@@ -277,6 +277,39 @@ TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") 
     CHECK(systems::sniffExtension(snes).empty());
 }
 
+TEST_CASE("PS2 boot config and Nintendo 3DS file types identify their systems") {
+    using enum systems::SystemId;
+    constexpr std::size_t sector = 2048;
+    constexpr std::size_t record = 19 * sector;
+    constexpr std::size_t boot = 58 * sector;
+    constexpr std::size_t rootRecord = 16 * sector + 156;
+    constexpr std::string_view config = "BOOT2 = cdrom0:\\RZTEST.ELF;1\r\nVER = 1.00\r\n";
+    std::vector<std::uint8_t> iso(64 * sector);
+    putText(iso, 16 * sector, "\x01" "CD001\x01");
+    iso[rootRecord] = 34;
+    iso[rootRecord + 25] = 2;
+    put32le(iso, rootRecord + 2, 19);
+    put32le(iso, rootRecord + 10, sector);
+    iso[record] = 46;
+    iso[record + 32] = 12;
+    putText(iso, record + 33, "SYSTEM.CNF;1");
+    put32le(iso, record + 2, 58);
+    put32le(iso, record + 10, static_cast<std::uint32_t>(config.size()));
+    putText(iso, boot, config);
+    CHECK(system("iso", iso)->id == PS2);
+    TempDir work;
+    const auto path = work / "PS2 original homebrew.iso";
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::identifyFile(path, "iso").system->id == PS2);
+    putText(iso, boot, "BOOT  = cdrom0:\\RZTEST.ELF;1\r\nVER = 1.00\r\n");
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::identifyFile(path, "iso").system->id != PS2);
+    CHECK(systems::forExtension("3ds")->id == N3DS);
+    CHECK(systems::forExtension("cci")->id == N3DS);
+    CHECK(systems::forExtension("cxi")->id == N3DS);
+    CHECK(systems::sniffExtension(bytes("3DSX")) == "3dsx");
+}
+
 TEST_CASE("core file names follow libretro naming per OS") {
     CHECK(systems::coreFileName("snes9x", Os::Linux) == "snes9x_libretro.so");
     CHECK(systems::coreFileName("snes9x", Os::Windows) == "snes9x_libretro.dll");
