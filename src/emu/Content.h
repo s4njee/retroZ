@@ -1,11 +1,13 @@
 #pragma once
 
+#include "emu/Archive.h"
 #include "emu/Patch.h"
 #include "systems/Systems.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,13 +18,6 @@ namespace retroz::emu {
 // "sfc|smc|swc" -> {"sfc", "smc", "swc"} (lowercased).
 std::vector<std::string> splitExtensions(std::string_view list);
 
-// Names of the files inside a .zip held in memory, or nullopt if it is not a valid zip.
-std::optional<std::vector<std::string>> listZip(const std::vector<std::uint8_t>& zip);
-
-// Extracts one named entry from a .zip held in memory.
-std::optional<std::vector<std::uint8_t>> extractZip(const std::vector<std::uint8_t>& zip,
-                                                    std::string_view entryName);
-
 // The game selected for automatic launch. Keep the archive and member index so core loading
 // uses the same entry as detection, including in mixed-system archives.
 struct ContentSelection {
@@ -31,8 +26,8 @@ struct ContentSelection {
     // The systems a disc image could be for when no check recognized it (systems::Identified), for
     // the player to choose from. `system` is a guess then.
     std::vector<const systems::System*> choices;
-    std::optional<unsigned> zipIndex;
-    std::vector<std::uint8_t> zip;
+    std::shared_ptr<Archive> archive; // if the game is in one, with its number there
+    unsigned archiveIndex = 0;
 };
 
 std::string detectContent(const std::filesystem::path& path, ContentSelection& out);
@@ -43,7 +38,7 @@ inline constexpr std::string_view kUnsupportedFile = "Unsupported file";
 
 // A game ready to hand to retro_load_game.
 struct Content {
-    std::filesystem::path sourcePath;    // what the user opened (the .zip, for archives)
+    std::filesystem::path sourcePath;    // what the user opened (the archive, for a game in one)
     std::filesystem::path corePath;      // path given to the core (an extracted copy for archives
                                          // when the core needs a real file)
     std::string entryName;               // file inside the archive, empty otherwise
@@ -60,9 +55,9 @@ struct Content {
     bool patched() const { return patchStatus == PatchStatus::Applied; }
 };
 
-// Opens `path` for a core. Zips are looked into unless the core accepts zips itself: the first
-// entry for which `accepts(extension)` is true is used. If `needFullpath(extension)`, the core
-// will open the file itself, so archive entries are extracted into `tempDir`.
+// Opens `path` for a core. A .zip or .7z is looked into unless the core accepts it itself: the
+// first entry for which `accepts(extension)` is true is used. If `needFullpath(extension)`, the
+// core will open the file itself, so archive entries are extracted into `tempDir`.
 //
 // With `autoPatch`, an IPS, UPS or BPS patch for the game is applied in memory (Patch.h): one
 // next to `path` with the same name (Game.sfc + Game.bps; for an archive, the archive's or the

@@ -87,6 +87,17 @@ TEST_CASE("Load window: typing jumps, Enter loads and remembers the game") {
     CHECK(h.settings.recent.games[0].dir == roms.utf8());
 }
 
+TEST_CASE("Load window lists archives") {
+    RomFolder roms;
+    for (const char* name : {"Game.zip", "Game.7Z", "Game.rar"})
+        std::ofstream(roms.dir / name) << "x";
+    GuiHarness h;
+    h.settings.load.dir = roms.utf8();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    CHECK(loadScreen(h.g).listing().names.size() == 7); // not the .rar
+}
+
 TEST_CASE("Load window lists handheld ROMs and recognizable files with ambiguous names") {
     RomFolder roms;
     std::ofstream(roms.dir / "NES.bin", std::ios::binary) << "NES\x1A";

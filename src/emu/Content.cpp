@@ -4,8 +4,6 @@
 #include "util/File.h"
 #include "util/Log.h"
 
-#include <miniz.h>
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -19,54 +17,6 @@ namespace fs = std::filesystem;
 
 namespace retroz::emu {
 namespace {
-
-// RAII wrapper around a miniz reader over an in-memory archive.
-struct ZipReader {
-    mz_zip_archive zip{};
-    bool ok = false;
-
-    explicit ZipReader(const std::vector<std::uint8_t>& bytes) {
-        mz_zip_zero_struct(&zip);
-        ok = !bytes.empty() && mz_zip_reader_init_mem(&zip, bytes.data(), bytes.size(), 0);
-    }
-    ~ZipReader() {
-        if (ok) mz_zip_reader_end(&zip);
-    }
-    ZipReader(const ZipReader&) = delete;
-    ZipReader& operator=(const ZipReader&) = delete;
-
-    std::optional<std::string> name(mz_uint index) {
-        if (mz_zip_reader_is_file_a_directory(&zip, index)) return std::nullopt;
-        const mz_uint length = mz_zip_reader_get_filename(&zip, index, nullptr, 0);
-        if (length <= 1) return std::nullopt;
-        std::string name(length, '\0');
-        mz_zip_reader_get_filename(&zip, index, name.data(), length);
-        name.pop_back();
-        if (name.find('\0') != std::string::npos) return std::nullopt;
-        return name;
-    }
-
-    std::optional<std::vector<std::uint8_t>> extract(mz_uint index) {
-        std::size_t size = 0;
-        const std::unique_ptr<void, decltype(&mz_free)> data(
-            mz_zip_reader_extract_to_heap(&zip, index, &size, 0), &mz_free);
-        if (!data) return std::nullopt;
-        const auto* begin = static_cast<const std::uint8_t*>(data.get());
-        return std::vector<std::uint8_t>(begin, begin + size);
-    }
-
-    std::vector<std::uint8_t> header(mz_uint index) {
-        const std::unique_ptr<mz_zip_reader_extract_iter_state,
-                              decltype(&mz_zip_reader_extract_iter_free)>
-            entry(mz_zip_reader_extract_iter_new(&zip, index, 0), &mz_zip_reader_extract_iter_free);
-        if (!entry) return {};
-        std::vector<std::uint8_t> header(systems::kHeaderBytes);
-        const auto size =
-            mz_zip_reader_extract_iter_read(entry.get(), header.data(), header.size());
-        header.resize(size);
-        return header;
-    }
-};
 
 std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(),
@@ -127,9 +77,9 @@ std::string_view stemOf(std::string_view name) {
 }
 
 // A patch next to `source` named after it or after the archive member `entry`, else one inside
-// `zip` next to the member.
+// `archive` next to the member.
 std::optional<FoundPatch> findPatch(const fs::path& source, std::string_view entry,
-                                    ZipReader* zip) {
+                                    Archive* archive) {
     std::vector<fs::path> beside = patchCandidates(source);
     if (!entry.empty()) {
         const auto named = patchCandidates(
@@ -142,17 +92,16 @@ std::optional<FoundPatch> findPatch(const fs::path& source, std::string_view ent
         auto bytes = file::readAll(candidate);
         if (bytes) return FoundPatch{platform::pathToUtf8(candidate.filename()), std::move(*bytes)};
     }
-    if (!zip || entry.empty()) return std::nullopt;
+    if (!archive || entry.empty()) return std::nullopt;
     const auto dirEnd = entry.find_last_of("/\\");
     const std::string prefix(dirEnd == std::string_view::npos ? std::string_view{}
                                                               : entry.substr(0, dirEnd + 1));
-    const mz_uint count = mz_zip_reader_get_num_files(&zip->zip);
     for (const char* ext : {".bps", ".ups", ".ips"}) {
         const std::string wanted = lower(prefix + std::string(stemOf(entry)) + ext);
-        for (mz_uint i = 0; i < count; ++i) {
-            const auto name = zip->name(i);
+        for (unsigned i = 0; i < archive->count(); ++i) {
+            const auto name = archive->name(i);
             if (!name || lower(*name) != wanted) continue;
-            if (auto bytes = zip->extract(i)) {
+            if (auto bytes = archive->extract(i)) {
                 return FoundPatch{platform::pathToUtf8(source.filename()) + "/" + *name,
                                   std::move(*bytes)};
             }
@@ -195,27 +144,6 @@ std::vector<std::string> splitExtensions(std::string_view list) {
         list.remove_prefix(bar + 1);
     }
     return out;
-}
-
-std::optional<std::vector<std::string>> listZip(const std::vector<std::uint8_t>& bytes) {
-    ZipReader reader(bytes);
-    if (!reader.ok) return std::nullopt;
-    std::vector<std::string> names;
-    const mz_uint count = mz_zip_reader_get_num_files(&reader.zip);
-    for (mz_uint i = 0; i < count; ++i) {
-        if (auto name = reader.name(i)) names.push_back(std::move(*name));
-    }
-    return names;
-}
-
-std::optional<std::vector<std::uint8_t>> extractZip(const std::vector<std::uint8_t>& bytes,
-                                                    std::string_view entryName) {
-    ZipReader reader(bytes);
-    if (!reader.ok) return std::nullopt;
-    const std::string name(entryName);
-    const int index = mz_zip_reader_locate_file(&reader.zip, name.c_str(), nullptr, 0);
-    if (index < 0) return std::nullopt;
-    return reader.extract(static_cast<mz_uint>(index));
 }
 
 fs::path preferCueSheet(const fs::path& path) {
@@ -266,6 +194,39 @@ bool dolphinSystem(const systems::System* s) {
     return s && (s->id == systems::SystemId::GameCube || s->id == systems::SystemId::Wii);
 }
 
+// Why an archive, or a file in it, can't be read.
+std::string archiveError(const fs::path& path, Archive::Problem problem) {
+    const auto name = platform::pathToUtf8(path.filename());
+    if (problem == Archive::Problem::TooBig)
+        return std::format("{} is too big to open: extract it first", name);
+    if (problem == Archive::Problem::Unsupported)
+        return std::format("{} has a password or a compression retroZ can't read: extract it first",
+                           name);
+    return std::format("{} is damaged", name);
+}
+
+std::shared_ptr<Archive> openArchive(const fs::path& path, const std::string& extension,
+                                     std::string& error) {
+    std::error_code ec;
+    if (extension == "7z" && fs::file_size(path, ec) > Archive::kUnpackLimit && !ec) {
+        error = archiveError(path, Archive::Problem::TooBig); // don't read gigabytes to say so
+        return nullptr;
+    }
+    auto bytes = file::readAll(path);
+    if (!bytes) {
+        error = std::format("Could not read {}", platform::pathToUtf8(path));
+        return nullptr;
+    }
+    auto problem = Archive::Problem::None;
+    std::shared_ptr<Archive> archive = Archive::open(std::move(*bytes), extension, problem);
+    if (problem == Archive::Problem::Damaged) {
+        error = std::format("{} is not a valid {} file", platform::pathToUtf8(path), extension);
+    } else if (!archive) {
+        error = archiveError(path, problem);
+    }
+    return archive;
+}
+
 } // namespace
 
 std::string detectContent(const fs::path& path, ContentSelection& out) {
@@ -275,7 +236,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
     if (!fs::is_regular_file(path, ec)) {
         return std::format("File not found: {}", platform::pathToUtf8(path));
     }
-    if (extension != "zip") {
+    if (!isArchive(extension)) {
         out.extension = extension;
         auto identified = systemOf(path, extension);
         out.system = identified.system;
@@ -288,34 +249,39 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         return out.system ? std::string{} : std::string(kUnsupportedFile);
     }
 
-    auto zip = file::readAll(path);
-    if (!zip) return std::format("Could not read {}", platform::pathToUtf8(path));
-    ZipReader reader(*zip);
-    if (!reader.ok) return std::format("{} is not a valid zip file", platform::pathToUtf8(path));
-    const mz_uint count = mz_zip_reader_get_num_files(&reader.zip);
-    for (mz_uint i = 0; i < count; ++i) {
-        const auto name = reader.name(i);
-        if (!name || !mz_zip_reader_is_file_supported(&reader.zip, i)) continue;
+    std::string error;
+    auto archive = openArchive(path, extension, error);
+    if (!archive) return error;
+    const std::string_view advice = extension == "zip" ? "unzip it first" : "extract it first";
+    for (unsigned i = 0; i < archive->count(); ++i) {
+        const auto name = archive->name(i);
+        if (!name || !archive->supported(i)) continue;
         auto ext = file::extensionLower(platform::pathFromUtf8(*name));
         const auto* system = systems::forExtension(ext);
         if (!system || ext == "iso" || ext == "pbp" || ext == "elf") {
-            const auto header = reader.header(i);
+            const auto header = archive->header(i);
+            if (archive->problem() != Archive::Problem::None) {
+                // Perhaps the game: say so if no other file is one.
+                if (error.empty()) error = archiveError(path, archive->problem());
+                continue;
+            }
             if (!system) ext = systems::sniffExtension(header);
             system = systems::systemFor(ext, header);
         }
         if (system && system->id == systems::SystemId::PSP)
-            return "PSP games can't be opened from a .zip: unzip it first";
+            return std::format("PSP games can't be opened from a .{}: {}", extension, advice);
         if (dolphinSystem(system) ||
             (system && system->id == systems::SystemId::WiiU && ext != "rpx")) {
-            // A disc is gigabytes: unzipped into memory it would be too big to open.
-            return std::format("{} discs can't be opened from a .zip: unzip it first",
-                               system->name);
+            // A disc is gigabytes: unpacked into memory it would be too big to open.
+            return std::format("{} discs can't be opened from a .{}: {}", system->name, extension,
+                               advice);
         }
         if (system) {
-            out = {system, std::move(ext), {}, i, std::move(*zip)};
+            out = {system, std::move(ext), {}, std::move(archive), i};
             return {};
         }
     }
+    if (!error.empty()) return error;
     return std::string(kUnsupportedFile);
 }
 
@@ -333,12 +299,12 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) return std::format("File not found: {}", pathUtf8);
 
-    const bool isZip = out.extension == "zip";
-    const bool useMember = isZip && selection && selection->zipIndex && !blockExtract;
-    const bool extract = isZip && (useMember || (!blockExtract && !accepts("zip")));
+    const bool archived = isArchive(out.extension);
+    const bool useMember = archived && selection && selection->archive && !blockExtract;
+    const bool extract = archived && (useMember || (!blockExtract && !accepts(out.extension)));
     if (!extract) {
         const std::string original = out.extension;
-        if (selection && !selection->extension.empty() && !isZip) {
+        if (selection && !selection->extension.empty() && !archived) {
             out.extension = acceptedExtension(selection->extension, accepts);
         }
         if (out.extension.empty() || !accepts(out.extension)) {
@@ -361,10 +327,11 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         }
         const bool renamed = out.extension != original;
         const bool byPath = needFullpath(out.extension);
-        // Not a zip the core opens itself: a patch is for the game, not the archive.
-        const auto patch = autoPatch && !isZip && !discImage(original) && !discImage(out.extension)
-                               ? findPatch(path, {}, nullptr)
-                               : std::nullopt;
+        // Not an archive the core opens itself: a patch is for the game, not the archive.
+        const auto patch =
+            autoPatch && !archived && !discImage(original) && !discImage(out.extension)
+                ? findPatch(path, {}, nullptr)
+                : std::nullopt;
         if (byPath && !renamed && !patch) return {};
         std::error_code sizeEc;
         if (byPath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
@@ -385,20 +352,18 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         return {};
     }
 
-    const auto zip = useMember ? std::nullopt : file::readAll(path);
-    if (!useMember && !zip) return std::format("Could not read {}", pathUtf8);
-    ZipReader reader(useMember ? selection->zip : *zip);
-    if (!reader.ok) return std::format("{} is not a valid zip file", pathUtf8);
-    auto index = useMember ? selection->zipIndex : std::nullopt;
+    std::string error;
+    const auto archive = useMember ? selection->archive : openArchive(path, out.extension, error);
+    if (!archive) return error;
+    auto index = useMember ? std::optional(selection->archiveIndex) : std::nullopt;
     std::string ext = useMember ? acceptedExtension(selection->extension, accepts) : std::string{};
     if (useMember && ext.empty()) {
         return std::format("This core can't open .{} files", selection->extension);
     }
     if (!index) {
-        const mz_uint count = mz_zip_reader_get_num_files(&reader.zip);
-        for (mz_uint i = 0; i < count; ++i) {
-            const auto name = reader.name(i);
-            if (!name || !mz_zip_reader_is_file_supported(&reader.zip, i)) continue;
+        for (unsigned i = 0; i < archive->count(); ++i) {
+            const auto name = archive->name(i);
+            if (!name || !archive->supported(i)) continue;
             ext = acceptedExtension(file::extensionLower(platform::pathFromUtf8(*name)), accepts);
             if (!ext.empty()) {
                 index = i;
@@ -407,12 +372,17 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         }
     }
     if (!index) return std::format("No playable file found in {}", pathUtf8);
-    const auto entry = reader.name(*index);
+    const auto entry = archive->name(*index);
     if (!entry) return std::format("Could not find selected entry in {}", pathUtf8);
-    auto data = reader.extract(*index);
-    if (!data) return std::format("Could not extract {} from {}", *entry, pathUtf8);
+    auto data = archive->extract(*index);
+    if (!data) {
+        return archive->problem() == Archive::Problem::Damaged
+                   ? std::format("Could not extract {} from {}", *entry, pathUtf8)
+                   : archiveError(path, archive->problem());
+    }
     if (autoPatch && !discImage(ext)) {
-        if (const auto patch = findPatch(path, *entry, &reader)) applyFound(*patch, *data, out);
+        if (const auto patch = findPatch(path, *entry, archive.get()))
+            applyFound(*patch, *data, out);
     }
 
     out.entryName = *entry;

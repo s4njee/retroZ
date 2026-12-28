@@ -45,16 +45,6 @@ TEST_CASE("splitExtensions lowercases and skips empties") {
     CHECK(emu::splitExtensions("").empty());
 }
 
-TEST_CASE("listZip and extractZip round-trip") {
-    const auto zip = makeZip({{"readme.txt", "hi"}, {"roms/Game.SFC", "ROMDATA"}});
-    const auto names = emu::listZip(zip);
-    REQUIRE(names);
-    CHECK(*names == std::vector<std::string>{"readme.txt", "roms/Game.SFC"});
-    CHECK(*emu::extractZip(zip, "roms/Game.SFC") == bytes("ROMDATA"));
-    CHECK_FALSE(emu::extractZip(zip, "nope"));
-    CHECK_FALSE(emu::listZip(bytes("definitely not a zip")));
-}
-
 TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
     TempDir dir;
     const auto game = dir.path() / "PSP.CSO";

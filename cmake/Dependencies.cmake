@@ -6,6 +6,7 @@
 #   libretro Vendored API header (third_party/libretro).
 #   miniz    Vendored zip reader (third_party/miniz).
 #   libchdr  Vendored .chd disc image reader and its decoders (third_party/libchdr).
+#   lzma-sdk Vendored .7z archive reader (third_party/lzma-sdk).
 #   doctest  Vendored single header (third_party/doctest), used by tests/ only.
 
 include(FetchContent)
@@ -78,3 +79,18 @@ if(RETROZ_SANITIZE)
 endif()
 set_target_properties(retroz_chdr PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(retroz::chdr ALIAS retroz_chdr)
+
+# LZMA SDK's .7z archive reader (C). It takes LzmaDec.c and CpuArch.c from libchdr's copy of the
+# SDK: LzmaDec.c is the same file in both versions, and of CpuArch.c it only asks what the
+# processor can do.
+file(GLOB sevenzip_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/third_party/lzma-sdk/*.c")
+add_library(retroz_7z STATIC ${sevenzip_sources})
+target_include_directories(retroz_7z SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/third_party/lzma-sdk")
+target_link_libraries(retroz_7z PRIVATE retroz_chdr)
+target_compile_definitions(retroz_7z PRIVATE Z7_ST)
+if(RETROZ_SANITIZE)
+    # As for libchdr: AddressSanitizer stays on.
+    target_compile_options(retroz_7z PRIVATE -fno-sanitize=undefined)
+endif()
+set_target_properties(retroz_7z PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(retroz::7z ALIAS retroz_7z)

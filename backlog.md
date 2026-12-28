@@ -134,11 +134,15 @@ later (Sega CD, PC Engine CD, Saturn, Dreamcast) needs its own check there.
       `.chd` made by chdman. Files older than version 5 (2012) go to the list.*
 
 **SX2.2** As a player, I want `.7z` files to load like `.zip` files do.
-- [ ] `.7z` archives open in LOAD GAME and from the command line (LZMA SDK, public domain).
+- [x] `.7z` archives open in LOAD GAME and from the command line (LZMA SDK, public domain).
       Solid archives are unpacked once, to memory, up to a size limit; above it a message
-      says to extract the file.
-- [ ] Soft-patches inside or next to a `.7z` work as they do for `.zip`.
-- [ ] The archive reader is fuzzed. This also covers plan.md's S9.2.1 for archives.
+      says to extract the file. *The limit is 1 GB for a block of files packed together. LZMA,
+      LZMA2 and uncompressed archives open; one with a password, or packed with PPMd, BZip2 or
+      Deflate, gets a message too. As in a `.zip`, a `.cue` can't find its `.bin` in there.*
+- [x] Soft-patches inside or next to a `.7z` work as they do for `.zip`.
+- [x] The archive reader is fuzzed. This also covers plan.md's S9.2.1 for archives. *It found
+      two ways a damaged `.zip` could go wrong: retroZ could freeze while opening it, or load a
+      game made of whatever was in memory.*
 
 ## X3 — Sega 8- and 16-bit systems
 

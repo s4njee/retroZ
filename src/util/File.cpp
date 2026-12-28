@@ -12,6 +12,9 @@ namespace fs = std::filesystem;
 namespace retroz::file {
 
 std::optional<std::vector<std::uint8_t>> readAll(const fs::path& path) {
+    // Linux opens a folder as well, and gives it an enormous size.
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) return std::nullopt;
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
     const std::streamoff size = in.tellg();

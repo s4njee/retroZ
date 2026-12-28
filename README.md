@@ -65,7 +65,7 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 - 54 golden images (menus, windows, widgets, effects, fonts) are compared pixel for pixel in CI, so the GUI can't drift.
 
 **Playing**
-- Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA, DS and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` files.
+- Automatic system detection by extension and by ROM header (iNES, N64 byte orders, GBA, DS and GB logos, SNES headers, PlayStation ISO volumes), including inside `.zip` and `.7z` files.
 - Accurate pacing to the core's frame rate, dynamic audio rate control, vsync and adaptive sync.
 - Battery saves per system, per-game input bindings, a 10-game recent list, drag and drop.
 - IPS, UPS and BPS patches (translations, hacks) applied automatically when a game loads, without changing the file.
@@ -269,7 +269,7 @@ Mother 3 (Japan).gba
 Mother 3 (Japan).ups      <- applied when the game loads
 ```
 
-retroZ applies IPS, UPS and BPS patches in memory; the game file is never changed. If there are several, BPS is used first, then UPS, then IPS. A zipped game can have its patch next to the zip (named after the zip or after the game inside it) or inside the zip next to the game. A message when the game starts says whether the patch was applied. UPS and BPS patches carry the checksum of the ROM they were made for, so a patch for a different version of the game is refused, and the game loads unpatched ("BPS PATCH IS FOR ANOTHER ROM."); IPS patches can't be checked this way. A UPS or BPS patch made for a SNES ROM without a 512-byte copier header also applies to a dump that has one. Disc images aren't patched.
+retroZ applies IPS, UPS and BPS patches in memory; the game file is never changed. If there are several, BPS is used first, then UPS, then IPS. A game in a `.zip` or `.7z` can have its patch next to the archive (named after the archive or after the game inside it) or inside the archive next to the game. A message when the game starts says whether the patch was applied. UPS and BPS patches carry the checksum of the ROM they were made for, so a patch for a different version of the game is refused, and the game loads unpatched ("BPS PATCH IS FOR ANOTHER ROM."); IPS patches can't be checked this way. A UPS or BPS patch made for a SNES ROM without a 512-byte copier header also applies to a dump that has one. Disc images aren't patched.
 
 Turn it off with CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING (named as in ZSNES, though it covers all three formats).
 
@@ -312,7 +312,7 @@ CONFIG → PATHS moves the saves, states, snapshots, BIOS and cores folders. Eve
 | Graphics | OpenGL 3.3 core (4.1 core on macOS), loaded with a generated [glad2](https://github.com/Dav1dde/glad) loader; GLSL shaders embedded into the binary at build time |
 | Emulation | The [libretro API](https://github.com/libretro/libretro-common) (`libretro.h`), cores loaded with `dlopen`/`LoadLibrary`, including hardware-render, disc-control, rumble, core-options v2 and message interfaces |
 | GUI | ZSNES 1.51's GUI ported to C++: a 256×224 8-bit indexed canvas, ZSNES's palette and data tables (extracted from its source by [`tools/extract-zsnes-assets.py`](tools/extract-zsnes-assets.py)), uploaded as a texture each frame |
-| Archives | [miniz](https://github.com/richgel999/miniz) 3.1 for `.zip` ROMs and PNG output |
+| Archives | [miniz](https://github.com/richgel999/miniz) 3.1 for `.zip` ROMs and PNG output; the [LZMA SDK](https://github.com/ip7z/7zip) 26.00 for `.7z` ROMs |
 | Disc images | [libchdr](https://github.com/rtissera/libchdr), to see which system a `.chd` is for |
 | NTSC filter | [snes_ntsc](https://github.com/xyproto/zsnes/tree/1da57809be7753d0344524841143ab4e9a18cbae/src/video/snes_ntsc) 0.2.2 by Shay Green |
 | Build | CMake 3.25+ presets with Ninja; universal (arm64 + x86_64) binaries on macOS |
@@ -363,7 +363,7 @@ flowchart LR
 |---|---|
 | `src/app/` | Startup, the main loop and frame pacing, command line, and in-game behavior (hotkeys, slots, rewind, speed, cheats, discs) |
 | `src/libretro/` | Loading a core, resolving its symbols, core options |
-| `src/emu/` | A running game: the libretro callbacks, content loading (zip, cue sheets), battery saves, savestates, rewind, snapshots, cheats |
+| `src/emu/` | A running game: the libretro callbacks, content loading (zip, 7z, cue sheets), battery saves, savestates, rewind, snapshots, cheats |
 | `src/video/` | Software and hardware frames, the shader filter pipeline, viewport math and presentation |
 | `src/gui/` | The ZSNES GUI: canvas, palette, effects, menus, windows (`screens/`) and on-screen messages |
 | `src/input/` | Keyboard and gamepad bindings, analog shaping, rumble, hotkeys |

@@ -74,6 +74,7 @@ add_library(retroz_lib STATIC
     src/audio/MicrophoneCapture.cpp
     src/config/Ini.cpp
     src/config/Settings.cpp
+    src/emu/Archive.cpp
     src/emu/CheatCodes.cpp
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
@@ -150,7 +151,7 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz
-    retroz::chdr)
+    retroz::chdr retroz::7z)
 target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)

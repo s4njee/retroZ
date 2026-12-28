@@ -191,9 +191,10 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     const auto accepts = [&](std::string_view ext) {
         return std::ranges::find(extensions, ext) != extensions.end();
     };
-    if (selection && selection->zipIndex && coreOverride &&
-        (accepts("zip") || (!accepts(selection->extension) &&
-                            !accepts(systems::alternateExtension(selection->extension))))) {
+    if (selection && selection->archive && coreOverride &&
+        (accepts(selection->archive->extension()) ||
+         (!accepts(selection->extension) &&
+          !accepts(systems::alternateExtension(selection->extension))))) {
         selection = nullptr;
     }
     // Choosing PPSSPP for a disc image that no check recognizes (a damaged .chd, say) also

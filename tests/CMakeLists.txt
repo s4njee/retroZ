@@ -39,6 +39,7 @@ endforeach()
 # --- Unit and integration tests -----------------------------------------------------------
 add_executable(retroz_tests
     unit/main.cpp
+    unit/test_archive.cpp
     unit/test_bios.cpp
     unit/test_cheats.cpp
     unit/test_command_line.cpp
