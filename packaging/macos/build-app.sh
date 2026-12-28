@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Make a locally signed app from a macOS build linked with static SDL3.
+#
+# RETROZ_CORES_DIR can point to a folder of cores to bundle, with their licenses in
+# RETROZ_CORE_LICENSES_DIR (tools/fetch-cores.py writes both).
 set -euo pipefail
 
 if [[ $(uname -s) != Darwin || $# != 2 || $2 != *.app ]]; then
@@ -49,6 +52,15 @@ if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
         "$contents/Resources/librashader-MPL-2.0.txt"
     install -m 644 "$repo/third_party/librashader/README.md" \
         "$contents/Resources/librashader-source.md"
+fi
+if [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
+    mkdir -p "$contents/PlugIns/cores" "$contents/Resources/core-licenses"
+    for core in "$RETROZ_CORES_DIR"/*_libretro.dylib; do
+        install -m 755 "$core" "$contents/PlugIns/cores/"
+        codesign --force --sign - "$contents/PlugIns/cores/$(basename "$core")"
+    done
+    install -m 644 "${RETROZ_CORE_LICENSES_DIR:?the cores need their licenses}"/* \
+        "$contents/Resources/core-licenses/"
 fi
 version=$("$binary" --version | awk 'NR == 1 {print $2}')
 minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')

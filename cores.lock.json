@@ -2,6 +2,9 @@
   "comment": "Cores bundled with release builds. Read by tools/fetch-cores.py; see docs/packaging.md.",
   "version": 1,
   "sources": {
+    "macos-arm64": {
+      "latest": "https://buildbot.libretro.com/nightly/apple/osx/arm64/latest"
+    },
     "linux-x86_64": {
       "url": "https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/RetroArch_cores.7z",
       "sha256": "4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307",

@@ -9,7 +9,7 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64,
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
-[![Download](https://img.shields.io/badge/download-Linux%20AppImage-2c3c8c)](https://github.com/s4njee/retroZ/releases/tag/continuous)
+[![Download](https://img.shields.io/badge/download-Linux%20and%20macOS-2c3c8c)](https://github.com/s4njee/retroZ/releases/tag/continuous)
 [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
 <img src="docs/screenshots/gui-game-menu.png" width="768" alt="The ZSNES GAME menu over Chrono Trigger, paused">
@@ -116,7 +116,7 @@ Extract GameCube, Wii, Wii U and PSP games before opening them. BIOS files go in
 
 ### Bundled cores and licenses
 
-The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them.
+The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them. The macOS app has the same cores from libretro's nightly builds, since there are no stable ones for Apple Silicon; `Contents/Resources/core-licenses/CORES.md` in the app names the builds it has.
 
 | Core | License | Source |
 |---|---|---|
@@ -162,9 +162,25 @@ sha256sum -c retroZ-continuous-x86_64.AppImage.sha256
 - Nintendo DS games need the system's `libOpenGL.so.0`. If it's missing, install `libopengl0` (Ubuntu, Debian) or `libglvnd-opengl` (Fedora).
 - More cores: put any `*_libretro.so` in `~/.local/share/retroZ/retroZ/cores/`, or install your distribution's packages (on Arch: `libretro-snes9x`, `libretro-mesen`, `libretro-beetle-psx-hw`, …).
 
-### Windows and macOS
+### macOS (Apple Silicon)
 
-Packages are planned (a portable Windows `.zip` and a signed, notarized macOS `.dmg`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
+A `.zip` with `retroZ.app`, which has the default cores built in, for macOS 13.3 and later:
+
+1. Download [retroZ-continuous-macos-arm64.zip](https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-macos-arm64.zip), unpack it and move `retroZ.app` to your Applications folder.
+2. Open it. macOS says that it can't check the app, because retroZ isn't notarized by Apple yet. Choose **Done**, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. This is needed once.
+
+To check the download, compare it with the `.sha256` file published next to it:
+
+```bash
+curl -LO https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-macos-arm64.zip.sha256
+shasum -a 256 -c retroZ-continuous-macos-arm64.zip.sha256
+```
+
+On an Intel Mac, [build from source](#building-from-source).
+
+### Windows
+
+A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
 
 ## Getting started
 

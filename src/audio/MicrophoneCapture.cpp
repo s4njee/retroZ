@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_thread.h>
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,12 @@ void MicrophoneCapture::setActive(bool active) {
         const std::lock_guard lock(mutex_);
         if (std::exchange(wanted_, active) == active) return;
         failed_ = false;
-        if (active && !thread_.joinable()) thread_ = std::thread([this] { work(); });
+        if (active && !thread_.joinable()) {
+            thread_ = std::thread([this] {
+                work();
+                SDL_CleanupTLS(); // SDL only does this by itself for threads it made
+            });
+        }
     }
     changed_.notify_one();
 }

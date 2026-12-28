@@ -697,7 +697,7 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.1 Core acquisition (M)
 
 **S8.1.1** As a developer, I want a script that fetches pinned core builds so that releases are reproducible.
-- [x] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256. Linux x86_64 is pinned so far; Windows and macOS need entries in the lock file.
+- [x] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256. Linux x86_64 is pinned; for Apple Silicon Macs there are only nightly builds, so it takes the latest and records which. Windows needs an entry in the lock file.
 - [x] Versions and hashes are pinned in `cores.lock.json`: one buildbot stable archive (1.22.2), so the pin never moves.
 
 **S8.1.2** As a packager, I want cores built from source in CI eventually so that releases don't depend on nightlies.

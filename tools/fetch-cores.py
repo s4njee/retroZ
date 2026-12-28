@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Download the libretro cores pinned in cores.lock.json and verify them by SHA-256.
+"""Download the libretro cores listed in cores.lock.json and verify the pinned ones by SHA-256.
 
 Usage:
     python3 tools/fetch-cores.py --out DIR [--licenses DIR] [--platform linux-x86_64]
                                  [--cache DIR] [--lock cores.lock.json]
     python3 tools/fetch-cores.py --print-hashes [--platform linux-x86_64]
 
-The cores come from a fixed libretro buildbot release archive, so every run produces the
-same files. The archive is cached (by default in ~/.cache/retroz-cores, or $RETROZ_CORE_CACHE)
+For Linux the cores come from a fixed libretro buildbot release archive, so every run produces the
+same files. libretro has no such archive for macOS, only the latest nightly build of each core, so
+those can't be pinned: --licenses writes down which builds were taken, by date and SHA-256.
+The archive is cached (by default in ~/.cache/retroz-cores, or $RETROZ_CORE_CACHE)
 and checked against its pinned hash before use; each extracted core is checked again. Any
 mismatch stops the script with an error, and nothing unverified is written to --out.
 
@@ -22,6 +24,7 @@ Extracting a .7z archive needs the 7z, 7za or 7zz command (p7zip or 7-Zip).
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import platform
@@ -30,10 +33,13 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 USER_AGENT = "retroZ-fetch-cores/1"
+BIGGEST = 256 << 20  # more than any core
+MACH_O_ARM64 = b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
 
 
 def fail(message):
@@ -103,6 +109,31 @@ def extract(archive, member_dir, filenames, dest):
     return Path(dest) / member_dir
 
 
+def fetch_latest(base, filenames, dest):
+    """Puts the latest build of each core in dest; returns a line about each."""
+    built = []
+    for filename in filenames:
+        url = f"{base}/{filename}.zip"
+        print(f"fetch-cores: downloading {url}", file=sys.stderr)
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = response.read(BIGGEST + 1)
+                date = response.headers.get("Last-Modified", "date unknown")
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                entry = archive.getinfo(filename)
+                if len(data) > BIGGEST or entry.file_size > BIGGEST:
+                    fail(f"{url} is larger than a core should be")
+                core = archive.read(entry)
+        except (OSError, KeyError, zipfile.BadZipFile) as error:
+            fail(f"could not get {filename} from {url}: {error}")
+        if not core.startswith(MACH_O_ARM64) or b"retro_load_game" not in core:
+            fail(f"{url} doesn't hold a libretro core for Apple Silicon")
+        (Path(dest) / filename).write_bytes(core)
+        built.append(f"- `{filename}`: {date}, SHA-256 `{hashlib.sha256(core).hexdigest()}`")
+    return built
+
+
 def load_lock(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -112,7 +143,7 @@ def load_lock(path):
     return {}
 
 
-def write_licenses(lock, cores, cache, licenses_dir):
+def write_licenses(origin, cores, cache, licenses_dir):
     licenses_dir.mkdir(parents=True, exist_ok=True)
     lines = [
         "# Bundled libretro cores",
@@ -130,8 +161,18 @@ def write_licenses(lock, cores, cache, licenses_dir):
         download(info["url"], cached, info["sha256"])
         shutil.copyfile(cached, licenses_dir / f"{core['name']}.txt")
         lines.append(f"| {core['name']} | {core['license']} | {core['source']} |")
-    lines += ["", f"The binaries are taken unmodified from {lock['_source_url']}.", ""]
+    lines += ["", *origin, ""]
     (licenses_dir / "CORES.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def install(folder, filenames, out):
+    out.mkdir(parents=True, exist_ok=True)
+    for filename in filenames:
+        # Not over an old copy: macOS stops programs whose signed file changed in place.
+        (out / filename).unlink(missing_ok=True)
+        shutil.copyfile(folder / filename, out / filename)
+        (out / filename).chmod(0o755)
+        print(f"fetch-cores: {out / filename}", file=sys.stderr)
 
 
 def main():
@@ -154,10 +195,23 @@ def main():
     source = lock.get("sources", {}).get(args.platform)
     if not source:
         fail(f"cores.lock.json has no cores for platform '{args.platform}'")
-    lock["_source_url"] = source["url"]
     ext = library_extension(args.platform)
-    cores = [c for c in lock.get("cores", []) if args.print_hashes or args.platform in c["files"]]
+    latest = source.get("latest")
+    cores = [c for c in lock.get("cores", [])
+             if latest or args.print_hashes or args.platform in c["files"]]
     filenames = [f"{c['name']}_libretro{ext}" for c in cores]
+
+    if latest:
+        if args.print_hashes:
+            fail(f"the cores for {args.platform} aren't pinned")
+        with tempfile.TemporaryDirectory(prefix="retroz-cores-") as temp:
+            built = fetch_latest(latest, filenames, temp)
+            install(Path(temp), filenames, args.out)
+        if args.licenses:
+            write_licenses([f"The binaries are libretro's builds from {latest}. Only their "
+                            "signatures were replaced, to go into the app:", "", *built],
+                           cores, args.cache, args.licenses)
+        return
 
     archive = args.cache / f"{source['sha256']}{Path(source['url']).suffix}"
     download(source["url"], archive, source["sha256"])
@@ -181,14 +235,11 @@ def main():
             if actual != expected:
                 fail(f"{filename} has SHA-256 {actual}, expected {expected}")
 
-        args.out.mkdir(parents=True, exist_ok=True)
-        for filename in filenames:
-            shutil.copyfile(extracted / filename, args.out / filename)
-            (args.out / filename).chmod(0o755)
-            print(f"fetch-cores: {args.out / filename}", file=sys.stderr)
+        install(extracted, filenames, args.out)
 
     if args.licenses:
-        write_licenses(lock, cores, args.cache, args.licenses)
+        write_licenses([f"The binaries are taken unmodified from {source['url']}."], cores,
+                       args.cache, args.licenses)
 
 
 if __name__ == "__main__":

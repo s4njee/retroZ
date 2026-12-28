@@ -601,7 +601,7 @@ unsigned retroKeyForScancode(SDL_Scancode scancode) {
         return table;
     }();
     const auto index = static_cast<std::size_t>(scancode);
-    return index < keys.size() ? keys[index] : RETROK_UNKNOWN;
+    return index < keys.size() ? keys[index] : static_cast<unsigned>(RETROK_UNKNOWN);
 }
 
 std::uint16_t retroModifiers(SDL_Keymod mod) {

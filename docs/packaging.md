@@ -76,7 +76,37 @@ The smoke test makes five tiny loop-forever ROMs with `tools/make-test-roms.py` 
 Game Boy, GBA and DS, written from scratch), runs each headless for 120 frames, and checks that the
 core was loaded from inside the image. With a display it also opens the GUI for 60 frames.
 
-### CI and releases
+## macOS app
+
+The macOS release is `retroZ-<version>-macos-arm64.zip`, which holds `retroZ.app` for Apple Silicon
+Macs. One command builds, tests and packs it, in CI and on your own Mac:
+
+```bash
+packaging/macos/package.sh build/macos-package
+```
+
+It builds the `macos-release` preset with SDL3 linked statically and runs the test suite, then gets
+the cores and tries cheats on them. It builds the shader runtime with Rust
+(`SKIP_SHADER_RUNTIME=1` leaves that out), puts the app together with
+`packaging/macos/build-app.sh`, packs it, unpacks it again and runs
+`packaging/macos/smoke-test.sh` on what came out.
+
+| Path in the app | Contents |
+| --- | --- |
+| `Contents/MacOS/retroz` | The program |
+| `Contents/PlugIns/cores/` | The bundled cores. Cores in the player's data folder take priority. |
+| `Contents/Frameworks/` | The shader runtime |
+| `Contents/Resources/core-licenses/` | Each core's license, and `CORES.md` with the date and SHA-256 of each core |
+
+- **The cores aren't pinned.** libretro's stable releases have no Apple Silicon cores, only the
+  latest nightly build at a fixed address. `cores.lock.json` names that address, and two apps built
+  on different days can have different cores.
+- **The app isn't notarized.** It is signed for local use, so macOS asks the player to allow it in
+  System Settings. Notarizing needs a paid Apple Developer account
+  ([plan](../plan.md), E8.3).
+- **Dolphin, PPSSPP and Cemu** aren't in it. Their installers put them in the player's data folder.
+
+## CI and releases
 
 `.github/workflows/package.yml`:
 
@@ -84,13 +114,16 @@ core was loaded from inside the image. With a display it also opens the GUI for 
    as the `appimage` artifact.
 2. **Run on …**: runs the smoke test on Ubuntu 24.04, Debian 12, Fedora and Arch containers
    with Xvfb and Mesa.
-3. **Publish** (pushes only):
+3. **macOS app**: builds and tests as above on an Apple Silicon runner, and uploads the `.zip` and
+   its `.sha256` as the `macos-app` artifact.
+4. **Publish** (pushes only, once all of these pass):
    - on `main`, replaces the files of the `continuous` prerelease, so the latest development
      build is always at
-     `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`;
+     `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`
+     and `retroZ-continuous-macos-arm64.zip` beside it;
    - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
 
-Pull requests run steps 1 and 2 only.
+Pull requests run steps 1 to 3 only.
 
 ## Cemu (Wii U)
 
