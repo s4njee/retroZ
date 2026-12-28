@@ -77,6 +77,21 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
 | `[disc_systems] disc0`, `disc1`... | none | The system chosen for a disc image that doesn't show which one it is for: a system (`psx`, `psp`, `gamecube` or `wii`), a space and the file's full path. Delete a line while retroZ is closed to be asked again |
 
+## Core options
+
+Each core's own options are in a section named after it, such as `[core dolphin-emu]`, with the
+core's keys and values. CONFIG → CORE OPTS changes them, and so does CONFIG → VIDEO → 3D. One key
+there is retroZ's own:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `[core dolphin-emu] retroz_renderer` | `vulkan` | What draws GameCube and Wii games: `vulkan` or `opengl`. Only used on macOS with MoltenVK installed (`brew install molten-vk`); anywhere else, and where Vulkan doesn't work, it is OpenGL. Read when a game loads |
+
+On macOS retroZ starts melonDS DS with `melonds_threaded_renderer = disabled` instead of the core's
+`enabled`. The game waits for that thread in every frame, which makes it stutter while the Mac is
+busy with other work. If a DS game is too slow all the time, turn "Threaded Software Renderer" back
+on in CONFIG → CORE OPTS.
+
 ## Eden
 
 `[paths] eden` is the optional absolute path to the standalone Eden executable or, on macOS,

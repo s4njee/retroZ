@@ -22,7 +22,8 @@ public:
         std::vector<std::string> values;
         std::vector<std::string> labels; // each value's label, or empty (v1 and v2 options)
         std::string defaultValue;
-        std::string value; // current
+        std::string value;       // current
+        std::string loadedValue; // what it was when the game was loaded
 
         // What to show for a value: its label if it has one, else the value itself.
         std::string_view label(std::string_view of) const;
@@ -39,6 +40,12 @@ public:
     void setFromVariables(const retro_variable* vars);                 // v0, NULL-key terminated
     void setFromDefinitions(const retro_core_option_definition* defs); // v1
     void setFromV2(const retro_core_options_v2& options);              // v2
+
+    // Puts an option of the frontend's own before the core's, unless it is there already.
+    void add(Option option);
+
+    // The game is loaded: the core has read the options it reads only then.
+    void markLoaded();
 
     // For GET_VARIABLE. The returned pointer stays valid until the options are redeclared.
     const char* get(std::string_view key) const;

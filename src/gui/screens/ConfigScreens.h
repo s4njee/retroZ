@@ -89,6 +89,10 @@ public:
     int cursor() const { return cursor_; }
 
 private:
+    void draw3d(Gui& gui, Painter& p);
+    void step3d(Gui& gui, int direction);
+    void click3d(Gui& gui, int x, int y);
+    void key3d(Gui& gui, GuiKey key);
     void drawResolution(Gui& gui, Painter& p);
     void clickResolution(Gui& gui, int x, int y);
     void stepResolution(Gui& gui, int direction);
@@ -109,10 +113,12 @@ private:
     int paramView_ = 0;
     bool browseShaders_ = false;
 
-    int tab_ = 0;     // MODES, FILTERS, 3D and SHADER
-    int resView_ = 0; // the 3D tab's first visible choice
-    int cursor_ = 0;  // GUIcurrentvideocursloc
-    int view_ = 0;    // GUIcurrentvideoviewloc
+    int tab_ = 0;      // MODES, FILTERS, 3D and SHADER
+    int resView_ = 0;  // the 3D tab's first visible choice
+    int cursor3d_ = 0; // the same tab's list of settings, for a core with many
+    int view3d_ = 0;
+    int cursor_ = 0; // GUIcurrentvideocursloc
+    int view_ = 0;   // GUIcurrentvideoviewloc
 };
 
 class CoreOptionsScreen final : public Screen {

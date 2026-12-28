@@ -304,3 +304,12 @@ TEST_CASE("findCore prefers the first directory, then the preferred core in that
     REQUIRE(retroz::file::writeAtomic(a / "snes9x_libretro.so", {}).empty());
     CHECK(*systems::findCore(snes->cores, paths, Os::Linux) == a / "snes9x_libretro.so");
 }
+
+TEST_CASE("melonDS DS draws on one thread on macOS") {
+    const auto defaults = systems::optionDefaults("melonDS DS", Os::MacOS);
+    REQUIRE(defaults.size() == 1);
+    CHECK(defaults[0].key == "melonds_threaded_renderer");
+    CHECK(defaults[0].value == "disabled");
+    CHECK(systems::optionDefaults("melonDS DS", Os::Linux).empty());
+    CHECK(systems::optionDefaults("Snes9x", Os::MacOS).empty());
+}

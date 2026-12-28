@@ -397,6 +397,17 @@ std::span<const std::string_view> internalResolutionOptionKeys() {
     return kKeys;
 }
 
+bool canUseVulkan(std::string_view libraryName) { return libraryName == "dolphin-emu"; }
+
+std::span<const OptionDefault> optionDefaults(std::string_view libraryName, platform::Os os) {
+    // The game waits for melonDS's render thread in every frame. When a Mac is busy with other
+    // work that wait is often long enough to miss a frame, and one thread is fast enough: a heavy
+    // 3D scene takes under 4 ms a frame on an M1 Max (docs/config.md).
+    static constexpr std::array kMelonDs{OptionDefault{"melonds_threaded_renderer", "disabled"}};
+    if (os == platform::Os::MacOS && libraryName == "melonDS DS") return kMelonDs;
+    return {};
+}
+
 const System* forExtension(std::string_view extension) {
     for (const System& s : table()) {
         if (std::ranges::find(s.extensions, extension) != s.extensions.end()) return &s;

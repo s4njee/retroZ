@@ -127,9 +127,11 @@ add_library(retroz_lib STATIC
     src/libretro/CoreOptions.cpp
     src/platform/Eden.cpp
     src/platform/Platform.cpp
+    src/platform/SharedSurface.cpp
     src/systems/Bios.cpp
     src/systems/DiscImage.cpp
     src/systems/Systems.cpp
+    src/systems/VideoOptions.cpp
     src/util/File.cpp
     src/util/Log.cpp
     src/util/Md5.cpp
@@ -141,6 +143,7 @@ add_library(retroz_lib STATIC
     src/video/Presenter.cpp
     src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
+    src/video/VulkanCore.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -148,8 +151,14 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz
     retroz::chdr)
-target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader")
+target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
+if(APPLE)
+    # SharedSurface.cpp passes pictures from Vulkan to OpenGL
+    target_link_libraries(retroz_lib PRIVATE objc "-framework CoreFoundation" "-framework IOSurface"
+        "-framework OpenGL")
+endif()
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
 target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
 # The themes' pixels must not depend on whether the compiler fuses multiply-adds (ARM does by

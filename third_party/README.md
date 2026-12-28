@@ -5,6 +5,8 @@ Everything in this directory is vendored unmodified. Each entry records where it
 | Directory | What | Source | Version | License |
 |---|---|---|---|---|
 | `libretro/` | `libretro.h` core API header | https://github.com/libretro/libretro-common (`include/libretro.h`) | commit `ae22debd425c33fe355ac2e51d9a140d7e8b3fa6` | MIT (see header) |
+| `libretro/libretro_vulkan.h` | How a core and its frontend share a Vulkan device | libretro-common, copied from [Dolphin's libretro port](https://github.com/libretro/dolphin)'s `Externals` | the copy in Dolphin commit `ef51acd` | MIT (see header) |
+| `vulkan-headers/` | Vulkan's C headers: the files retroZ includes, no others. The library itself is found when retroZ runs | https://github.com/KhronosGroup/Vulkan-Headers, copied from Dolphin's `Externals` | commit `39f924b810e561fd86b2558b6711ca68d4363f68` (1.4.307) | MIT (`vulkan-headers/LICENSE`) |
 | `librashader/` | C API header for optional Slang preset rendering | [librashader](https://github.com/SnowflakePowered/librashader) | `0.12.0` | MIT header, MPL-2.0 optional binary (see [notes](librashader/README.md)) |
 | `doctest/` | doctest single-header test framework | https://github.com/doctest/doctest (`doctest/doctest.h`) | tag `v2.5.3` | MIT (`doctest/LICENSE.txt`) |
 | `miniz/` | miniz zip library (`miniz.c`/`miniz.h` from the release zip) | https://github.com/richgel999/miniz | release `3.1.2` | MIT (`miniz/LICENSE`) |

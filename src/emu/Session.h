@@ -295,6 +295,7 @@ private:
         } restore{this};
         return f();
     }
+    bool vulkan() const { return hwRequest_.context_type == RETRO_HW_CONTEXT_VULKAN; }
     static std::uintptr_t hwFramebuffer();
     static retro_proc_address_t hwProcAddress(const char* symbol);
     std::uint64_t frameCount_ = 0;

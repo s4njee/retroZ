@@ -107,15 +107,27 @@ void CoreOptions::setFromV2(const retro_core_options_v2& options) {
     categories_ = std::move(categories);
 }
 
+void CoreOptions::add(Option option) {
+    if (find(option.key)) return;
+    if (option.value.empty()) option.value = option.defaultValue;
+    option.loadedValue = option.value;
+    options_.insert(options_.begin(), std::move(option));
+}
+
+void CoreOptions::markLoaded() {
+    for (auto& opt : options_) opt.loadedValue = opt.value;
+}
+
 void CoreOptions::replace(std::vector<Option> next) {
     for (auto& opt : next) {
         if (opt.defaultValue.empty() && !opt.values.empty()) opt.defaultValue = opt.values.front();
-        opt.value = opt.defaultValue;
+        opt.value = opt.loadedValue = opt.defaultValue;
         // Keep a value chosen earlier if the core still accepts it.
         if (const Option* old = find(opt.key)) {
             if (std::ranges::find(opt.values, old->value) != opt.values.end()) {
                 opt.value = old->value;
             }
+            opt.loadedValue = old->loadedValue;
         }
     }
     options_ = std::move(next);

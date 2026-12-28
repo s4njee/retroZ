@@ -73,7 +73,11 @@ RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
 RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     memset(info, 0, sizeof(*info));
+#ifdef RETROZ_PREFERRED /* named as the core retroZ offers Vulkan for */
+    info->library_name = "dolphin-emu";
+#else
     info->library_name = "retroZ GL Test Core";
+#endif
     info->library_version = "1";
     info->valid_extensions = "rzgl";
     info->need_fullpath = false;
@@ -160,6 +164,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     hw.depth = true;
     hw.stencil = true;
     hw.bottom_left_origin = true;
+#ifdef RETROZ_PREFERRED /* asks for what the frontend prefers, as Dolphin does */
+    {
+        /* retroZ adds its own option to those of the core */
+        static const struct retro_variable options[] = {{"glcore_option", "Option; a|b"}, {0, 0}};
+        unsigned preferred = RETRO_HW_CONTEXT_OPENGL_CORE;
+        environ_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)options);
+        environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred);
+        hw.context_type = (enum retro_hw_context_type)preferred;
+    }
+#endif
     return environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw); /* no software fallback */
 }
 

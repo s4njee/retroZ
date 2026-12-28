@@ -80,6 +80,8 @@ struct FakeHost final : gui::GuiHost {
         const auto d = portDevices.find(port);
         return d != portDevices.end() ? d->second : 1;
     }
+    int reloads = 0;
+    void reloadGame() override { ++reloads; }
     void setCoreOption(const std::string& key, const std::string& value) override {
         coreOptionChanges.emplace_back(key, value);
         if (options) options->set(key, value);

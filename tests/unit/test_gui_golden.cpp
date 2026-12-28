@@ -364,14 +364,16 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         render(h.g, "window_video_3d_none");
     }
     {
-        // The 3D tab with Dolphin's internal resolution, at 2x.
+        // The 3D tab with a core's internal resolution, at 2x.
         retroz::test::V2Options v2;
+        v2.defs[1].key = "ppsspp_internal_resolution"; // no list of settings for this core
+        v2.defs[2].key = "another_option";
         retroz::CoreOptions options;
         options.setFromV2(v2.v2());
-        options.set("dolphin_efb_scale", "2");
+        options.set("ppsspp_internal_resolution", "2");
         GuiHarness h;
         h.host.options = &options;
-        h.host.core = "Dolphin";
+        h.host.core = "PPSSPP";
         windowScene(h, WindowId::Video, "window_video_modes");
         const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
         h.g.mouseMoved(wx + 100, wy + 15);
@@ -379,6 +381,25 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         h.g.mouseButton(false);
         h.g.mouseMoved(250, 215);
         render(h.g, "window_video_3d");
+    }
+    {
+        // The same tab with Dolphin's settings, one of which waits for APPLY.
+        retroz::CoreOptions options;
+        retroz::test::setDolphinVideoOptions(options);
+        options.set("dolphin_efb_scale", "4");
+        options.set("dolphin_anti_aliasing", "2");
+        options.set("dolphin_shader_compilation_mode", "2");
+        GuiHarness h;
+        h.host.options = &options;
+        h.host.core = "dolphin-emu";
+        windowScene(h, WindowId::Video, "window_video_modes");
+        const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
+        h.g.mouseMoved(wx + 100, wy + 15);
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        for (int i = 0; i < 3; ++i) h.g.key(GuiKey::Down);
+        render(h.g, "window_video_3d_settings");
     }
     {
         GuiHarness h;

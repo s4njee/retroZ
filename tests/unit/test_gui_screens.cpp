@@ -707,12 +707,14 @@ TEST_CASE("CORE OPTIONS: categories are headings the cursor skips; restarts are 
 }
 
 TEST_CASE("VIDEO's 3D tab sets the loaded core's internal resolution") {
-    retroz::test::V2Options v2;
+    // PPSSPP, which has no list of settings of its own (systems::videoOptions).
+    const retro_variable vars[] = {{"ppsspp_internal_resolution", "Resolution; 1|2|3"},
+                                   {nullptr, nullptr}};
     retroz::CoreOptions options;
-    options.setFromV2(v2.v2());
+    options.setFromVariables(vars);
     GuiHarness h;
     h.host.options = &options;
-    h.host.core = "Dolphin";
+    h.host.core = "PPSSPP";
     h.g.open(nullptr, false);
     h.g.openWindow(WindowId::Video);
     // Tab cycles MODES, FILTERS and 3D.
@@ -720,25 +722,86 @@ TEST_CASE("VIDEO's 3D tab sets the loaded core's internal resolution") {
     h.g.key(GuiKey::Tab);
     // Down and Up step the value, and stop at the ends.
     h.g.key(GuiKey::Down);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "2");
     h.g.key(GuiKey::Down);
     h.g.key(GuiKey::Down);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "3");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "3");
     h.g.key(GuiKey::Up);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "2");
     // A click on a row picks it (the first choice is at row 42).
     clickIn(h.g, WindowId::Video, 30, 42 + 2);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "1");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "1");
     // It goes through the host, like CORE OPTIONS, so it's remembered for the core.
     CHECK(h.host.coreOptionChanges.size() == 4);
     CHECK(h.host.coreOptionChanges.back() ==
-          std::pair<std::string, std::string>{"dolphin_efb_scale", "1"});
+          std::pair<std::string, std::string>{"ppsspp_internal_resolution", "1"});
 
     // A core without one of the known options: nothing to set.
     retroz::CoreOptions none;
     h.host.options = &none;
     h.g.key(GuiKey::Down);
     CHECK(h.host.coreOptionChanges.size() == 4);
+}
+
+TEST_CASE("VIDEO's 3D tab lists Dolphin's video settings") {
+    retroz::CoreOptions options;
+    retroz::test::setDolphinVideoOptions(options);
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "dolphin-emu";
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    const auto value = [&](const char* key) { return std::string(options.get(key)); };
+    // APPLY does nothing while nothing waits for it.
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 0);
+
+    // The first row is the preset. The next one after DEFAULT is FAST, then BALANCED.
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "2");
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "4");
+    CHECK(value("dolphin_max_anisotropy") == "4");
+    CHECK(value("dolphin_shader_compilation_mode") == "2");
+    h.g.key(GuiKey::Left);
+    h.g.key(GuiKey::Left);
+    CHECK(value("dolphin_efb_scale") == "1");
+    CHECK(value("dolphin_max_anisotropy") == "0");
+
+    CHECK(value("retroz_renderer") == "vulkan"); // the default, in every preset
+
+    // With Vulkan the resolution waits for APPLY, until it is back at what the game has.
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "2");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 1);
+    h.g.key(GuiKey::Left);
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 1);
+    // So does the renderer.
+    h.g.key(GuiKey::Up);
+    h.g.key(GuiKey::Left); // wraps
+    CHECK(value("retroz_renderer") == "opengl");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 2);
+    // The APPLY button does the same.
+    clickIn(h.g, WindowId::Video, 200, 190);
+    CHECK(h.host.reloads == 3);
+    // Back at what the game was loaded with, nothing waits.
+    h.g.key(GuiKey::Right);
+    CHECK(value("retroz_renderer") == "vulkan");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 3);
+
+    // The cursor stops at both ends, and the list scrolls to it.
+    h.g.key(GuiKey::End);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_vertex_rounding") == "enabled");
 }
 
 TEST_CASE("ABOUT: the buttons open the project's pages") {

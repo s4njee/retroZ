@@ -1,8 +1,15 @@
 # --- Test cores --------------------------------------------------------------------------
 # Built as real shared libraries so the tests exercise the same loading path as real cores.
-foreach(core retroz_testcore retroz_badcore retroz_glcore)
+foreach(core retroz_testcore retroz_badcore retroz_glcore retroz_preferredcore retroz_vkcore)
     if(core STREQUAL "retroz_testcore")
         add_library(${core} MODULE testcore/testcore.c)
+    elseif(core STREQUAL "retroz_preferredcore")
+        add_library(${core} MODULE testcore/glcore.c)
+        target_compile_definitions(${core} PRIVATE RETROZ_PREFERRED)
+    elseif(core STREQUAL "retroz_vkcore")
+        add_library(${core} MODULE testcore/vkcore.c)
+        target_include_directories(${core} SYSTEM PRIVATE
+            "${PROJECT_SOURCE_DIR}/third_party/vulkan-headers/include")
     elseif(core STREQUAL "retroz_glcore")
         add_library(${core} MODULE testcore/glcore.c)
     else()
@@ -28,6 +35,7 @@ add_executable(retroz_tests
     unit/test_controllers.cpp
     unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
+    unit/test_video_options.cpp
     unit/test_core_options.cpp
     unit/test_disc_image.cpp
     unit/test_eden.cpp
@@ -83,10 +91,12 @@ target_include_directories(retroz_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/unit")
 target_compile_definitions(retroz_gl_tests PRIVATE
     RETROZ_GLCORE_PATH="$<TARGET_FILE:retroz_glcore>"
+    RETROZ_PREFERREDCORE_PATH="$<TARGET_FILE:retroz_preferredcore>"
+    RETROZ_VKCORE_PATH="$<TARGET_FILE:retroz_vkcore>"
     RETROZ_SLANG_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/slang"
     RETROZ_STARTER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/presets"
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
-add_dependencies(retroz_gl_tests retroz_glcore retroz_testcore)
+add_dependencies(retroz_gl_tests retroz_glcore retroz_preferredcore retroz_vkcore retroz_testcore)
 retroz_set_warnings(retroz_gl_tests)
 add_test(NAME video_gl COMMAND retroz_gl_tests)
 set_tests_properties(video_gl PROPERTIES SKIP_RETURN_CODE 77)
@@ -159,3 +169,9 @@ add_test(NAME cli_headless_missing_core
     COMMAND retroz --headless --frames 1 --core no-such-core.so
             ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
 set_tests_properties(cli_headless_missing_core PROPERTIES WILL_FAIL TRUE)
+# These two start as the real app does. Keep them out of the user's data folder: they would
+# overwrite the log of the last game played.
+set(RETROZ_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/cli-home")
+file(MAKE_DIRECTORY "${RETROZ_TEST_HOME}")
+set_tests_properties(cli_headless_hash cli_headless_missing_core PROPERTIES ENVIRONMENT
+    "HOME=${RETROZ_TEST_HOME};CFFIXED_USER_HOME=${RETROZ_TEST_HOME};XDG_DATA_HOME=${RETROZ_TEST_HOME};APPDATA=${RETROZ_TEST_HOME}")

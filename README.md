@@ -427,9 +427,17 @@ C++23 compiler, and says what's missing. It then installs the core and Dolphin's
 your retroZ core folder. Run it again after a `git pull` that moves the pin. `--check` says
 whether the installed core matches the checkout, and `--uninstall` removes it.
 
-GameCube and Wii games inside retroZ use OpenGL. The Metal backend is available in
-standalone Dolphin on macOS. Vulkan for the libretro core requires frontend support
-tracked in [the Dolphin integration plan](docs/dolphin-plan.md#e128-vulkan-hw-render-l).
+GameCube and Wii games are drawn with OpenGL or, on macOS, with Vulkan. **On a Mac, install
+MoltenVK** (`brew install molten-vk`): retroZ then uses Vulkan by itself. Metroid Prime is too
+slow with OpenGL there. **CONFIG → VIDEO → 3D** lists Dolphin's video settings:
+
+- **PRESET** sets several at once: DEFAULT, FAST, BALANCED or BEST. Every setting can still be
+  changed on its own.
+- A yellow **\*** marks a change that Dolphin only reads when a game starts. **APPLY** loads the
+  game again and goes on from the same place.
+- If a game runs too slowly, turn down RESOLUTION first.
+
+Every other option of the core is in CONFIG → CORE OPTS.
 
 The installer and homebrew smoke tests have been verified on Linux and Apple Silicon macOS.
 Windows and Intel Macs are still unverified ([plan](docs/dolphin-plan.md), E12.3). To move

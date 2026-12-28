@@ -63,7 +63,7 @@ ZSNES 1.51's CONFIG → DEVICES chose SNES add-ons. retroZ asks the loaded core 
 
 | Control | retroZ |
 |---|---|
-| 3D tab | retroZ addition, after FILTERS: a 3D core's internal resolution (Dolphin, SwanStation, Beetle PSX HW, Mupen64Plus-Next), the same setting as in CORE OPTS. Tab cycles through the three tabs |
+| 3D tab | retroZ addition, after FILTERS: a 3D core's internal resolution (Dolphin, SwanStation, Beetle PSX HW, Mupen64Plus-Next), the same setting as in CORE OPTS. For Dolphin it is a list of its video settings instead, with presets and an APPLY button for those that need the game loaded again. Tab cycles through the three tabs |
 | MODES list | Native window sizes from 1× to 6×. Borderless fullscreen keeps the aspect ratio (R) or stretches (S). A size that wouldn't fit the desktop (the DS's 256×384 picture at 3×, say) drops to the largest that does |
 | R (keep ratio) | USE 4:3 RATIO selects 4:3 for SNES and NES. Clear it for square pixels. INTEGER SCALE uses whole multiples of the source height when the image fits |
 | FILTERS tab | Supports bilinear interpolation, the SaI family, HQ2x–HQ4x, NTSC, the three scanline strengths and grayscale. [Video filter reference](video-filters.md) |

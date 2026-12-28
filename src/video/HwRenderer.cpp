@@ -96,7 +96,17 @@ bool HwRenderer::supports(retro_hw_context_type type, unsigned major, unsigned m
     if (type == RETRO_HW_CONTEXT_OPENGL_CORE) return version <= (macOS() ? 41u : 46u);
     // A compatibility profile can't share with macOS's core profile context.
     if (type == RETRO_HW_CONTEXT_OPENGL) return !macOS() && version <= 46u;
+    if (type == RETRO_HW_CONTEXT_VULKAN) return VulkanCore::available();
     return false;
+}
+
+bool HwRenderer::setNegotiation(const retro_hw_render_context_negotiation_interface* interface) {
+    negotiation_ = interface;
+    return true;
+}
+
+const retro_hw_render_interface* HwRenderer::renderInterface() const {
+    return vulkan_ ? vulkan_->renderInterface() : nullptr;
 }
 
 bool HwRenderer::create(const retro_hw_render_callback& request, unsigned maxWidth,
@@ -107,6 +117,16 @@ bool HwRenderer::create(const retro_hw_render_callback& request, unsigned maxWid
         return false;
     }
     request_ = request;
+    if (request.context_type == RETRO_HW_CONTEXT_VULKAN) {
+        std::string error;
+        vulkan_ = VulkanCore::create(negotiation_, error);
+        if (!vulkan_) {
+            log::error("Could not make the core's Vulkan device: {}", error);
+            return false;
+        }
+        log::debug("Core Vulkan device: {}", vulkan_->deviceName());
+        return true;
+    }
     const bool coreProfile = request.context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
     unsigned major = request.version_major;
     unsigned minor = request.version_minor;
@@ -185,6 +205,7 @@ void HwRenderer::resize(unsigned maxWidth, unsigned maxHeight) {
 }
 
 void HwRenderer::destroy() {
+    vulkan_.reset();
     if (core_) {
         SDL_GL_MakeCurrent(window_, core_);
         if (coreFbo_) glDeleteFramebuffers(1, &coreFbo_);
@@ -231,8 +252,14 @@ retro_proc_address_t HwRenderer::procAddress(const char* symbol) const {
 }
 
 void HwRenderer::frameReady(unsigned width, unsigned height, unsigned quarterTurns) {
-    frameWidth_ = std::min(width, static_cast<unsigned>(allocWidth_));
-    frameHeight_ = std::min(height, static_cast<unsigned>(allocHeight_));
+    if (vulkan_) {
+        vulkan_->frameReady(width, height);
+        frameWidth_ = width;
+        frameHeight_ = height;
+    } else {
+        frameWidth_ = std::min(width, static_cast<unsigned>(allocWidth_));
+        frameHeight_ = std::min(height, static_cast<unsigned>(allocHeight_));
+    }
     quarterTurns_ = quarterTurns & 3u;
     dirty_ = true;
 }
@@ -255,19 +282,47 @@ bool HwRenderer::drawRotated(int width, int height) {
     glUniform2i(glGetUniformLocation(rotateProgram_, "uSize"), width, height);
     glUniform1i(glGetUniformLocation(rotateProgram_, "uQuarterTurns"),
                 static_cast<GLint>(quarterTurns_));
-    glUniform1i(glGetUniformLocation(rotateProgram_, "uBottomLeft"),
-                request_.bottom_left_origin ? 1 : 0);
+    glUniform1i(glGetUniformLocation(rotateProgram_, "uBottomLeft"), bottomLeft() ? 1 : 0);
     glBindVertexArray(rotateVao_);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
     return true;
 }
 
+// Copies a Vulkan core's picture into `color_`, where drawRotated() can sample it.
+void HwRenderer::copyToColor(const VulkanCore::Picture& picture) {
+    const int width = static_cast<int>(picture.width);
+    const int height = static_cast<int>(picture.height);
+    if (!color_) glGenTextures(1, &color_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, color_);
+    if (width > allocWidth_ || height > allocHeight_) {
+        allocWidth_ = std::max(allocWidth_, width);
+        allocHeight_ = std::max(allocHeight_, height);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, allocWidth_, allocHeight_, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, nullptr);
+        setNearest();
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo_);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE,
+                           picture.texture, 0);
+    // Not glCopyTexSubImage2D: macOS's driver crashes in it with a shared surface.
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo_);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color_, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
 bool HwRenderer::resolve() {
     // With retroZ's context current.
     if (!dirty_) return resolved_.valid();
     dirty_ = false;
-    if (!color_ || frameWidth_ == 0 || frameHeight_ == 0) return false;
+    const VulkanCore::Picture picture = vulkan_ ? vulkan_->picture() : VulkanCore::Picture{};
+    if (vulkan_) {
+        frameWidth_ = picture.width;
+        frameHeight_ = picture.height;
+    }
+    if ((!color_ && !picture.texture) || frameWidth_ == 0 || frameHeight_ == 0) return false;
     const int w = static_cast<int>(frameWidth_);
     const int h = static_cast<int>(frameHeight_);
     if (!resolved_.id) glGenTextures(1, &resolved_.id);
@@ -276,9 +331,9 @@ bool HwRenderer::resolve() {
     const int outHeight = swap ? w : h;
     if (outWidth > resolved_.allocationWidth || outHeight > resolved_.allocationHeight) {
         resolved_.allocationWidth =
-            std::max(resolved_.allocationWidth, swap ? allocHeight_ : allocWidth_);
+            std::max({resolved_.allocationWidth, outWidth, swap ? allocHeight_ : allocWidth_});
         resolved_.allocationHeight =
-            std::max(resolved_.allocationHeight, swap ? allocWidth_ : allocHeight_);
+            std::max({resolved_.allocationHeight, outHeight, swap ? allocWidth_ : allocHeight_});
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, resolved_.id);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, resolved_.allocationWidth,
@@ -287,8 +342,11 @@ bool HwRenderer::resolve() {
     }
     if (!readFbo_) glGenFramebuffers(1, &readFbo_);
     if (!drawFbo_) glGenFramebuffers(1, &drawFbo_);
+    if (picture.texture && quarterTurns_ != 0) copyToColor(picture);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo_);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color_, 0);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           picture.texture ? GL_TEXTURE_RECTANGLE : GL_TEXTURE_2D,
+                           picture.texture ? picture.texture : color_, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo_);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolved_.id,
                            0);
@@ -297,7 +355,7 @@ bool HwRenderer::resolve() {
     bool drawn = true;
     if (quarterTurns_ != 0) {
         drawn = drawRotated(w, h);
-    } else if (request_.bottom_left_origin) {
+    } else if (bottomLeft()) {
         glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     } else {
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);

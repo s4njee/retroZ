@@ -61,7 +61,7 @@ From the fork's adapter at its current `master`:
 | Interface | Used for | retroZ today |
 | --- | --- | --- |
 | `need_fullpath`, extensions `elf dol gcm iso tgc wbfs ciso gcz wad wia rvz m3u` | Discs are opened by path, never loaded into memory | Supported (`Content.cpp`), with the 256 MB staging limit |
-| `SET_HW_RENDER`: GL core 3.3+ or compatibility, GLES 3.x, Vulkan, D3D11/12 | Rendering | GL core and compatibility (M7). No Vulkan |
+| `SET_HW_RENDER`: GL core 3.3+ or compatibility, GLES 3.x, Vulkan, D3D11/12 | Rendering | GL core and compatibility (M7), and Vulkan on macOS (E12.8) |
 | `GET_PREFERRED_HW_RENDER` | Picks the API | Supported (GL core) |
 | `SET_AUDIO_CALLBACK`, `SET_FRAME_TIME_CALLBACK` | Audio from Dolphin's own timing | **Missing** |
 | `GET_SYSTEM_DIRECTORY`, `GET_SAVE_DIRECTORY`, `GET_CORE_ASSETS_DIRECTORY` | `Sys` comes from `<system>/dolphin-emu/Sys`, else the assets directory; `User` from `<save>/User` | System and save directories exist; **assets directory missing** |
@@ -590,17 +590,21 @@ yet; the Wii device list was checked with Dolphin's own tables).
 ### E12.8 Vulkan HW render (L)
 
 **S12.8.1** As a player on macOS, I want GameCube and Wii games to run.
-- [ ] `RETRO_HW_CONTEXT_VULKAN`:
+- [x] `RETRO_HW_CONTEXT_VULKAN` on macOS (Linux and Windows are still to do):
   - **The interfaces:** retroZ creates the Vulkan instance and device the core asks for
     (`retro_hw_render_context_negotiation_interface_vulkan`). It hands the core the
     `retro_hw_render_interface_vulkan`.
   - **Presenting:** it presents the core's image under the GUI overlay. The overlay, filters
     and OSD are drawn with Vulkan, or the image is shared into GL through
-    `GL_EXT_memory_object` where that's available.
+    `GL_EXT_memory_object` where that's available. Done as sharing, through an `IOSurface`.
   - **Design record:** the choice between the two goes in `docs/hw-render.md`.
-- [ ] macOS: MoltenVK, bundled and signed. Linux and Windows: the system loader.
-- [ ] `GET_PREFERRED_HW_RENDER` answers Vulkan where it works best, and the core's renderer
-  option can still pick GL.
+- [ ] macOS: MoltenVK, bundled and signed. Linux and Windows: the system loader. Today
+  MoltenVK comes from Homebrew. Whether retroZ (GPL-2.0-only) may bundle it (Apache-2.0) is
+  not settled.
+- [x] `GET_PREFERRED_HW_RENDER` answers what the player chose: CONFIG → VIDEO → 3D has a
+  RENDERER setting, with Vulkan as the default where it works.
+- [x] The 3D tab lists Dolphin's video settings with presets, and APPLY reloads the game in
+  place for those that need it (`src/systems/VideoOptions.cpp`).
 - [ ] This is also the backlog's Vulkan path for ParaLLEl-RDP on the N64, which gets its own
   story once this exists.
 
@@ -810,7 +814,7 @@ largest pieces.
 | The libretro fork stops tracking upstream | Updates stop at its last tag | The `--merge` path (section 4.4) keeps updates going on a retroZ branch. In the worst case retroZ owns the patch series (decision 1's fallback), which the fork's history documents. |
 | A merge of a new tag conflicts badly | An update takes days | Only update at release tags, not dev builds; reuse the fork's earlier conflict resolutions; wait for the fork when it's close behind. |
 | Build time and CI cost (Dolphin is a large C++23 build) | Slow CI, slow releases | Off by default for developers; CI caches by the lock's commit, so most runs don't build it; ccache. |
-| Dolphin's GL backend doesn't run on macOS | No macOS support until Vulkan | E12.1 checks it first; E12.8 is planned in from the start. |
+| Dolphin's GL backend doesn't run on macOS | No macOS support until Vulkan | It runs, but was too slow for Metroid Prime on an M1 Max. E12.8's Vulkan renderer is the one to use there. |
 | Threading: Dolphin's CPU and GPU threads against retroZ's single-threaded loop, pausing and GL context sharing | Hangs on pause, races, corrupted frames | Spike it in E12.1; test pausing and resuming, resizing and fullscreen under ASan and TSan with the test DOL. |
 | Savestates break across versions | Players lose states after updating | Decision 9's message, and release notes from `UPDATING.md`. |
 | Large disc images | Slow detection or memory blow-ups | Detection reads at most 64 KB; no staging or zip extraction (S12.5.1). |

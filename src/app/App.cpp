@@ -192,6 +192,7 @@ struct GuiActions final : gui::GuiHost {
     std::function<std::string()> coreNameFn;
     std::function<std::string_view(unsigned, unsigned)> inputLabelFn;
     std::function<void(const std::string&, const std::string&)> setCoreOptionFn;
+    std::function<void()> onReloadGame;
     std::function<int()> stateSlotFn;
     std::function<void(int)> setStateSlotFn;
     std::function<void()> onSaveState, onLoadState;
@@ -264,6 +265,9 @@ struct GuiActions final : gui::GuiHost {
     }
     void setCoreOption(const std::string& key, const std::string& value) override {
         if (setCoreOptionFn) setCoreOptionFn(key, value);
+    }
+    void reloadGame() override {
+        if (onReloadGame) onReloadGame();
     }
     void resumeGame() override { onResume(); }
     void quit() override { onQuit(); }
@@ -501,6 +505,9 @@ std::map<std::string, std::string> coreSettings(const config::Settings& settings
         if (settings.load.forceTiming != 0) {
             values["snes9x_region"] = kRegion[static_cast<std::size_t>(settings.load.forceTiming)];
         }
+    }
+    for (const auto& option : systems::optionDefaults(info.name, platform::currentOs())) {
+        values.try_emplace(std::string(option.key), option.value);
     }
     return values;
 }
@@ -1113,6 +1120,25 @@ int App::runWindowed() {
         if (!info || !session.options().find(key)) return; // not this core's option
         settings.coreOptions[coreKey(info->name)][key] = value;
         session.setOptionOverride(key, value);
+    };
+    actions.onReloadGame = [&] {
+        if (!session.loaded() || loadedRom.empty()) return;
+        std::vector<std::uint8_t> place;
+        if (auto err = session.serializeState(place); !err.empty()) {
+            // Loading would lose the player's place, so leave that to them.
+            log::warn("Can't reload the game where it is: {}", err);
+            gui.showMessage("LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT.");
+            return;
+        }
+        log::info("Loading the game again for its video settings");
+        const fs::path rom = loadedRom;
+        if (!loadGame(rom)) return;
+        session.runFrame(); // Dolphin starts its console in the first frame
+        soundBuffer.clear();
+        if (auto err = session.unserializeState(place, false); !err.empty()) {
+            log::error("Could not go back to where the game was: {}", err);
+            inGame.osd().show("THE GAME STARTED OVER: ITS PLACE COULD NOT BE KEPT.");
+        }
     };
     applyScreenSaver();
 

@@ -1,6 +1,6 @@
 # Hardware-rendered cores
 
-PlayStation and Nintendo 64 cores draw with OpenGL (`RETRO_ENVIRONMENT_SET_HW_RENDER`). This is how retroZ runs them, implemented in `src/video/HwRenderer` and `src/emu/Session`.
+PlayStation, Nintendo 64, GameCube and Wii cores draw with the graphics card (`RETRO_ENVIRONMENT_SET_HW_RENDER`), through OpenGL or, for Dolphin on macOS, Vulkan. This is how retroZ runs them, implemented in `src/video/HwRenderer` and `src/emu/Session`.
 
 ## A context of their own
 
@@ -16,6 +16,29 @@ Only textures are shared. The core's context is current whenever retroZ calls in
 - When the core presents a frame (`RETRO_HW_FRAME_BUFFER_VALID`), retroZ blits it into a texture of its own, flipping it when the core uses a bottom-left origin, so it matches software frames (top row first). A core that asks for a rotated picture (`RETRO_ENVIRONMENT_SET_ROTATION`) gets it turned in the same step, with a small shader instead of the blit; `Session` turns software frames as it converts them. Everything after that sees an upright picture and needs to know nothing about rotation.
 - That texture goes through the same filters, scaling and GUI as any other frame. The GUI backdrop, snapshots, savestate pictures and `--hash` read it back from the GPU when they need it.
 
+## Vulkan cores
+
+On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/video/VulkanCore`). retroZ offers it for Dolphin, as **RENDERER** in CONFIG → VIDEO → 3D. retroZ itself still draws with OpenGL, so the filters, shaders, GUI and snapshots work the same with either.
+
+- **The library:** macOS has no Vulkan of its own. retroZ loads [MoltenVK](https://github.com/KhronosGroup/MoltenVK), which runs Vulkan on Metal, from its own `Frameworks` folder or from Homebrew (`brew install molten-vk`). It isn't bundled. Without it, the RENDERER setting isn't shown and OpenGL is used. With it, Vulkan is the default. retroZ first makes a Vulkan device of its own to see that it works; if not, OpenGL is used as well. This is settled before the core loads, since Dolphin crashes when it is loaded again after its graphics failed to start.
+- **The device:** the core makes its instance and device through version 2 of libretro's negotiation interface; older versions are refused. retroZ adds the extensions it needs and gives the core a `VK_EXT_headless_surface` surface, since Dolphin won't start without one.
+- **Presenting:** retroZ copies each image the core shows into an `IOSurface`, on the GPU. OpenGL sees the same memory as a rectangle texture. There are three of them in turn, one per libretro sync index.
+- **Order:** a Metal command queue and OpenGL don't wait for each other by themselves. After the copy retroZ waits until Metal has scheduled it, and from there the system makes OpenGL's reads of that surface wait for it. `tests/hw_render_gl.cpp` checks this with a core that keeps the GPU busy before each frame and numbers its pictures.
+- **Which way up:** Vulkan's pictures start at the top, whatever the core says in `bottom_left_origin` (Dolphin always sets it).
+- **A new size:** retroZ takes each picture at the size it has, and never resets the context while a game runs. A frontend may do that when the core's largest frame changes, but Dolphin then loses the console's graphics state and crashes. So with Vulkan, Dolphin's picture keeps its size until the game is loaded again, which the 3D tab's APPLY does in place.
+
+**Speed:** measured with Metroid Prime (US) on an M1 Max, from one saved place on the first level, while the Mac was busy with other work. A frame has 16.7 ms.
+
+| Settings | OpenGL | Vulkan |
+|---|---|---|
+| 1x, the core's defaults | 28 and 54 ms | 5.2 and 5.6 ms |
+| 4x, the BALANCED preset | 37 ms | 7.2 to 7.7 ms in three runs of five; 16 and 37 ms when the Mac was busiest |
+| 6x, the BEST preset | not measured | 6.2 to 11.5 ms in four runs |
+
+Simple homebrew scenes took about as long with either, so the difference comes from how a real game uses Dolphin. OpenGL on macOS also can't prepare shaders in the background.
+
+The rejected alternative was to draw retroZ's whole window with Vulkan. That needs a second version of the filters, the GUI and the shader presets ([backlog, X13](../backlog.md#x13--vulkan-rendering)). `GL_EXT_memory_object`, the usual way to share images with OpenGL, isn't available on macOS; it is the likely way for Linux and Windows, which don't have this yet.
+
 ## Contexts and the window
 
 The core's context belongs to the window, not to a display mode, so resizing and switching to or from fullscreen keep it: the core's `context_reset` runs once after loading and `context_destroy` once before unloading.
@@ -24,5 +47,6 @@ The core's context belongs to the window, not to a display mode, so resizing and
 |---|---|---|
 | OpenGL core profile (`OPENGL_CORE`) | Up to 4.6 | 4.1 (all macOS offers) |
 | OpenGL compatibility (`OPENGL`) | Up to 4.6 | Not available: a compatibility context can't share with the core profile |
+| Vulkan (`VULKAN`) | Not yet | With MoltenVK installed |
 
 `--headless` has no GL context, so hardware-rendered cores can't run there; a core with a software fallback uses it.

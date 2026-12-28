@@ -74,6 +74,19 @@ std::string_view knownCoreLicense(std::string_view libraryName);
 // SwanStation's, Beetle PSX HW's and Mupen64Plus-Next's. A core declares at most one of them.
 std::span<const std::string_view> internalResolutionOptionKeys();
 
+// retroZ's own option for cores that can draw with OpenGL or Vulkan: "opengl" or "vulkan". It is
+// kept with the core's options.
+inline constexpr std::string_view kRendererOption = "retroz_renderer";
+// Whether a core, by the name it reports, is one that retroZ offers that choice for.
+bool canUseVulkan(std::string_view libraryName);
+
+// Core options that retroZ starts a core with, where its own default suits the system less. A value
+// the user chose comes first.
+struct OptionDefault {
+    std::string_view key, value;
+};
+std::span<const OptionDefault> optionDefaults(std::string_view libraryName, platform::Os os);
+
 // "snes9x" -> "snes9x_libretro.so" (per-OS suffix).
 std::string coreFileName(std::string_view coreBaseName, platform::Os os);
 

@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 namespace retroz::emu {
 namespace {
 
-// The session whose core renders with OpenGL; libretro's callbacks carry no user pointer.
+// The session whose core renders with OpenGL or Vulkan; libretro's callbacks carry no user pointer.
 const Session* gHwSession = nullptr;
 // Where rumble goes; libretro's rumble callback carries no user pointer either.
 InputSource* gRumbleInput = nullptr;
@@ -27,6 +27,21 @@ HwRenderHost* gHwHost = nullptr;
 // Compares environment commands without the EXPERIMENTAL flag, which cores set inconsistently.
 constexpr unsigned envId(unsigned cmd) {
     return cmd & ~static_cast<unsigned>(RETRO_ENVIRONMENT_EXPERIMENTAL);
+}
+
+constexpr std::string_view kVulkan = "vulkan";
+
+// retroZ's own option, listed with those of a core that can draw with OpenGL or Vulkan.
+CoreOptions::Option rendererOption() {
+    CoreOptions::Option option;
+    option.key = systems::kRendererOption;
+    option.description = "Renderer";
+    option.info = "Which of the computer's graphics systems draws the game. Requires core RESTART.";
+    option.values = {"opengl", std::string(kVulkan)};
+    option.labels = {"OpenGL", "Vulkan"};
+    // Only listed where Vulkan can be used, and there Dolphin is far faster with it (hw-render.md).
+    option.defaultValue = kVulkan;
+    return option;
 }
 
 #if defined(__GNUC__)
@@ -257,8 +272,13 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         const auto& g = avInfo_.geometry;
         if (!hwHost_->create(hwRequest_, std::max(g.max_width, g.base_width),
                              std::max(g.max_height, g.base_height))) {
-            error = std::format("{} needs an OpenGL {}.{} context, which couldn't be made",
-                                info.name, hwRequest_.version_major, hwRequest_.version_minor);
+            error =
+                vulkan()
+                    ? std::format("{} could not start Vulkan. Set retroz_renderer = opengl "
+                                  "in retroz.cfg to do without",
+                                  info.name)
+                    : std::format("{} needs an OpenGL {}.{} context, which couldn't be made",
+                                  info.name, hwRequest_.version_major, hwRequest_.version_minor);
             unload();
             return error;
         }
@@ -266,9 +286,13 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         gHwSession = this;
         gHwHost = hwHost_;
         if (hwRequest_.context_reset) inCoreContext([&] { hwRequest_.context_reset(); });
-        log::info("Hardware rendering: OpenGL {}{}.{}",
-                  hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
-                  hwRequest_.version_major, hwRequest_.version_minor);
+        if (vulkan()) {
+            log::info("Hardware rendering: Vulkan");
+        } else {
+            log::info("Hardware rendering: OpenGL {}{}.{}",
+                      hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
+                      hwRequest_.version_major, hwRequest_.version_minor);
+        }
     }
     // The frontend's settings choose other devices once loaded (App, CONFIG > DEVICES).
     for (unsigned port = 0; port < devicePorts(); ++port) setPortDevice(port, RETRO_DEVICE_JOYPAD);
@@ -285,6 +309,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     }
     lastAutosave_ = std::chrono::steady_clock::now();
 
+    options_.markLoaded();
     frameCount_ = 0;
     frameUpdated_ = false;
     frame_ = video::Frame{};
@@ -589,6 +614,11 @@ void Session::setOptionOverride(std::string key, std::string value) {
 }
 
 void Session::applyOptionOverrides() {
+    // The choice of renderer is retroZ's, but it goes with the core's own video options.
+    if (core_ && systems::canUseVulkan(core_->info().name) && hwHost_ &&
+        hwHost_->supports(RETRO_HW_CONTEXT_VULKAN, 1, 0)) {
+        options_.add(rendererOption());
+    }
     for (const auto& [key, value] : optionOverrides_) {
         if (options_.find(key) && !options_.set(key, value)) {
             log::warn("Core option {} has no value \"{}\"; using the default", key, value);
@@ -740,9 +770,10 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
     case envId(RETRO_ENVIRONMENT_SET_HW_RENDER): {
         auto* request = static_cast<retro_hw_render_callback*>(data);
-        const bool gl = request->context_type == RETRO_HW_CONTEXT_OPENGL ||
-                        request->context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
-        if (!gl || !hwHost_ ||
+        const bool known = request->context_type == RETRO_HW_CONTEXT_OPENGL ||
+                           request->context_type == RETRO_HW_CONTEXT_OPENGL_CORE ||
+                           request->context_type == RETRO_HW_CONTEXT_VULKAN;
+        if (!known || !hwHost_ ||
             !hwHost_->supports(request->context_type, request->version_major,
                                request->version_minor)) {
             log::warn("Core asked for hardware rendering (context type {}, {}.{}), which isn't "
@@ -761,7 +792,27 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER):
         if (!hwHost_) return false;
         *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGL_CORE;
+        if (const char* choice = options_.get(systems::kRendererOption);
+            choice && choice == kVulkan) {
+            *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN;
+        }
         return true;
+    case envId(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE):
+        return hwHost_ &&
+               hwHost_->setNegotiation(
+                   static_cast<const retro_hw_render_context_negotiation_interface*>(data));
+    case envId(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT): {
+        auto* asked = static_cast<retro_hw_render_context_negotiation_interface*>(data);
+        const bool vk =
+            asked->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN;
+        asked->interface_version = vk ? 2 : 0;
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE): {
+        const auto* interface = hwActive_ ? hwHost_->renderInterface() : nullptr;
+        *static_cast<const retro_hw_render_interface**>(data) = interface;
+        return interface != nullptr;
+    }
     case envId(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE): {
         auto* rumble = static_cast<retro_rumble_interface*>(data);
         rumble->set_rumble_state = [](unsigned port, retro_rumble_effect effect,

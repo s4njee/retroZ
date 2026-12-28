@@ -1,4 +1,5 @@
-// The OpenGL side of hardware-rendering cores (RETRO_ENVIRONMENT_SET_HW_RENDER).
+// Hardware-rendering cores (RETRO_ENVIRONMENT_SET_HW_RENDER): OpenGL ones here, and Vulkan ones
+// through VulkanCore, whose pictures join the same path from resolve() on.
 //
 // The core gets its own GL context, shared with retroZ's, so the two never see each other's GL
 // state: cores such as GLideN64 cache state between frames, and retroZ's filters and GUI
@@ -10,8 +11,11 @@
 
 #include "emu/HwRender.h"
 #include "video/TextureView.h"
+#include "video/VulkanCore.h"
 
 #include <SDL3/SDL_video.h>
+
+#include <memory>
 
 namespace retroz::video {
 
@@ -24,6 +28,8 @@ public:
     HwRenderer& operator=(const HwRenderer&) = delete;
 
     bool supports(retro_hw_context_type type, unsigned major, unsigned minor) const override;
+    bool setNegotiation(const retro_hw_render_context_negotiation_interface* interface) override;
+    const retro_hw_render_interface* renderInterface() const override;
     bool create(const retro_hw_render_callback& request, unsigned maxWidth,
                 unsigned maxHeight) override;
     void destroy() override;
@@ -42,11 +48,18 @@ private:
     void allocate(unsigned width, unsigned height);
     bool resolve();
     bool drawRotated(int width, int height);
+    // Vulkan's images start at the top whatever the core says (Dolphin asks for a bottom-left
+    // origin with every renderer).
+    bool bottomLeft() const { return !vulkan_ && request_.bottom_left_origin; }
+    void copyToColor(const VulkanCore::Picture& picture);
 
     SDL_Window* window_;
     SDL_GLContext frontend_;
     SDL_GLContext core_ = nullptr;
     retro_hw_render_callback request_{};
+    // A Vulkan core has this in place of a GL context and framebuffer.
+    std::unique_ptr<VulkanCore> vulkan_;
+    const retro_hw_render_context_negotiation_interface* negotiation_ = nullptr; // the core's
 
     // In the core's context: the framebuffer it draws into.
     unsigned coreFbo_ = 0;
