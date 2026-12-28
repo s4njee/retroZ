@@ -12,9 +12,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <windows.h>
+
 #include <bcrypt.h>
 #include <wincrypt.h>
-#include <windows.h>
 #else
 #include <openssl/evp.h>
 #include <openssl/x509.h>
