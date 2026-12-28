@@ -18,16 +18,16 @@ personas, sizing and the Definition of Done follow [plan.md §4](plan.md#4-conve
 | | Linux x86_64 | macOS, Apple Silicon | Windows |
 | --- | --- | --- | --- |
 | Download | AppImage | `.zip` with `retroZ.app` | None: build from source |
-| Cores inside | 7, pinned by SHA-256 | 7, the latest nightly builds, not pinned | — |
+| Cores inside | 9, pinned by SHA-256 | 9 from the latest nightly builds | — |
 | Opens without a warning | Yes | No: not notarized | — |
 | Checked in CI | Built, tested, run on five distributions | Built, tested, run from the `.zip` | Built and unit-tested |
 
-- The only published build is the `continuous` prerelease, last refreshed on 1 December 2026
-  from a `main` whose CI is failing. There is no tagged release; the version is 0.1.0.
+- The [`continuous` prerelease](https://github.com/s4njee/retroZ/releases/tag/continuous) was
+  refreshed from `main` at `7749816` with an AppImage and a macOS zip. The version is 0.1.0.
 - GameCube, Wii, PSP, Wii U and Switch need an installer script from a source checkout, so
   someone who only downloads retroZ can't play them.
 - PlayStation and Nintendo 64 are bundled but not yet verified with real games (M7).
-- The library, the Sega systems and `.7z` support are committed on `shader-presets`.
+- The library, the Sega systems and `.7z` support are on `main`.
 
 ## Decisions to make first
 
@@ -66,7 +66,7 @@ as R1, R3 and R10 allow, to exercise the pipeline long before 1.0.
 
 ## R1 — A `main` branch that can be released
 
-Publishing happens from `main` and from tags, and neither is in a state to publish.
+Publishing happens from `main` and from version tags.
 
 **SR1.1** As a packager, I want everything that is finished to be on `main`.
 - [x] The uncommitted work is committed in pieces that each build and pass on their own: the
@@ -74,12 +74,15 @@ Publishing happens from `main` and from tags, and neither is in a state to publi
       that isn't ready is parked on its own branch, not left in the working tree.
       See `00955cc`, `055e40b`, `eb6cd78` and `abcdf0b`. Parked changes are on
       `parked/shipping-preflight`.
-- [ ] Pull request 1 is merged, and `main`'s CI and Package workflows are green.
-- [ ] The `continuous` prerelease then holds a current AppImage and macOS `.zip`.
+- [x] [Pull request 1](https://github.com/s4njee/retroZ/pull/1) is merged at `7749816`.
+      [CI](https://github.com/s4njee/retroZ/actions/runs/52226230415) and
+      [Package](https://github.com/s4njee/retroZ/actions/runs/52226230464) passed on `main`.
+- [x] The `continuous` tag points at `7749816`. Both published downloads matched their SHA-256
+      checksums. The extracted macOS app passed signature verification and its smoke tests.
 
 **SR1.2** As a developer, I want a red check to mean something is broken.
-- [ ] `library_session` no longer sends keys before the "Close game" question is drawn
-      (`tests/library_session.cpp`); it failed 3 runs in 4 on a busy Linux machine.
+- [x] `library_session` waits for the library to draw each screen before sending its keys.
+      It passed three local macOS runs, five Linux runs under CPU load, and the shipping workflows.
 - [ ] "A video keeps its time" and the 400 ms cheat-search test stop depending on how busy the
       machine is. Each test is run 50 times under load before it counts as fixed.
 - [ ] `main` is protected: CI and Package must pass before a merge. Nothing is required today.
