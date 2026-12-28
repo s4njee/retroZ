@@ -260,6 +260,15 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         games[i].size = content.data.size();
     }
 
+    // Beetle Cygne doesn't use the cartridge's orientation flag. Use it as the initial
+    // display option, leaving the core's automatic directional mapping enabled by default.
+    constexpr auto wsRotation = "wswan_rotate_display";
+    const auto& bytes = content_.data;
+    if (info.name == "Beetle WonderSwan" && bytes.size() >= 65536 &&
+        (bytes[bytes.size() - 4] & 1u) != 0 && !optionOverrides_.contains(wsRotation)) {
+        options_.set(wsRotation, "portrait");
+    }
+
     hwRequested_ = false;
     loadMessage_.clear();
     gameInfoExt_.assign(contents);

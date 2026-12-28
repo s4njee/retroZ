@@ -7,7 +7,8 @@ Usage:
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
 loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
 loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD, 32X, PC Engine,
-and SuperGrafx. The CD images pair with original test boot ROMs in their own system folders.
+SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx.
+The CD images pair with original test boot ROMs in their own system folders.
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
 they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
@@ -354,6 +355,78 @@ def pc_engine_cd():
     return bytes(disc)
 
 
+def ngp(color):
+    rom = bytearray(128 * 1024)
+    struct.pack_into("<I", rom, 0x1C, 0x200040)
+    rom[0x23] = 0x10 if color else 0
+    rom[0x24:0x30] = b"RETROZ LOOP "
+    # LD ($4000), $5A; JP $200045
+    rom[0x40:0x49] = bytes.fromhex("f1 00 40 00 5a 1b 45 00 20")
+    return rom
+
+
+def wonderswan(color, portrait=False):
+    rom = bytearray(64 * 1024)
+    # V30 starts at FFFF:0000. Set DS to zero, write a marker to work RAM,
+    # and continually record the X and Y cursor ports.
+    program = bytes.fromhex(
+        "31 c0 8e d8 c6 06 00 10 5a"
+        "b0 20 e6 b5 e4 b5 a2 01 10"
+        "b0 10 e6 b5 e4 b5 a2 02 10 eb ec"
+    )
+    rom[:len(program)] = program
+    rom[-16:-11] = bytes.fromhex("ea 00 00 00 f0")  # JMP FAR F000:0000
+    rom[-9] = color
+    rom[-5] = 1  # 8 KiB battery RAM
+    rom[-4] = portrait
+    struct.pack_into("<H", rom, len(rom) - 2, sum(rom) & 0xffff)
+    return rom
+
+
+def virtual_boy():
+    rom = bytearray(64 * 1024)
+    # V810 reset at $FFFFFFF0. Write a marker to work RAM at $05001000, then branch to self.
+    struct.pack_into("<7H", rom, len(rom) - 16, 0xBC20, 0x0500,
+                     0xA040, 0x005A, 0xD041, 0x1000, 0x8A00)
+    return rom
+
+
+def atari2600():
+    rom = bytearray(4096)
+    # Build a 262-line NTSC frame using TIA VSYNC and WSYNC, and set a background color.
+    program = bytes.fromhex(
+        "78 d8 a2 ff 9a a9 5a 85 80"
+        "a9 02 85 00 85 02 85 02 85 02"
+        "a9 00 85 00 85 01 a9 46 85 09"
+        "a2 00 85 02 ca d0 fb"
+        "85 02 85 02 85 02 4c 09 f0"
+    )
+    rom[:len(program)] = program
+    struct.pack_into("<HH", rom, len(rom) - 4, 0xf000, 0xf000)
+    return rom
+
+
+def atari7800():
+    rom = bytearray(32 * 1024)
+    program = bytes.fromhex("78 d8 a9 16 85 01 a9 5a 8d 00 18 4c 0b 80")
+    rom[:len(program)] = program
+    struct.pack_into("<HHH", rom, len(rom) - 6, 0x8000, 0x8000, 0x8000)
+    header = bytearray(128)
+    header[:10] = b"\x01ATARI7800"
+    header[17:28] = b"RETROZ LOOP"
+    struct.pack_into(">I", header, 49, len(rom))
+    header[55:57] = b"\x01\x01"
+    header[100:] = b"ACTUAL CART DATA STARTS HERE"
+    return header + rom
+
+
+def lynx_homebrew():
+    # The Handy core recognizes the BS93 RAM homebrew format by its header.
+    # A short 65C02 program records the joystick register in work RAM.
+    program = bytes.fromhex("a9 5a 8d 00 10 ad b0 fc 8d 01 10 80 f8")
+    return b"\x80\x08" + struct.pack(">HH", 0x020a, 10 + len(program)) + b"BS93" + program
+
+
 def main():
     timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
     if len(sys.argv) != 2 and not timing_switch:
@@ -367,6 +440,10 @@ def main():
                        ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),
                        ("sega-cd.iso", sega_cd()), ("loop.pce", pc_engine()),
                        ("loop.sgx", pc_engine()), ("pce-cd.iso", pc_engine_cd()),
+                       ("loop.ngp", ngp(False)), ("loop.ngc", ngp(True)),
+                       ("loop.ws", wonderswan(False)), ("loop.wsc", wonderswan(True, portrait=True)),
+                       ("loop.vb", virtual_boy()), ("loop.a26", atari2600()),
+                       ("loop.a78", atari7800()), ("loop.lnx", lynx_homebrew()),
                        ("loop.dol", gamecube(timing_switch)), ("wii-loop.elf", wii(timing_switch)),
                        ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)

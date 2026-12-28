@@ -132,6 +132,78 @@
       "files": {
         "linux-x86_64": "61b2df2421c6a6dcc0f3497a7967fe20cf0efe47be73709fa60492c6461d5b71"
       }
+    },
+    {
+      "name": "mednafen_ngp",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-ngp-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-ngp-libretro/139fe34c8dfc5585d6ee1793a7902bca79d544de/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "e493290298f0e9fb699e650da5c0663ccbed800f2fce946bdcb91271dab7a74d"
+      }
+    },
+    {
+      "name": "mednafen_wswan",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-wswan-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-wswan-libretro/2aeb47d3a58bf0360c686f842d9bb5bd201306fe/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "128be5e5cca210b3bffd98ffdd43a92893aa7018d765665bbaedd4a9e4d38fa4"
+      }
+    },
+    {
+      "name": "mednafen_vb",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-vb-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-vb-libretro/8f837ebc077afdd6652efb2827fd8308a07113ca/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "4e118d8523811dfa0bd9d22934a3d686448d43d91347af4e0a35b2782e787dbe"
+      }
+    },
+    {
+      "name": "stella",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/stella",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/stella/7c4e3b2f8c027ae54a3ad9c90d7f00fccde15de9/License.txt",
+        "sha256": "58530d09b6fcb91ae27071be0081af90e6c2d7fdf991d34a29e234a2a5e75455"
+      },
+      "files": {
+        "linux-x86_64": "d171bb44c891bb6127ebc6ed35cc43fb4b6d5a26199dc687bf1c6cc011fb6ccc"
+      }
+    },
+    {
+      "name": "prosystem",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/prosystem-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/prosystem-libretro/acae250da8d98b8b9707cd499e2a0bf6d8500652/License.txt",
+        "sha256": "9fae8c2ae211ea4b3515621484bb0a558a0ca62d05c9534265c7e223bdf981b0"
+      },
+      "files": {
+        "linux-x86_64": "c3d9436fee552e03308529ce157231e01cf801e7b32110ecd4bd5e4cce121aba"
+      }
+    },
+    {
+      "name": "handy",
+      "license": "Zlib",
+      "source": "https://github.com/libretro/libretro-handy",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/libretro-handy/fca239207e9c111da3e85d2faf0b1b9d7524e498/lynx/license.txt",
+        "sha256": "c75a7fed8afe9d6a5a70a48c0b52bf37207e8dee49dfa664b0b73819248db671"
+      },
+      "files": {
+        "linux-x86_64": "281e549a53d411ffda42a65f04d87955298dfd188f6899e3580c500bf90921c4"
+      }
     }
   ]
 }

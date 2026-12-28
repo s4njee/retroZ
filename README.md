@@ -5,7 +5,8 @@
 # retroZ
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine and PC Engine CD behind the blue ZSNES GUI. Switch games open separately in Eden.
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari
+2600, Atari 7800 and Atari Lynx behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -20,7 +21,7 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 
 > **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
 
-> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PC Engine, SuperGrafx, PC Engine CD, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Atari Lynx support savestates, rewind and RAM cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
 
 ## Contents
 
@@ -118,6 +119,12 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
 | PC Engine / TurboGrafx-16, SuperGrafx | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
 | PC Engine CD / TurboGrafx-CD | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
+| Neo Geo Pocket / Color | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |
+| WonderSwan / Color | `.ws` `.wsc` | **mednafen_wswan** (Beetle Cygne) | — | none |
+| Virtual Boy | `.vb` `.vboy` | **mednafen_vb** (Beetle VB) | — | none |
+| Atari 2600 | `.a26` | **stella** | — | none |
+| Atari 7800 | `.a78` and headered `.bin` | **prosystem** | — | optional `7800 BIOS (U).rom` or `7800 BIOS (E).rom` |
+| Atari Lynx | `.lnx` `.lyx` | **handy** | — | optional `lynxboot.img` |
 
 Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If retroZ can read the data track but can't identify the disc, it offers PC Engine CD first in the system chooser and remembers your answer ([changing it](docs/config.md#games)).
 
@@ -133,6 +140,12 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | genesis_plus_gx | Genesis Plus GX license (non-commercial) | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
 | picodrive | PicoDrive license (non-commercial) | [libretro/picodrive](https://github.com/libretro/picodrive) |
 | mednafen_pce | GPL-2.0 | [libretro/beetle-pce-libretro](https://github.com/libretro/beetle-pce-libretro) |
+| mednafen_ngp | GPL-2.0 | [libretro/beetle-ngp-libretro](https://github.com/libretro/beetle-ngp-libretro) |
+| mednafen_wswan | GPL-2.0 | [libretro/beetle-wswan-libretro](https://github.com/libretro/beetle-wswan-libretro) |
+| mednafen_vb | GPL-2.0 | [libretro/beetle-vb-libretro](https://github.com/libretro/beetle-vb-libretro) |
+| stella | GPL-2.0 | [libretro/stella](https://github.com/libretro/stella) |
+| prosystem | GPL-2.0 | [libretro/prosystem-libretro](https://github.com/libretro/prosystem-libretro) |
+| handy | Zlib | [libretro/libretro-handy](https://github.com/libretro/libretro-handy) |
 | mesen | GPL-3.0 | [libretro/Mesen](https://github.com/libretro/Mesen) |
 | gambatte | GPL-2.0 | [libretro/gambatte-libretro](https://github.com/libretro/gambatte-libretro) |
 | mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |

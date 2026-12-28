@@ -124,6 +124,37 @@ TEST_CASE("golden: Sega input bindings") {
     }
 }
 
+TEST_CASE("golden: classic handheld and Atari input bindings") {
+    using enum retroz::systems::SystemId;
+    struct Fixture {
+        retroz::systems::SystemId system;
+        const char* image;
+        unsigned button;
+        const char* label;
+    };
+    for (const Fixture fixture :
+         {Fixture{NGP, "window_input_ngp", RETRO_DEVICE_ID_JOYPAD_START, "Option"},
+          Fixture{WonderSwan, "window_input_wonderswan", RETRO_DEVICE_ID_JOYPAD_SELECT,
+                  "Rotate screen + active D-Pad"},
+          Fixture{VirtualBoy, "window_input_virtualboy", RETRO_DEVICE_ID_JOYPAD_R2,
+                  "Right D-Pad Left"},
+          Fixture{Atari2600, "window_input_atari2600", RETRO_DEVICE_ID_JOYPAD_B, "Fire"},
+          Fixture{Atari7800, "window_input_atari7800", RETRO_DEVICE_ID_JOYPAD_X, "Console Reset"},
+          Fixture{Lynx, "window_input_lynx", RETRO_DEVICE_ID_JOYPAD_L, "Option 1"}}) {
+        GuiHarness h;
+        const auto& system = *retroz::systems::forId(fixture.system);
+        const auto game = fakeGame(160, 102);
+        h.g.setGameInfo(
+            {std::string(system.cores.front()), "", "", std::string(system.name), fixture.system});
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_UP}] = "Up";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_A}] = "A";
+        h.host.inputLabels[{0, fixture.button}] = fixture.label;
+        h.g.open(&game, true);
+        h.g.openWindow(WindowId::Input);
+        render(h.g, fixture.image);
+    }
+}
+
 TEST_CASE("golden: GUI over a paused game, each menu") {
     GuiHarness h;
     auto& g = h.g;

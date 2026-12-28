@@ -220,6 +220,12 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
         case SystemId::MasterSystem:
         case SystemId::GameGear: codes.push_back(std::format("{:04X}:{:02X}", a, v)); break;
         case SystemId::PCE:
+        case SystemId::NGP:
+        case SystemId::WonderSwan:
+        case SystemId::VirtualBoy:
+        case SystemId::Atari2600:
+        case SystemId::Atari7800:
+        case SystemId::Lynx:
         case SystemId::PCECD:
         case SystemId::PSP: // no frontend-generated cheat codes for these
         case SystemId::WiiU: return {};

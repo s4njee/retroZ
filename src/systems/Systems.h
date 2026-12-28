@@ -31,7 +31,13 @@ enum class SystemId {
     SegaCD,
     Sega32X,
     PCE,
-    PCECD
+    PCECD,
+    NGP,
+    WonderSwan,
+    VirtualBoy,
+    Atari2600,
+    Atari7800,
+    Lynx
 };
 
 bool usesSega16BitPad(SystemId id);

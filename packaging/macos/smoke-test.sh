@@ -32,7 +32,9 @@ log="$work/log"
 for test in snes9x:loop.sfc mesen:loop.nes gambatte:loop.gb mgba:loop.gba melondsds:loop.nds \
     genesis_plus_gx:loop.md genesis_plus_gx:loop.sms genesis_plus_gx:loop.gg \
     genesis_plus_gx:sega-cd.cue picodrive:loop.32x \
-    mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue; do
+    mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue \
+    mednafen_ngp:loop.ngp mednafen_ngp:loop.ngc mednafen_wswan:loop.ws mednafen_wswan:loop.wsc \
+    mednafen_vb:loop.vb stella:loop.a26 prosystem:loop.a78 handy:loop.lnx; do
     core="$app/Contents/PlugIns/cores/${test%%:*}_libretro.dylib"
     rom=${test#*:}
     if [[ ! -f "$core" ]]; then

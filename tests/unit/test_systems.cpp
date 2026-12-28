@@ -360,3 +360,31 @@ TEST_CASE("a Wii U game that is a folder of files goes by the folder's name") {
     CHECK(systems::gameName("title.tmd") == "title");
     CHECK(systems::gameName("/games/Mario v1.1.sfc") == "Mario v1.1");
 }
+
+TEST_CASE("classic handheld and Atari cartridge extensions select their default cores") {
+    using enum systems::SystemId;
+    struct Case {
+        std::string_view extension, core;
+        systems::SystemId id;
+        bool handheld;
+    };
+    for (const Case fixture :
+         {Case{"ngp", "mednafen_ngp", NGP, true}, Case{"ngc", "mednafen_ngp", NGP, true},
+          Case{"ws", "mednafen_wswan", WonderSwan, true},
+          Case{"wsc", "mednafen_wswan", WonderSwan, true},
+          Case{"vb", "mednafen_vb", VirtualBoy, true}, Case{"a26", "stella", Atari2600, false},
+          Case{"a78", "prosystem", Atari7800, false}, Case{"lnx", "handy", Lynx, true}}) {
+        const auto* found = system(fixture.extension, {});
+        REQUIRE(found);
+        CHECK(found->id == fixture.id);
+        CHECK(found->cores.front() == fixture.core);
+        CHECK(found->handheld() == fixture.handheld);
+    }
+    std::vector<std::uint8_t> header(128);
+    header[0] = 1;
+    putText(header, 1, "ATARI7800");
+    CHECK(system("bin", header)->id == Atari7800);
+    CHECK(system("rom", header)->id == Atari7800);
+    header[0] = 0;
+    CHECK(system("bin", header) == nullptr);
+}

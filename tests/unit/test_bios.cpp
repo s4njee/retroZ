@@ -103,3 +103,21 @@ TEST_CASE("a Wii U disc image needs a key beside it or in Cemu's keys.txt") {
     write(dir / "Game.key", "0123456789abcdef");
     CHECK(sys::hasWiiUDiscKey(dir.path(), image));
 }
+
+TEST_CASE("Atari 7800 and Lynx firmware is optional and checked if installed") {
+    using enum sys::SystemId;
+    TempDir dir;
+    CHECK(sys::hasRequiredBios(dir.path(), Atari7800));
+    CHECK(sys::hasRequiredBios(dir.path(), Lynx));
+    unsigned count = 0;
+    for (const auto& bios : sys::biosManifest()) {
+        if (bios.system != Atari7800 && bios.system != Lynx) continue;
+        ++count;
+        CAPTURE(bios.file);
+        CHECK_FALSE(bios.required);
+        CHECK(sys::checkBios(dir.path(), bios) == sys::BiosStatus::Missing);
+        REQUIRE(retroz::file::writeAtomic(dir / bios.file, bytes("test")).empty());
+        CHECK(sys::checkBios(dir.path(), bios) == sys::BiosStatus::BadHash);
+    }
+    CHECK(count == 3);
+}

@@ -20,7 +20,7 @@ namespace {
 // optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
 // without one). Firmware dumps differ from console to console, so any firmware.bin counts as
 // found; so does any IPL, since there are several revisions of each.
-constexpr std::array<BiosFile, 22> kManifest{{
+constexpr std::array<BiosFile, 25> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -43,6 +43,9 @@ constexpr std::array<BiosFile, 22> kManifest{{
     {SystemId::SegaCD, "bios_CD_E.bin", "EUROPE", "e66fa1dc5820d254611fdcdba0662372", true},
     {SystemId::SegaCD, "bios_CD_J.bin", "JAPAN", "278a9397d192149e84e820ac621a8edd", true},
     {SystemId::PCECD, "syscard3.pce", "CD", "38179df8f4ac870017db21ebcbf53114", true},
+    {SystemId::Atari7800, "7800 BIOS (U).rom", "USA", "0763f1ffb006ddbe32e52d497ee848ae", false},
+    {SystemId::Atari7800, "7800 BIOS (E).rom", "EUROPE", "397bb566584be7b9764e7a68974c4263", false},
+    {SystemId::Lynx, "lynxboot.img", "OPTIONAL", "fcd403db69f54290b51035d82f835e7b", false},
 }};
 
 bool requiredFor(const BiosFile& bios, SystemId system, std::optional<SegaCdRegion> cdRegion) {
@@ -70,11 +73,11 @@ std::string upper(std::string_view s) {
 }
 
 bool exactBiosName(SystemId system) {
-    return system == SystemId::SegaCD || system == SystemId::PCECD;
+    return system == SystemId::SegaCD || system == SystemId::PCECD ||
+           system == SystemId::Atari7800 || system == SystemId::Lynx;
 }
 
 fs::path installedBios(const fs::path& dir, const BiosFile& bios) {
-    // Genesis Plus GX and Beetle PCE open these names verbatim.
     if (!exactBiosName(bios.system)) return findBiosFile(dir, bios.file);
     std::error_code ec;
     auto path = dir / bios.file;

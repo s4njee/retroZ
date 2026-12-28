@@ -60,6 +60,19 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     "M5 12H3v7h18v-7h-2M7 15h10M8 4h8v8H8zM10.5 7h3",
     // PC Engine CD: a disc with the drive below it
     "M5 15l-2 3v3h18v-3l-2-3M12 3a6 6 0 0 1 0 12a6 6 0 0 1 0-12M12 8v2M16 18h2",
+    // Neo Geo Pocket: thumbstick and two buttons flanking the display
+    "M5 4h14l2 2v12l-2 2H5l-2-2V6zM8 7h8v6H8zM7 16h.01M15 16h.01M18 15h.01",
+    // WonderSwan: two direction pads on the left, opposite the display and face buttons
+    "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+    "M8 9h8v6H8zM5 10v.01M5 14v.01M19 10v.01M19 14v.01",
+    // Virtual Boy: visor and stand
+    "M4 5h16l2 3v6l-3 2h-3l-2-3h-4l-2 3H5l-3-2V8zM10 16l-2 5m6-5 2 5M7 9h.01M17 9h.01",
+    // Atari 2600: joystick and fire button
+    "M4 13h16l2 3v3H2v-3zM12 13V7M12 4a1.5 1.5 0 0 1 0 3a1.5 1.5 0 0 1 0-3M17 16h.01",
+    // Atari 7800: angular console and cartridge slot
+    "M5 8h14l3 6v4H2v-4zM2 14h20M9 11h6M5 16.5h.01",
+    // Lynx: screen, direction pad, and curved grip
+    "M5 5h14l3 3v8l-3 3H5l-3-3V8zM8 8h8v8H8zM5 11v2m-1-1h2M19 11h.01M20 14h.01",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

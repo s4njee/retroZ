@@ -45,6 +45,38 @@ In CONFIG → CORE OPTS, set **Default Joypad Type** for each player to **2 Butt
 **6 Buttons**. **Multitap 5-port Controller** is enabled by default. Enable **Show Advanced
 Input/Turbo Settings** to change it, then use INPUT's five player tabs to bind the players.
 
+## Neo Geo Pocket, WonderSwan and Virtual Boy
+
+Neo Geo Pocket uses Z and X for A and B, and Enter for Option. On a controller they are
+South, East and Start.
+
+WonderSwan's active cursor pad uses the arrows or left D-pad. With **Display Rotation**
+set to **Manual**, Right Shift or Back turns the display. **Rotate Button Mappings**
+defaults to **Auto**, so the same directions still move the way the screen faces.
+A cartridge flagged for portrait starts in **Portrait** unless you already chose a
+rotation. In portrait mode the second cursor pad uses the face buttons and A/B move to
+the shoulder buttons. The landscape layout uses Z/X for B/A and the shoulders and
+triggers for the second cursor pad. Q/W are the trigger keys under **MORE KEYS**.
+
+Virtual Boy uses the main D-pad and right analog stick for its two D-pads, Z/X for
+B/A and D/C for L/R. **MORE KEYS** also lets you bind the right D-pad to digital buttons.
+**CORE OPTS** has **3D Mode** with anaglyph and other modes, **Anaglyph Preset** for
+lens colors and **Color Mode** with black and red.
+
+## Atari
+
+- **2600** uses Z or South to fire, Right Shift or Back for Select and Enter or Start for
+  Reset. Controller types for paddles and specialty controllers are in **DEVICES**.
+- **7800** uses Z/X or South/East for buttons 1 and 2. Right Shift or Back is Select,
+  Enter or Start is Pause, and S or North is the console's Reset button.
+- **Lynx** uses Z/X or South/East for B/A, D/C or the shoulder buttons for Option 1/2,
+  and Enter or Start for Pause. The core reads a Lynx cartridge's orientation and updates
+  both display and D-pad. Right Shift or Back cycles rotation during play.
+
+ProSystem and Handy start with their built-in boot behavior. To use original Atari
+firmware, put your own `7800 BIOS (U).rom`, `7800 BIOS (E).rom` or `lynxboot.img` in the
+BIOS folder. **CONFIG → BIOS** shows their status.
+
 ## Nintendo DS
 
 **Touchscreen.** In game, the mouse over the bottom screen is the stylus: hold the left button

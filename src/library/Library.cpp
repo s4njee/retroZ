@@ -17,7 +17,7 @@ namespace retroz::library {
 namespace {
 
 // Rebuild old indexes so unclaimed discs are classified with PC Engine CD support.
-constexpr std::string_view kFirstLine = "retroz-library 2\n";
+constexpr std::string_view kFirstLine = "retroz-library 3\n";
 
 std::uint32_t crc32(std::string_view text) {
     return static_cast<std::uint32_t>(

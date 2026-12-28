@@ -55,6 +55,12 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | Genesis / Mega Drive, Master System, Game Gear, Sega CD | genesis_plus_gx | Genesis Plus GX license (non-commercial) |
 | 32X | picodrive | PicoDrive license (non-commercial) |
 | PC Engine / TurboGrafx-16, SuperGrafx, PC Engine CD | mednafen_pce | GPL-2.0 |
+| Neo Geo Pocket and Color | mednafen_ngp | GPL-2.0 |
+| WonderSwan and Color | mednafen_wswan | GPL-2.0 |
+| Virtual Boy | mednafen_vb | GPL-2.0 |
+| Atari 2600 | stella | GPL-2.0 |
+| Atari 7800 | prosystem | GPL-2.0 |
+| Atari Lynx | handy | Zlib |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.

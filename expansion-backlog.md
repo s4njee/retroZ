@@ -194,14 +194,20 @@ Small systems that mostly need a registry entry each, grouped so the shared work
 odd aspect ratios) is done once.
 
 **SX5.1** As a player, I want the small systems too.
-- [ ] Neo Geo Pocket and Color (`.ngp` `.ngc`, Beetle NeoPop).
-- [ ] WonderSwan and Color (`.ws` `.wsc`, Beetle Cygne). Games that are played sideways turn
+- [x] Neo Geo Pocket and Color (`.ngp` `.ngc`, Beetle NeoPop).
+- [x] WonderSwan and Color (`.ws` `.wsc`, Beetle Cygne). Games that are played sideways turn
       the picture and the controls together (SX1.1).
-- [ ] Virtual Boy (`.vb`, Beetle VB), with the core's red/black and anaglyph modes left in
+- [x] Virtual Boy (`.vb`, Beetle VB), with the core's red/black and anaglyph modes left in
       CORE OPTS.
-- [ ] Atari 2600 (`.a26`, Stella), Atari 7800 (`.a78`, ProSystem) and Atari Lynx (`.lnx`,
+- [x] Atari 2600 (`.a26`, Stella), Atari 7800 (`.a78`, ProSystem) and Atari Lynx (`.lnx`,
       Handy, which also rotates).
-- [ ] The handhelds here join `System::handheld()`.
+- [x] The handhelds here join `System::handheld()`.
+
+The generated fixtures exercise each core's RAM, savestates and rewind. WonderSwan and Virtual
+Boy battery saves are verified across reloads. WonderSwan starts in the orientation specified
+by the cartridge and uses the core's matching direction map. Handy rotates its picture and pad
+together and boots homebrew with its built-in boot behavior. Original Atari BIOS dumps are
+optional and were not used in the fixture tests.
 
 ## X6 — SNES add-ons
 

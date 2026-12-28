@@ -35,11 +35,18 @@ mkdir -p "$XDG_DATA_HOME/retroZ/retroZ/system"
 cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$WORK/roms/pce-cd-system/syscard3.pce" \
     "$XDG_DATA_HOME/retroZ/retroZ/system/"
 for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x \
-    sega-cd.cue loop.pce loop.sgx pce-cd.cue; do
+    sega-cd.cue loop.pce loop.sgx pce-cd.cue loop.ngp loop.ngc loop.ws loop.wsc loop.vb \
+    loop.a26 loop.a78 loop.lnx; do
     case "$rom" in
         loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
         loop.32x) core=picodrive ;;
         loop.pce|loop.sgx|pce-cd.cue) core=mednafen_pce ;;
+        loop.ngp|loop.ngc) core=mednafen_ngp ;;
+        loop.ws|loop.wsc) core=mednafen_wswan ;;
+        loop.vb) core=mednafen_vb ;;
+        loop.a26) core=stella ;;
+        loop.a78) core=prosystem ;;
+        loop.lnx) core=handy ;;
         *) core='[a-z0-9_]+' ;;
     esac
     log="$WORK/${rom}.log"

@@ -42,6 +42,12 @@ enum class Icon : std::uint8_t {
     Sega32x,
     PcEngine,
     PcEngineCd,
+    NeoGeoPocket,
+    WonderSwan,
+    VirtualBoy,
+    Atari2600,
+    Atari7800,
+    Lynx,
     Cartridge, // any other
     Count
 };

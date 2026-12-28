@@ -395,3 +395,28 @@ TEST_CASE("a Wii U game opens in place, and a ZIP of one asks the player to extr
     CHECK(selection.system->id == retroz::systems::SystemId::WiiU);
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
 }
+
+TEST_CASE("classic handheld and Atari cartridges are identified in archives") {
+    using enum retroz::systems::SystemId;
+    TempDir tmp;
+    std::string a78(128, '\0');
+    a78[0] = '\1';
+    a78.replace(1, 9, "ATARI7800");
+    const auto zip = tmp / "classic.zip";
+    for (const auto& [name, expected] : {std::pair{"game.ngc", NGP},
+                                         {"game.wsc", WonderSwan},
+                                         {"game.vb", VirtualBoy},
+                                         {"game.a26", Atari2600},
+                                         {"game.bin", Atari7800},
+                                         {"game.lnx", Lynx}}) {
+        CAPTURE(name);
+        REQUIRE(
+            retroz::file::writeAtomic(
+                zip, makeZip({{name, name == std::string_view("game.bin") ? a78 : "cartridge"}}))
+                .empty());
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(zip, selection).empty());
+        REQUIRE(selection.system);
+        CHECK(selection.system->id == expected);
+    }
+}

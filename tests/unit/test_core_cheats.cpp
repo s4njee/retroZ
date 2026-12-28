@@ -637,3 +637,139 @@ TEST_CASE("bundled cores: PC Engine media, five pads and battery RAM") {
         }
     }
 }
+
+TEST_CASE("bundled cores: classic handhelds and Atari run original cartridges") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_CLASSIC_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_CLASSIC_TEST_ROMS to test the classic cores");
+        return;
+    }
+
+    struct Pad final : emu::InputSource {
+        unsigned pressed = 0;
+        void poll() override {}
+        std::int16_t state(unsigned port, unsigned device, unsigned index,
+                           unsigned id) const override {
+            if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+            if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<std::int16_t>(pressed);
+            return id < 16 && (pressed & (1u << id)) != 0 ? 1 : 0;
+        }
+    } pad;
+
+    using enum SystemId;
+    struct Game {
+        const char* rom;
+        SystemId system;
+        std::uint32_t marker, spare;
+    };
+    constexpr Game fixtures[]{
+        {"loop.ngp", NGP, 0x4000, 0x4010},
+        {"loop.ngc", NGP, 0x4000, 0x4010},
+        {"loop.ws", WonderSwan, 0x1000, 0x1010},
+        {"loop.wsc", WonderSwan, 0x1000, 0x1010},
+        {"loop.vb", VirtualBoy, 0x05001000, 0x05001010},
+        {"loop.a26", Atari2600, 0x80, 0x90},
+        {"loop.a78", Atari7800, 0x1800, 0x1810},
+        {"loop.lnx", Lynx, 0x1000, 0x1010},
+    };
+
+    for (const auto& fixture : fixtures) {
+        SUBCASE(fixture.rom) {
+            TempDir tmp;
+            const auto path = fs::path(roms) / fixture.rom;
+            emu::ContentSelection selection;
+            REQUIRE(emu::detectContent(path, selection).empty());
+            REQUIRE(selection.system);
+            CHECK(selection.system->id == fixture.system);
+            const auto os = retroz::platform::currentOs();
+            const auto core = fs::path(cores) /
+                              retroz::systems::coreFileName(selection.system->cores.front(), os);
+            emu::Session session{{tmp / "saves", tmp / "system", tmp / "work"}};
+            pad.pressed = 1u << RETRO_DEVICE_ID_JOYPAD_UP;
+            session.setInput(&pad);
+            REQUIRE(session.load(core, path, &selection).empty());
+            run(session, 3);
+            CHECK(session.frame().width > 0);
+            CHECK(session.frame().height > 0);
+
+            auto memory = session.cheatMemory();
+            const auto peek = [&](std::uint32_t address) {
+                const auto offset = memory.offset(address);
+                REQUIRE(offset);
+                return memory.read(*offset, 1);
+            };
+            CHECK(peek(fixture.marker) == 0x5a);
+            emu::Cheat cheat;
+            cheat.ram = true;
+            cheat.address = fixture.spare;
+            cheat.value = 0x72;
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            run(session, 1); // Stella applies frontend changes to its RAM on the next frame.
+            CHECK(peek(fixture.spare) == 0x72);
+            std::vector<std::uint8_t> state;
+            REQUIRE(session.serializeState(state).empty());
+            cheat.value = 0x34;
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            REQUIRE(session.unserializeState(state, false).empty());
+            memory = session.cheatMemory();
+            CHECK(peek(fixture.spare) == 0x72);
+            emu::Rewind rewind;
+            rewind.configure(4, 1);
+            rewind.frame(session);
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            run(session, 1);
+            REQUIRE(rewind.rewind(session));
+            memory = session.cheatMemory();
+            CHECK(peek(fixture.spare) == 0x72);
+
+            if (fixture.system == WonderSwan) {
+                const bool portrait = path.extension() == ".wsc";
+                CHECK(session.rotation() == (portrait ? 1u : 0u));
+                CHECK(session.frame().width == (portrait ? 144u : 224u));
+                CHECK(session.frame().height == (portrait ? 224u : 144u));
+                CHECK(peek(0x1001) == (portrait ? 0x20 : 0x21));
+                CHECK(peek(0x1002) == (portrait ? 0x12 : 0x10));
+                if (portrait) {
+                    session.setOptionOverride("wswan_rotate_display", "landscape");
+                } else {
+                    pad.pressed |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+                }
+                run(session, 3);
+                CHECK(session.rotation() == (portrait ? 0u : 1u));
+                CHECK(peek(0x1001) == (portrait ? 0x21 : 0x20));
+                CHECK(peek(0x1002) == (portrait ? 0x10 : 0x12));
+            }
+            if (fixture.system == Lynx) {
+                CHECK(session.frame().width == 160);
+                CHECK(session.frame().height == 102);
+                CHECK(peek(0x1001) == 0x80); // Up with Handy's default hardware handedness
+                pad.pressed |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+                run(session, 4);
+                CHECK(session.frame().width == 102);
+                CHECK(session.frame().height == 160);
+                const auto direction = peek(0x1001);
+                CHECK((direction == 0x10 || direction == 0x20));
+            }
+            if (fixture.system == VirtualBoy) {
+                REQUIRE(session.options().find("vb_3dmode"));
+                REQUIRE(session.options().find("vb_anaglyph_preset"));
+                REQUIRE(session.options().find("vb_color_mode"));
+                CHECK(session.options().set("vb_color_mode", "black & red"));
+                CHECK(session.options().set("vb_3dmode", "anaglyph"));
+                run(session, 1);
+                CHECK(session.frame().width == 384);
+            }
+
+            const auto battery = session.memory(RETRO_MEMORY_SAVE_RAM);
+            if (fixture.system == WonderSwan || fixture.system == VirtualBoy) {
+                REQUIRE(battery.size() > 16);
+                battery[16] = 0xa5;
+                REQUIRE(session.saveSram().empty());
+                session.unload();
+                REQUIRE(session.load(core, path, &selection).empty());
+                CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[16] == 0xa5);
+            }
+        }
+    }
+}

@@ -74,6 +74,16 @@ const std::vector<System>& table() {
          "pcecd",
          {"cue", "chd", "iso"},
          {"mednafen_pce"}},
+        {SystemId::NGP, "Neo Geo Pocket / Color", "ngp", {"ngp", "ngc"}, {"mednafen_ngp"}},
+        {SystemId::WonderSwan,
+         "WonderSwan / Color",
+         "wonderswan",
+         {"ws", "wsc"},
+         {"mednafen_wswan"}},
+        {SystemId::VirtualBoy, "Virtual Boy", "virtualboy", {"vb", "vboy"}, {"mednafen_vb"}},
+        {SystemId::Atari2600, "Atari 2600", "atari2600", {"a26"}, {"stella"}},
+        {SystemId::Atari7800, "Atari 7800", "atari7800", {"a78", "bin"}, {"prosystem"}},
+        {SystemId::Lynx, "Atari Lynx", "lynx", {"lnx", "lyx"}, {"handy"}},
     };
     return systems;
 }
@@ -444,7 +454,9 @@ bool usesSega16BitPad(SystemId id) {
 
 bool System::handheld() const {
     return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA ||
-           id == SystemId::NDS || id == SystemId::PSP || id == SystemId::GameGear;
+           id == SystemId::NDS || id == SystemId::PSP || id == SystemId::GameGear ||
+           id == SystemId::NGP || id == SystemId::WonderSwan || id == SystemId::VirtualBoy ||
+           id == SystemId::Lynx;
 }
 
 std::filesystem::path System::dataSubdirectory() const {
@@ -495,6 +507,9 @@ bool isSwitchExtension(std::string_view extension) {
 
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
     if (segaCdRegion(bytes)) return "iso";
+    if (bytes.size() >= 128 && bytes[0] != 0 && matches(bytes, 1, "ATARI7800")) return "a78";
+    if (bytes.size() >= 64 && bytes[8] == 1 && bytes[9] == 0 && matches(bytes, 0, "LYNX"))
+        return "lnx";
     if (pspElf(bytes)) return "prx"; // unique PSP mapping when the file has no known extension
     if (pspPbp(bytes)) return "pbp";
     if (pspIso(bytes)) return "iso";
@@ -586,6 +601,10 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "DeSmuME") return "GPLV2";
     if (libraryName == "PPSSPP") return "GPLV2";
     if (libraryName == "Cemu") return "MPLV2";
+    if (libraryName == "Beetle NeoPop" || libraryName == "Beetle WonderSwan" ||
+        libraryName == "Beetle VB" || libraryName == "Stella" || libraryName == "ProSystem")
+        return "GPLV2";
+    if (libraryName == "Handy") return "ZLIB";
     return {};
 }
 
