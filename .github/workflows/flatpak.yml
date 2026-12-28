@@ -22,7 +22,7 @@ jobs:
       - name: Install Flatpak and its SDK
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y flatpak flatpak-builder 7zip xvfb xauth openbox x11-utils
+          sudo apt-get install -y flatpak flatpak-builder elfutils 7zip xvfb xauth openbox x11-utils
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --no-related -y flathub org.freedesktop.Platform//25.08 \
             org.freedesktop.Platform.GL.default//25.08 org.freedesktop.Sdk//25.08

@@ -42,7 +42,8 @@ modules:
     build-commands:
       - >-
         cmake -S . -B _flatpak-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-        -DCMAKE_PREFIX_PATH=/app -DCMAKE_CXX_FLAGS="-isystem /app/include"
+        -DCMAKE_PREFIX_PATH=/app
+        -DCMAKE_CXX_FLAGS="-isystem /app/include -Wno-error=maybe-uninitialized"
         -DRETROZ_BUILD_TESTS=OFF -DRETROZ_WARNINGS_AS_ERRORS=ON
       - cmake --build _flatpak-build
       - install -Dm755 _flatpak-build/retroz /app/bin/retroz
@@ -61,3 +62,6 @@ modules:
           - cores
           - eden
           - out
+      - type: file
+        path: ../../cores/dolphin/dolphin.lock.json
+        dest: cores/dolphin

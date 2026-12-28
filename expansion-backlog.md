@@ -295,8 +295,11 @@ The Flatpak workflow builds separate application and core bundles and checks tha
 ROM uses a core from the mounted extension. Game Mode was verified fullscreen with integer
 scaling at 1280×800 under Xvfb and Openbox. See the
 [Steam Deck layout and artwork](packaging/steam-deck/README.md) for the shortcut setup.
-The Flatpak manifests and desktop metadata passed validation. The complete sandbox
-build is still pending.
+A local native ARM64 Flatpak 1.18.6 build composed the AppStream metadata, exported
+and installed both bundles from the Freedesktop 25.08 SDK, and ran the original SNES
+fixture for 120 frames through the mounted Snes9x extension. The installed app also
+passed the 1280×800 Game Mode smoke test under Xvfb and Openbox. The hosted Flatpak job
+still needs its first run.
 Raspberry Pi 5 desktop GL availability, Asahi Linux, and the Steam overlay, keyboard and
 audio resume need device testing. The clean-profile Deck run also depends on Q5.
 
