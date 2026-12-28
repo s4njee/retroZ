@@ -223,8 +223,9 @@ void View::drawSidebar(Pen& pen) {
                             ? focus_.index
                             : static_cast<std::size_t>(&here() - places_.data());
         // 4 leaves room for the focus ring.
-        sideScroll_ = std::clamp(sideScroll_, tops[at] + xx::sizeControl + 4 - sideBody_.h,
-                                 std::max(tops[at] - (at == 0 ? 0.0f : 4.0f), 0.0f));
+        const float top = std::max(tops[at] - (at == 0 ? 0.0f : 4.0f), 0.0f);
+        const float bottom = tops[at] + xx::sizeControl + 4 - sideBody_.h;
+        sideScroll_ = std::clamp(sideScroll_, std::min(bottom, top), top);
     }
     clampScroll();
 

@@ -80,6 +80,8 @@ TEST_CASE("Raster: clipping, lines, gradients and shadows") {
     Frame f = surface(10, 10);
     gui::Raster r(f);
     r.setClip(0, 0, 5, 10);
+    r.fillRoundRect({6, 2, 3, 5}, 1, 0xFFFFFFFFu);
+    CHECK(std::ranges::all_of(f.pixels, [](gui::Argb pixel) { return pixel == 0; }));
     r.hline(0, 9, 3, 0xFFFFFFFFu);
     CHECK(f.at(4, 3) == 0xFFFFFFFFu);
     CHECK(f.at(5, 3) == 0u);

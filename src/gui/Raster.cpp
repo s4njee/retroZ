@@ -128,6 +128,7 @@ void Raster::fillShape(const RectF& bounds, Argb color, Sdf sdf, SolidSpan solid
     const int y0 = std::max(clipY0_, static_cast<int>(std::floor(bounds.y)));
     const int x1 = std::min(clipX1_, static_cast<int>(std::ceil(bounds.right())));
     const int y1 = std::min(clipY1_, static_cast<int>(std::ceil(bounds.bottom())));
+    if (x1 <= x0 || y1 <= y0) return;
     for (int y = y0; y < y1; ++y) {
         const float py = static_cast<float>(y) + 0.5f;
         // Pixel x's centre is x + 0.5, so centres lo..hi are pixels ceil(lo - 0.5) and up.
@@ -250,6 +251,8 @@ void Raster::gradientRect(const RectF& r, Argb from, Argb to, bool vertical) {
 }
 
 void Raster::shadow(const RectF& r, float radius, float blur, Argb color, bool inside) {
+    // A line can still cast a blurred shadow.
+    if (r.w < 0 || r.h < 0) return;
     if (blur <= 0) {
         fillRoundRect(r, radius, color);
         return;
@@ -320,7 +323,7 @@ void Raster::image(int x, int y, const video::Frame& picture, const RectF& shape
         {clipX1_, x + static_cast<int>(picture.width), static_cast<int>(std::ceil(shape.right()))});
     const int y1 = std::min({clipY1_, y + static_cast<int>(picture.height),
                              static_cast<int>(std::ceil(shape.bottom()))});
-    if (x0 >= x1) return;
+    if (x0 >= x1 || y0 >= y1) return;
     const float rad = clampRadius(shape, radius);
     for (int py = y0; py < y1; ++py) {
         const Argb* from =
