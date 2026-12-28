@@ -10,6 +10,9 @@
 //   "down"            no proper answer
 //   "slow"            found after ten seconds, or as soon as it is told to stop
 //   "crash"           Skyscraper ends at once
+#include "platform/Platform.h"
+
+#include <SDL3/SDL_main.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <chrono>
@@ -25,6 +28,8 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+using retroz::platform::pathFromUtf8;
+using retroz::platform::pathToUtf8;
 
 namespace {
 
@@ -68,18 +73,18 @@ int main(int argc, char** argv) {
         if (arg.starts_with('-') && i + 1 < argc)
             options[arg] = argv[++i];
         else
-            games.emplace_back(arg);
+            games.push_back(pathFromUtf8(arg));
     }
     // Every run leaves its arguments for the test to look at.
     if (const char* log = SDL_getenv("RETROZ_TEST_SKYSCRAPER_LOG")) {
-        std::ofstream out(log, std::ios::app);
+        std::ofstream out(pathFromUtf8(log), std::ios::app);
         for (int i = 1; i < argc; ++i) out << (i > 1 ? "|" : "") << argv[i];
         out << "\n";
     }
     const bool lookUp = options.contains("-s");
     const bool videos = options["--flags"].find("videos") != std::string::npos;
     const bool pictures = options["--flags"].find("nocovers") == std::string::npos;
-    const fs::path cache = options["-d"], media = options["-o"];
+    const auto cache = pathFromUtf8(options["-d"]), media = pathFromUtf8(options["-o"]);
     std::printf("\033[1;34m Running Skyscraper v3.21.2 by Gemba \033[0m\n");
     std::printf("Platform:         '\033[1;32m%s\033[0m'\n", options["-p"].c_str());
 
@@ -112,8 +117,8 @@ int main(int argc, char** argv) {
     std::string list = "<?xml version=\"1.0\"?>\n<gameList>\n";
     int at = 0, found = 0, missed = 0;
     for (const auto& game : games) {
-        const std::string kind = contents(game), name = game.stem().string();
-        const fs::path known = cache / (name + ".txt");
+        const std::string kind = contents(game), name = pathToUtf8(game.stem());
+        const auto known = cache / pathFromUtf8(name + ".txt");
         ++at;
         bool ok = lookUp ? true : fs::exists(known);
         bool end = false;
@@ -160,21 +165,24 @@ int main(int argc, char** argv) {
                     games.size(), found, missed);
         std::printf("Elapsed time   : \033[1;33m00:00:17\033[0m\n\n");
         if (!lookUp && ok) {
-            const auto file = escaped(fs::absolute(game).string());
+            const auto file = escaped(pathToUtf8(fs::absolute(game)));
             list += "  <game>\n    <path>" + file + "</path>\n    <name>" + escaped(name) +
                     " &amp; Friends</name>\n";
             if (pictures) {
-                writePicture(media / "screenshots" / (name + ".png"));
-                writePicture(media / "covers" / (name + ".png"));
-                list += "    <thumbnail>" + escaped((media / "covers" / (name + ".png")).string()) +
-                        "</thumbnail>\n    <image>" +
-                        escaped((media / "screenshots" / (name + ".png")).string()) + "</image>\n";
+                const auto imageName = pathFromUtf8(name + ".png");
+                const auto screenshot = media / "screenshots" / imageName;
+                const auto cover = media / "covers" / imageName;
+                writePicture(screenshot);
+                writePicture(cover);
+                list += "    <thumbnail>" + escaped(pathToUtf8(cover)) +
+                        "</thumbnail>\n    <image>" + escaped(pathToUtf8(screenshot)) +
+                        "</image>\n";
             }
             if (videos) {
-                fs::create_directories(media / "videos");
-                std::ofstream(media / "videos" / (name + ".mp4")) << "video";
-                list += "    <video>" + escaped((media / "videos" / (name + ".mp4")).string()) +
-                        "</video>\n";
+                const auto clip = media / "videos" / pathFromUtf8(name + ".mp4");
+                fs::create_directories(clip.parent_path());
+                std::ofstream(clip) << "video";
+                list += "    <video>" + escaped(pathToUtf8(clip)) + "</video>\n";
             }
             list += "    <releasedate>19940401T000000</releasedate>\n  </game>\n";
         }
@@ -184,7 +192,7 @@ int main(int argc, char** argv) {
         std::printf("\033[1;34m---- Resource gathering run completed! YAY! ----\033[0m\n");
     } else {
         list += "</gameList>\n";
-        const fs::path folder = options["-g"];
+        const auto folder = pathFromUtf8(options["-g"]);
         fs::create_directories(folder);
         std::ofstream(folder / "gamelist.xml") << list;
         std::printf("\033[1;34m---- Game list generation run completed! YAY! ----\033[0m\n");

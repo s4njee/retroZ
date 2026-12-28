@@ -258,6 +258,7 @@ TEST_CASE("games are looked up and their pictures found") {
     CHECK(media[0].details.name == "Kite & Co  (USA) & Friends");
     CHECK(media[0].details.released == 19940401);
     CHECK(media[2].screenshot != media[3].screenshot);
+    CHECK(media[4].details.name == "Pokémon & Friends");
     // Nothing is written beside the games.
     CHECK(std::distance(fs::recursive_directory_iterator(f.dir / "roms"), {}) == 19);
 }

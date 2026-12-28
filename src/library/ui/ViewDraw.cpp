@@ -278,7 +278,7 @@ void View::drawHeader(Pen& pen) {
     float right = header_.right() - xx::space8;
 
     // Reading order is what Tab follows, so places come first and are drawn left to right.
-    const float searchWidth = narrow_ ? 160 : 220;
+    const float searchWidth = narrow_ ? 160.0f : 220.0f;
     const RectF search{right - searchWidth, y, searchWidth, xx::sizeControl};
     const float detailsX = search.x - xx::space8 - xx::sizeControl;
     const float videosX = detailsX - (videosAvailable_ ? xx::space4 + xx::sizeControl : 0);
