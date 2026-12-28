@@ -215,15 +215,21 @@ ZSNES ran Sufami Turbo and BS-X games, and the `.st` and `.bs` extensions are al
 registered. Snes9x and bsnes load them, and Super Game Boy games, as libretro subsystems.
 
 **SX6.1** As a player, I want to play Sufami Turbo, BS-X and Super Game Boy games.
-- [ ] Sufami Turbo: opening a `.st` game loads it with the Sufami Turbo BIOS (`STBIOS.bin`)
+- [x] Sufami Turbo: opening a `.st` game loads it with the Sufami Turbo BIOS (`STBIOS.bin`)
       through SX1.2. A second cartridge can be chosen from GAME → LOAD, as on the hardware.
-- [ ] BS-X: a `.bs` game loads with the BS-X BIOS when it needs one.
-- [ ] Super Game Boy: a `.gb` game can be opened in the SNES core with the SGB BIOS, for
+- [x] BS-X: a `.bs` game loads with the BS-X BIOS when it needs one.
+- [x] Super Game Boy: a `.gb` game can be opened in the SNES core with the SGB BIOS, for
       borders and SGB palettes. Offered as a per-game setting (Q4), off by default so `.gb`
       still boots instantly in Gambatte.
-- [ ] The three BIOS files are in CONFIG → BIOS. Saves for each cartridge go where that game's
+- [x] The three BIOS files are in CONFIG → BIOS. Saves for each cartridge go where that game's
       saves would go if it were loaded alone.
-- [ ] Check in `divergences.md` how ZSNES 1.51 presented each of these and match it.
+- [x] Check in `divergences.md` how ZSNES 1.51 presented each of these and match it.
+
+The Sufami fixture checks that both slots see their cartridges and that moving a game
+between slots keeps its own save. The Satellaview tests run a stand-alone cartridge and
+one that uses the boot ROM. The Super Game Boy fixture verifies the border option,
+forwards the Game Boy save path to bsnes and checks that NO SAVE SRAM preserves the
+file. The fixtures use original test programs and boot images.
 
 ## X7 — Network foundation and core downloads
 

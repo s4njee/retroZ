@@ -65,6 +65,7 @@ python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
 python3 tools/make-test-roms.py "$OUT/test-roms"
 RETROZ_CORES_DIR="$OUT/cores" RETROZ_SEGA_TEST_ROMS="$OUT/test-roms" \
     RETROZ_PCE_TEST_ROMS="$OUT/test-roms" RETROZ_CLASSIC_TEST_ROMS="$OUT/test-roms" \
+    RETROZ_SNES_ADDON_TEST_ROMS="$OUT/test-roms" \
     "$OUT/build/tests/retroz_tests" -tc='bundled cores*'
 if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
     if ! command -v cargo >/dev/null; then

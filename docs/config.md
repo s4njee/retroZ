@@ -100,6 +100,7 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 | Key | Default | Values |
 |---|---:|---|
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
+| `[super_game_boy] game0`, `game1`... | none | Full paths of games that use bsnes in Super Game Boy mode. **GAME → LOAD → SUPER GAME BOY** toggles it for the highlighted Game Boy game |
 | `[disc_systems] disc0`, `disc1`... | none | The system chosen for a disc image that doesn't show which one it is for: a system (`psx`, `psp`, `gamecube` or `wii`), a space and the file's full path. Delete a line while retroZ is closed to be asked again |
 
 ## Core options

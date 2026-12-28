@@ -136,6 +136,7 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 
 | Core | License | Source |
 |---|---|---|
+| bsnes | GPL-3.0-or-later | [libretro/bsnes-libretro](https://github.com/libretro/bsnes-libretro) |
 | snes9x | Snes9x license (non-commercial) | [libretro/snes9x](https://github.com/libretro/snes9x) |
 | genesis_plus_gx | Genesis Plus GX license (non-commercial) | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
 | picodrive | PicoDrive license (non-commercial) | [libretro/picodrive](https://github.com/libretro/picodrive) |
@@ -152,6 +153,20 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | swanstation | GPL-3.0 | [libretro/swanstation](https://github.com/libretro/swanstation) |
 | mupen64plus_next | GPL-2.0 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
 | melondsds | GPL-3.0 | [JesseTG/melonds-ds](https://github.com/JesseTG/melonds-ds) |
+
+### SNES add-on cartridges
+
+- Open a Sufami Turbo `.st` game with `STBIOS.bin` in the BIOS folder. While it is
+  loaded, select a second `.st` in **GAME → LOAD** and press **CART B**.
+- Open a Satellaview `.bs` game directly. Put `BS-X.bin` in the BIOS folder for games
+  that need the Satellaview boot ROM.
+- To play a Game Boy game with Super Game Boy borders and palettes, select it in
+  **GAME → LOAD**, check **SUPER GAME BOY**, then load it. retroZ remembers that
+  choice for this game. Put `SGB1.sfc` in the BIOS folder, or choose the Super Game Boy 2
+  boot image in **CORE OPTS** and supply `SGB2.sfc`.
+
+**CONFIG → BIOS** shows these files under Super Nintendo. Each cartridge uses the
+same battery save it uses when played on its own.
 
 ### Where retroZ looks for cores
 

@@ -20,7 +20,7 @@ namespace {
 // optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
 // without one). Firmware dumps differ from console to console, so any firmware.bin counts as
 // found; so does any IPL, since there are several revisions of each.
-constexpr std::array<BiosFile, 25> kManifest{{
+constexpr std::array<BiosFile, 29> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -46,6 +46,10 @@ constexpr std::array<BiosFile, 25> kManifest{{
     {SystemId::Atari7800, "7800 BIOS (U).rom", "USA", "0763f1ffb006ddbe32e52d497ee848ae", false},
     {SystemId::Atari7800, "7800 BIOS (E).rom", "EUROPE", "397bb566584be7b9764e7a68974c4263", false},
     {SystemId::Lynx, "lynxboot.img", "OPTIONAL", "fcd403db69f54290b51035d82f835e7b", false},
+    {SystemId::SNES, "STBIOS.bin", "SUFAMI TURBO", "d3a44ba7d42a74d3ac58cb9c14c6a5ca", false},
+    {SystemId::SNES, "BS-X.bin", "SATELLAVIEW", "fed4d8242cfbed61343d53d48432aced", false},
+    {SystemId::SNES, "SGB1.sfc", "SUPER GAME BOY", "b15ddb15721c657d82c5bab6db982ee9", false},
+    {SystemId::SNES, "SGB2.sfc", "SUPER GAME BOY 2", "8ecd73eb4edf7ed7e81aef1be80031d5", false},
 }};
 
 bool requiredFor(const BiosFile& bios, SystemId system, std::optional<SegaCdRegion> cdRegion) {
@@ -73,7 +77,7 @@ std::string upper(std::string_view s) {
 }
 
 bool exactBiosName(SystemId system) {
-    return system == SystemId::SegaCD || system == SystemId::PCECD ||
+    return system == SystemId::SNES || system == SystemId::SegaCD || system == SystemId::PCECD ||
            system == SystemId::Atari7800 || system == SystemId::Lynx;
 }
 

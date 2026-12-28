@@ -61,6 +61,7 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | Atari 2600 | stella | GPL-2.0 |
 | Atari 7800 | prosystem | GPL-2.0 |
 | Atari Lynx | handy | Zlib |
+| Super Game Boy | bsnes | GPL-3.0-or-later |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.

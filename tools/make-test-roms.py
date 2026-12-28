@@ -8,7 +8,8 @@ Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loo
 loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
 loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD, 32X, PC Engine,
 SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx.
-The CD images pair with original test boot ROMs in their own system folders.
+The CD images and SNES add-on cartridges pair with original test boot ROMs in their
+own system folders.
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
 they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
@@ -427,6 +428,63 @@ def lynx_homebrew():
     return b"\x80\x08" + struct.pack(">HH", 0x020a, 10 + len(program)) + b"BS93" + program
 
 
+
+
+def sufami_cart(marker):
+    rom = bytearray(512 * 1024)
+    rom[:14] = b"BANDAI SFC-ADX"
+    rom[0x80] = marker
+    return rom
+
+
+def sufami_bios():
+    # An original 65C816 probe reads both cartridge slots into work RAM.
+    rom = bytearray(snes() * 8)
+    rom[:14] = b"BANDAI SFC-ADX"
+    rom[16:30] = b"SFC-ADX BACKUP"
+    rom[0x100:0x117] = bytes.fromhex(
+        "a9 5a 8d 00 01 af 80 80 20 8d 01 01 af 80 80 40 8d 02 01 80 fe"
+    ).ljust(23, b"\0")
+    rom[0x7FC0:0x7FD5] = b"ADD-ON BASE CASSETE".ljust(21)
+    struct.pack_into("<H", rom, 0x7FFC, 0x8100)
+    return rom
+
+
+def bsx_cart():
+    rom = bytearray(snes() * 16)
+    header = 0x7FC0
+    rom[header + 21:header + 27] = bytes([0x80, 0xFF, 0xFF, 0x20, 0, 0x33])
+    return rom
+
+
+def bsx_bios():
+    rom = bytearray(snes() * 32)
+    header = 0x7FC0
+    rom[header - 14] = 0x5A
+    rom[header:header + 21] = b"Satellaview BS-X".ljust(21)
+    rom[header + 24] = 5  # 32 KiB save RAM
+    rom[header + 26] = 0x33
+    rom[:7] = bytes.fromhex("a9 5a 8d 00 01 80 fe")
+    return rom
+
+
+def sgb_bios():
+    rom = bytearray(snes())
+    header = 0x7FC0
+    # Title and coprocessor type identify the SGB board. The program is an original loop.
+    rom[header:header + 21] = b"Super GAMEBOY".ljust(21)
+    rom[header + 22] = 0xe3
+    rom[header + 23] = 5
+    return rom
+
+
+def sgb_cart():
+    rom = bytearray(gb())
+    rom[0x146:0x14A] = bytes([3, 3, 0, 2])  # SGB-enhanced, MBC1 with 8 KiB battery RAM
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+    return rom
+
+
 def main():
     timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
     if len(sys.argv) != 2 and not timing_switch:
@@ -444,6 +502,8 @@ def main():
                        ("loop.ws", wonderswan(False)), ("loop.wsc", wonderswan(True, portrait=True)),
                        ("loop.vb", virtual_boy()), ("loop.a26", atari2600()),
                        ("loop.a78", atari7800()), ("loop.lnx", lynx_homebrew()),
+                       ("sufami-a.st", sufami_cart(0xa1)), ("sufami-b.st", sufami_cart(0xb2)),
+                       ("loop.bs", bsx_cart()), ("loop-alone.bs", snes()), ("sgb-loop.gb", sgb_cart()),
                        ("loop.dol", gamecube(timing_switch)), ("wii-loop.elf", wii(timing_switch)),
                        ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
@@ -453,6 +513,11 @@ def main():
     (out / "sega-cd.cue").write_text(
         'FILE "sega-cd.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n',
         encoding="ascii")
+    snes_bios = out / "snes-addon-system"
+    snes_bios.mkdir(exist_ok=True)
+    (snes_bios / "STBIOS.bin").write_bytes(sufami_bios())
+    (snes_bios / "BS-X.bin").write_bytes(bsx_bios())
+    (snes_bios / "SGB1.sfc").write_bytes(sgb_bios())
     pce_bios = out / "pce-cd-system"
     pce_bios.mkdir(exist_ok=True)
     (pce_bios / "syscard3.pce").write_bytes(pc_engine(cd=True))

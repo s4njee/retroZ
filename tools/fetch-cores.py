@@ -156,10 +156,15 @@ def write_licenses(origin, cores, cache, licenses_dir):
         "| --- | --- | --- |",
     ]
     for core in cores:
-        info = core["license_file"]
-        cached = cache / "licenses" / info["sha256"]
-        download(info["url"], cached, info["sha256"])
-        shutil.copyfile(cached, licenses_dir / f"{core['name']}.txt")
+        documents = [core["license_file"]]
+        if "license_text" in core:
+            documents.append(core["license_text"])
+        texts = []
+        for info in documents:
+            cached = cache / "licenses" / info["sha256"]
+            download(info["url"], cached, info["sha256"])
+            texts.append(cached.read_bytes())
+        (licenses_dir / f"{core['name']}.txt").write_bytes(b"\n\n".join(texts))
         lines.append(f"| {core['name']} | {core['license']} | {core['source']} |")
     lines += ["", *origin, ""]
     (licenses_dir / "CORES.md").write_text("\n".join(lines), encoding="utf-8")

@@ -74,7 +74,8 @@ public:
     // ROMs, in its order. An empty or missing path leaves an optional ROM out. Each ROM's own
     // save memory goes where that game's saves go when it is played alone.
     std::string loadSubsystem(const std::filesystem::path& corePath, std::string_view ident,
-                              std::span<const std::filesystem::path> contentPaths);
+                              std::span<const std::filesystem::path> contentPaths,
+                              const ContentSelection* selection = nullptr);
     // The loaded core's subsystems, empty if it has none.
     const std::vector<Subsystem>& subsystems() const { return subsystems_; }
     void unload();
@@ -231,6 +232,7 @@ private:
         double speed = 1.0;
     } throttle_;
     std::string systemDirUtf8_;
+    std::filesystem::path temporarySaves_;
     std::string saveDirUtf8_;
     std::string coreAssetsDirUtf8_; // the loaded core's directory
 
@@ -251,9 +253,11 @@ private:
                       std::span<const std::filesystem::path> contentPaths, std::string_view ident,
                       const ContentSelection* selection, bool coreOverride);
     std::string openSubsystemContent(const Subsystem& subsystem,
-                                     std::span<const std::filesystem::path> paths);
+                                     std::span<const std::filesystem::path> paths,
+                                     const ContentSelection* selection);
     void attachSubsystemSaves(const Subsystem& subsystem);
     std::string saveAllSram();
+    std::string useTemporarySaves(const std::filesystem::path& saveDir);
 
     // Answers the calls about files, timing, sound and keys that cores can do without.
     // Returns nullopt for any other command.

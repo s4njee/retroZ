@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <format>
+#include <random>
 #include <string_view>
 #include <system_error>
 
@@ -114,12 +115,14 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
 }
 
 std::string Session::loadSubsystem(const fs::path& corePath, std::string_view ident,
-                                   std::span<const fs::path> contentPaths) {
-    return start(corePath, contentPaths, ident, nullptr, false);
+                                   std::span<const fs::path> contentPaths,
+                                   const ContentSelection* selection) {
+    return start(corePath, contentPaths, ident, selection, false);
 }
 
 std::string Session::openSubsystemContent(const Subsystem& subsystem,
-                                          std::span<const fs::path> paths) {
+                                          std::span<const fs::path> paths,
+                                          const ContentSelection* selection) {
     if (paths.size() > subsystem.roms.size()) {
         return std::format("{} takes {} files, not {}", subsystem.description,
                            subsystem.roms.size(), paths.size());
@@ -138,8 +141,8 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
             return overriddenFullpath(contentOverrides_, ext).value_or(rom.needFullpath);
         };
         auto& content = i == 0 ? content_ : extraContents_[i - 1];
-        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content, nullptr,
-                                     rom.blockExtract, autoPatch_);
+        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content,
+                                     i == 0 ? selection : nullptr, rom.blockExtract, autoPatch_);
             !error.empty()) {
             return error;
         }
@@ -167,6 +170,33 @@ void Session::attachSubsystemSaves(const Subsystem& subsystem) {
             sram.load();
         }
     }
+}
+
+std::string Session::useTemporarySaves(const fs::path& saveDir) {
+    std::error_code ec;
+    const auto parent = dirs_.temp.empty() ? fs::temp_directory_path(ec) : dirs_.temp;
+    if (ec) return "Could not find a temporary save folder";
+    fs::create_directories(parent, ec);
+    if (ec) return "Could not create a temporary save folder";
+
+    std::random_device random;
+    for (int attempt = 0; attempt < 10 && temporarySaves_.empty(); ++attempt) {
+        const auto path = parent / std::format("retroz-sgb-{:08x}", random());
+        if (fs::create_directory(path, ec)) temporarySaves_ = path;
+        if (ec) return "Could not create a temporary save folder: " + ec.message();
+    }
+    if (temporarySaves_.empty()) return "Could not reserve a temporary save folder";
+
+    for (const auto extension : {".srm", ".rtc"}) {
+        const auto name = content_.sourcePath.stem().concat(extension);
+        const auto source = saveDir / name;
+        if (fs::exists(source, ec)) {
+            fs::copy_file(source, temporarySaves_ / name, ec);
+        }
+        if (ec) return "Could not copy a save into the temporary folder: " + ec.message();
+    }
+    saveDirUtf8_ = platform::pathToUtf8(temporarySaves_);
+    return {};
 }
 
 std::string Session::saveAllSram() {
@@ -238,12 +268,20 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         if (ext == "sgx" && info.name == "Beetle PCE") return true;
         return overriddenFullpath(contentOverrides_, ext).value_or(info.needFullpath);
     };
-    error = special ? openSubsystemContent(subsystem, contentPaths)
+    error = special ? openSubsystemContent(subsystem, contentPaths, selection)
                     : openContent(contentPaths.front(), accepts, needFullpath, dirs_.temp, content_,
                                   selection, info.blockExtract, autoPatch_);
     if (!error.empty()) {
         unload();
         return error;
+    }
+
+    // bsnes writes its own SGB saves. Give it copies to use when battery writes are disabled.
+    if (ident == "sgb" && !sramWritable_) {
+        if (auto err = useTemporarySaves(saveDir); !err.empty()) {
+            unload();
+            return err;
+        }
     }
 
     // One entry for the game, or one for each of a subsystem's ROMs, zeroed for those left out.
@@ -279,6 +317,13 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         error = std::format("{} could not load {}", info.name,
                             platform::pathToUtf8(content_.sourcePath));
         if (!loadMessage_.empty()) error += ": " + loadMessage_;
+        if (info.name == "Snes9x" && content_.extension == "bs") {
+            std::error_code biosEc;
+            if (!fs::is_regular_file(dirs_.system / "BS-X.bin", biosEc)) {
+                error += std::format(". Put BS-X.bin in {} if this game needs Satellaview firmware",
+                                     platform::pathToUtf8(dirs_.system));
+            }
+        }
         unload();
         return error;
     }
@@ -365,6 +410,11 @@ void Session::unload() {
         gHwHost = nullptr;
     }
     core_.reset(); // unload game, deinit, close library
+    if (!temporarySaves_.empty()) {
+        std::error_code ec;
+        fs::remove_all(temporarySaves_, ec);
+        temporarySaves_.clear();
+    }
     closeMicrophones();
     if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
     hwRequested_ = false;

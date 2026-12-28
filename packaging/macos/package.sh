@@ -32,6 +32,7 @@ python3 tools/fetch-cores.py --platform macos-arm64 --cache "$out/cache" \
 python3 tools/make-test-roms.py "$stage/test-roms"
 RETROZ_CORES_DIR="$stage/cores" RETROZ_SEGA_TEST_ROMS="$stage/test-roms" \
     RETROZ_PCE_TEST_ROMS="$stage/test-roms" RETROZ_CLASSIC_TEST_ROMS="$stage/test-roms" \
+    RETROZ_SNES_ADDON_TEST_ROMS="$stage/test-roms" \
     "$out/build/tests/retroz_tests" -tc='bundled cores*'
 
 export RETROZ_CORES_DIR="$stage/cores" RETROZ_CORE_LICENSES_DIR="$stage/core-licenses"

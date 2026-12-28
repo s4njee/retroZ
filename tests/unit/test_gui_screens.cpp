@@ -1082,3 +1082,22 @@ TEST_CASE("GAME > DISC is there for games with discs: pick a disc, open the tray
     h.g.key(GuiKey::Enter);
     CHECK(h.host.quits == 1);
 }
+
+TEST_CASE("LOAD GAME can select a second Sufami cartridge and a Super Game Boy game") {
+    retroz::test::TempDir dir;
+    std::ofstream(dir / "Pocket.gb") << "probe";
+    std::ofstream(dir / "Turbo.st") << "probe";
+    GuiHarness h;
+    h.host.canLink = true;
+    h.settings.load.dir = retroz::platform::pathToUtf8(dir.path());
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    clickIn(h.g, WindowId::Load, 138, 158);
+    CHECK(h.host.superGameBoy(dir / "Pocket.gb"));
+    CHECK(h.host.loads.empty());
+    h.g.key(GuiKey::Down);
+    clickIn(h.g, WindowId::Load, 195, 159);
+    REQUIRE(h.host.linked.size() == 1);
+    CHECK(h.host.linked.front() == dir / "Turbo.st");
+    CHECK_FALSE(h.g.isOpen(WindowId::Load));
+}

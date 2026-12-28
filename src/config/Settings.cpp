@@ -437,6 +437,7 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
 constexpr std::string_view kCorePrefix = "core ";
 // Disc images' systems: "disc0 = psp /games/Game.chd".
 constexpr std::string_view kDiscSystems = "disc_systems";
+constexpr std::string_view kSuperGameBoy = "super_game_boy";
 // The library's folders: "folder0 = /games".
 constexpr std::string_view kLibrary = "library";
 
@@ -447,6 +448,11 @@ std::vector<std::string> apply(const Ini& ini, Settings& settings) {
         if (!section.name.starts_with(kCorePrefix)) continue;
         auto& values = settings.coreOptions[section.name.substr(kCorePrefix.size())];
         for (const auto& e : section.entries) values[e.key] = e.value;
+    }
+    if (const auto* games = ini.section(kSuperGameBoy)) {
+        for (const auto& entry : games->entries) {
+            if (!entry.value.empty()) settings.superGameBoyGames.insert(entry.value);
+        }
     }
     if (const auto* discs = ini.section(kDiscSystems)) {
         for (const auto& [key, value] : discs->entries) {
@@ -473,6 +479,9 @@ Ini toIni(const Settings& settings) {
     for (const auto& [core, values] : settings.coreOptions) {
         for (const auto& [key, value] : values)
             ini.set(std::string(kCorePrefix) + core, key, value);
+    }
+    for (int i = 0; const auto& file : settings.superGameBoyGames) {
+        ini.set(kSuperGameBoy, std::format("game{}", i++), file);
     }
     for (int i = 0; const auto& [file, system] : settings.discSystems) {
         ini.set(kDiscSystems, std::format("disc{}", i++), system + " " + file);

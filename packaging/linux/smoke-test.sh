@@ -31,12 +31,15 @@ for boot in 'sega-cd.cue:bios_CD_U.bin (USA)' 'pce-cd.cue:syscard3.pce (CD)'; do
         status=1
     fi
 done
-mkdir -p "$XDG_DATA_HOME/retroZ/retroZ/system"
+data="$XDG_DATA_HOME/retroZ/retroZ"
+mkdir -p "$data/system"
 cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$WORK/roms/pce-cd-system/syscard3.pce" \
-    "$XDG_DATA_HOME/retroZ/retroZ/system/"
+    "$data/system/"
+cp "$WORK/roms/snes-addon-system/"* "$data/system/"
+printf '[super_game_boy]\ngame0 = %s\n' "$WORK/roms/sgb-loop.gb" > "$data/retroz.cfg"
 for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x \
     sega-cd.cue loop.pce loop.sgx pce-cd.cue loop.ngp loop.ngc loop.ws loop.wsc loop.vb \
-    loop.a26 loop.a78 loop.lnx; do
+    loop.a26 loop.a78 loop.lnx sufami-a.st loop.bs sgb-loop.gb; do
     case "$rom" in
         loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
         loop.32x) core=picodrive ;;
@@ -47,6 +50,8 @@ for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg 
         loop.a26) core=stella ;;
         loop.a78) core=prosystem ;;
         loop.lnx) core=handy ;;
+        sufami-a.st|loop.bs) core=snes9x ;;
+        sgb-loop.gb) core=bsnes ;;
         *) core='[a-z0-9_]+' ;;
     esac
     log="$WORK/${rom}.log"

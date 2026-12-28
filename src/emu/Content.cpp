@@ -448,6 +448,7 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
             !base.empty() && base != "." && base != ".." && base.find(':') == std::string_view::npos
                 ? platform::pathFromUtf8(base)
                 : path.filename();
+        if (selection && selection->saveBySourceName) filename = path.filename();
         if (file::extensionLower(filename) != ext) filename.replace_extension(ext);
         return stageContent(tempDir, filename, *data, out);
     }

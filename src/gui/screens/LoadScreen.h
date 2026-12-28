@@ -46,6 +46,7 @@ private:
     void enterTyped(Gui& gui);  // GUILoadManualDir
     void changeDir(Gui& gui, const std::filesystem::path& dir);
     void loadFile(Gui& gui, std::size_t index);
+    std::filesystem::path selectedFile() const;
     bool navigate(GuiKey key); // GUILoadKeysNavigate
     void jump();               // GUILoadKeysJumpTo
 

@@ -204,6 +204,22 @@
       "files": {
         "linux-x86_64": "281e549a53d411ffda42a65f04d87955298dfd188f6899e3580c500bf90921c4"
       }
+    },
+    {
+      "name": "bsnes",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/libretro/bsnes-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/bsnes-libretro/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205/LICENSE.txt",
+        "sha256": "0f054caebeba5dd03fb38f520008d3bd9ebf1a1ac02d3ddffee27a4194c3679a"
+      },
+      "license_text": {
+        "url": "https://raw.githubusercontent.com/libretro/bsnes-libretro/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205/GPLv3.txt",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+      },
+      "files": {
+        "linux-x86_64": "0e5bed47bf1097ed342e00363033cfb9cb1bca81d8de6b8fdfe0364dfceae9b3"
+      }
     }
   ]
 }

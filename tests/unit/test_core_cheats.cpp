@@ -28,6 +28,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -771,5 +772,116 @@ TEST_CASE("bundled cores: classic handhelds and Atari run original cartridges") 
                 CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[16] == 0xa5);
             }
         }
+    }
+}
+
+TEST_CASE("bundled cores: SNES add-ons boot and keep cartridge saves separately") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_SNES_ADDON_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_SNES_ADDON_TEST_ROMS to test SNES add-ons");
+        return;
+    }
+    const auto contentDir = fs::path(roms);
+    const auto bios = contentDir / "snes-addon-system";
+    const auto core = [&](std::string_view name) {
+        return fs::path(cores) / retroz::systems::coreFileName(name, retroz::platform::currentOs());
+    };
+    TempDir tmp;
+    emu::Session session{{tmp / "saves", bios, tmp / "work"}};
+    SUBCASE("Sufami Turbo") {
+        const auto a = contentDir / "sufami-a.st";
+        const auto b = contentDir / "sufami-b.st";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(a, selection).empty());
+        const auto engine = core("snes9x");
+        const std::array one{a};
+        REQUIRE(session.loadSubsystem(engine, "multicart_addon", one, &selection).empty());
+        run(session, 3);
+        const auto ram = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+        REQUIRE(ram.size() > 0x102);
+        CHECK(ram[0x100] == 0x5a);
+        CHECK(ram[0x101] == 0xa1);
+        CHECK(ram[0x102] != 0xb2);
+        const auto aRam = session.memory(RETRO_MEMORY_SAVE_RAM);
+        REQUIRE(aRam.size() > 0);
+        aRam[0] = 0x12;
+        session.unload();
+
+        const std::array two{a, b};
+        REQUIRE(session.loadSubsystem(engine, "multicart_addon", two, &selection).empty());
+        run(session, 3);
+        const auto linkedRam = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+        REQUIRE(linkedRam.size() > 0x102);
+        CHECK(linkedRam[0x101] == 0xa1);
+        CHECK(linkedRam[0x102] == 0xb2);
+        CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[0] == 0x12);
+        const auto& link = session.subsystems().front();
+        REQUIRE(link.roms.size() == 2);
+        REQUIRE_FALSE(link.roms[1].memory.empty());
+        const auto bRam = session.memory(link.roms[1].memory.front().type);
+        REQUIRE(bRam.size() > 0);
+        bRam[0] = 0x34;
+        session.unload();
+
+        REQUIRE(
+            session.loadSubsystem(engine, "multicart_addon", std::array{b}, &selection).empty());
+        REQUIRE_FALSE(session.memory(RETRO_MEMORY_SAVE_RAM).empty());
+        CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[0] == 0x34);
+    }
+    SUBCASE("Satellaview") {
+        const auto path = contentDir / "loop.bs";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(path, selection).empty());
+        REQUIRE(session.load(core("snes9x"), path, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+        REQUIRE_FALSE(session.memory(RETRO_MEMORY_SAVE_RAM).empty());
+        CHECK(session.sramFile().filename() == "loop.srm");
+        session.unload();
+
+        session.setDirs({tmp / "saves", tmp / "no-bios", tmp / "work"});
+        const auto missing = session.load(core("snes9x"), path, &selection);
+        CHECK(missing.find("BS-X.bin") != std::string::npos);
+        const auto standalone = contentDir / "loop-alone.bs";
+        REQUIRE(emu::detectContent(standalone, selection).empty());
+        REQUIRE(session.load(core("snes9x"), standalone, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+    }
+    SUBCASE("Super Game Boy") {
+        const auto path = contentDir / "sgb-loop.gb";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(path, selection).empty());
+        REQUIRE(selection.system);
+        const auto saveDir = tmp / "saves" / selection.system->dataSubdirectory();
+        const auto save = saveDir / "sgb-loop.srm";
+        const std::vector<std::uint8_t> battery(8192, 0x4b);
+        REQUIRE(retroz::file::writeAtomic(save, battery).empty());
+        const auto old = fs::file_time_type::clock::now() - std::chrono::hours(1);
+        fs::last_write_time(save, old);
+        const auto previous = fs::last_write_time(save);
+        const std::array paths{path, bios / "SGB1.sfc"};
+        REQUIRE(session.loadSubsystem(core("bsnes"), "sgb", paths, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+        REQUIRE(session.options().find("bsnes_hide_sgb_border"));
+        CHECK(session.options().set("bsnes_hide_sgb_border", "ON"));
+        run(session, 3);
+        CHECK(session.frame().width == 160);
+        CHECK(session.frame().height == 144);
+        session.unload();
+        CHECK(retroz::file::readAll(save) == battery);
+        CHECK(fs::last_write_time(save) != previous);
+
+        fs::last_write_time(save, old);
+        const auto beforeReadOnly = fs::last_write_time(save);
+        session.setSramWritable(false);
+        REQUIRE(session.loadSubsystem(core("bsnes"), "sgb", paths, &selection).empty());
+        run(session, 3);
+        session.unload();
+        CHECK(fs::last_write_time(save) == beforeReadOnly);
+        CHECK(retroz::file::readAll(save) == battery);
+        CHECK(fs::is_empty(tmp / "work"));
     }
 }

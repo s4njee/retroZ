@@ -189,7 +189,8 @@ struct SpeedMeter {
 struct GuiActions final : gui::GuiHost {
     std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize, onSaveConfig,
         onSettingsChanged, onVideoModeChanged;
-    std::function<bool(const fs::path&)> onLoad;
+    std::function<bool(const fs::path&)> onLoad, onLinkSufami, superGameBoyFn;
+    std::function<void(const fs::path&)> onToggleSuperGameBoy;
     std::function<bool(const fs::path&, systems::SystemId)> onLoadDisc;
     std::function<CoreOptions*()> coreOptionsFn;
     std::function<std::string()> coreNameFn;
@@ -278,6 +279,13 @@ struct GuiActions final : gui::GuiHost {
     void toggleFullscreen() override { onFullscreen(); }
     void minimize() override { onMinimize(); }
     bool loadGame(const fs::path& path) override { return onLoad(path); }
+    bool canLinkSufami() override {
+        return session && session->loaded() && session->content().extension == "st" &&
+               session->coreInfo() && session->coreInfo()->name == "Snes9x";
+    }
+    bool linkSufami(const fs::path& path) override { return onLinkSufami(path); }
+    bool superGameBoy(const fs::path& path) override { return superGameBoyFn(path); }
+    void toggleSuperGameBoy(const fs::path& path) override { onToggleSuperGameBoy(path); }
     bool loadDisc(const fs::path& path, systems::SystemId system) override {
         return onLoadDisc(path, system);
     }
@@ -416,7 +424,7 @@ std::string App::detectGame(const fs::path& rom, const config::Settings& setting
 }
 
 std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& core,
-                             const fs::path& extraCoreDir) const {
+                             const fs::path& extraCoreDir, std::string_view preferredCore) const {
     auto searchPaths = platform::coreSearchPaths();
     if (!extraCoreDir.empty()) {
         std::erase(searchPaths, extraCoreDir);
@@ -439,6 +447,9 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
         constexpr std::string_view suffix = "_libretro";
         if (forcedName.ends_with(suffix)) forcedName.resize(forcedName.size() - suffix.size());
         forcedCore[0] = forcedName;
+        preferences = forcedCore;
+    } else if (!preferredCore.empty()) {
+        forcedCore[0] = preferredCore;
         preferences = forcedCore;
     } else {
         preferences = selection.system->cores;
@@ -552,8 +563,46 @@ config::Settings::Input defaultSystemInput(config::Settings::Input input,
     return input;
 }
 
+bool useSuperGameBoy(const config::Settings& settings, const fs::path& rom,
+                     const emu::ContentSelection& selection) {
+    using systems::SystemId;
+    return selection.system &&
+           (selection.system->id == SystemId::GB || selection.system->id == SystemId::GBC) &&
+           settings.superGameBoyGames.contains(discKey(rom));
+}
+
+std::string_view addOnCore(const emu::ContentSelection& selection, bool superGameBoy) {
+    if (superGameBoy) return "bsnes";
+    if (selection.extension == "st" || selection.extension == "bs") return "snes9x";
+    return {};
+}
+
+std::string_view superGameBoyBios(const config::Settings& settings) {
+    if (const auto core = settings.coreOptions.find("bsnes"); core != settings.coreOptions.end()) {
+        const auto choice = core->second.find("bsnes_sgb_bios");
+        if (choice != core->second.end() && choice->second == "SGB2.sfc") return "SGB2.sfc";
+    }
+    return "SGB1.sfc";
+}
+
+std::string loadContent(emu::Session& session, const fs::path& core, const fs::path& rom,
+                        const emu::ContentSelection& selection, bool coreOverride,
+                        const fs::path& sgbBios, const fs::path& cartB = {}) {
+    if (!coreOverride && !sgbBios.empty()) {
+        const std::array paths{rom, sgbBios};
+        auto game = selection;
+        game.saveBySourceName = true;
+        return session.loadSubsystem(core, "sgb", paths, &game);
+    }
+    if (!coreOverride && selection.extension == "st") {
+        const std::array paths{rom, cartB};
+        return session.loadSubsystem(core, "multicart_addon", paths, &selection);
+    }
+    return session.load(core, rom, &selection, coreOverride);
+}
+
 std::string missingGameBios(const config::Settings& settings,
-                            const emu::ContentSelection& selection) {
+                            const emu::ContentSelection& selection, bool superGameBoy) {
     if (!selection.system) return {};
     const auto system = selection.system->id;
     auto region = selection.cdRegion;
@@ -569,6 +618,17 @@ std::string missingGameBios(const config::Settings& settings,
         }
     }
     const auto dir = platform::pathFromUtf8(settings.paths.bios);
+    std::string bios;
+    if (selection.extension == "st") {
+        bios = "STBIOS.bin";
+    } else if (superGameBoy) {
+        bios = superGameBoyBios(settings);
+    }
+    if (!bios.empty()) {
+        std::error_code ec;
+        if (fs::is_regular_file(dir / bios, ec)) return {};
+        return std::format("Put {} in {}", bios, platform::pathToUtf8(dir));
+    }
     return systems::hasRequiredBios(dir, system, region)
                ? std::string{}
                : systems::missingBiosMessage(dir, system, region);
@@ -601,8 +661,10 @@ int App::runHeadless() {
     fs::path core;
     emu::ContentSelection selection;
     auto coreError = detectGame(rom, settings, selection);
+    const bool superGameBoy = useSuperGameBoy(settings, rom, selection);
     if (coreError.empty()) {
-        coreError = resolveCore(selection, core, platform::pathFromUtf8(settings.paths.cores));
+        coreError = resolveCore(selection, core, platform::pathFromUtf8(settings.paths.cores),
+                                addOnCore(selection, superGameBoy));
     }
     if (!coreError.empty()) {
         showError(options_, coreError);
@@ -612,9 +674,11 @@ int App::runHeadless() {
         log::warn("Can't tell which system this disc is for; trying {}", selection.system->name);
     }
     if (!options_.corePath) {
-        if (const auto error = missingGameBios(settings, selection); !error.empty()) {
-            showError(options_,
-                      std::format("{} BIOS not found. {}", selection.system->name, error));
+        if (const auto error = missingGameBios(settings, selection, superGameBoy); !error.empty()) {
+            const auto name = superGameBoy                  ? "Super Game Boy"
+                              : selection.extension == "st" ? "Sufami Turbo"
+                                                            : selection.system->name;
+            showError(options_, std::format("{} BIOS not found. {}", name, error));
             return 1;
         }
     }
@@ -623,7 +687,11 @@ int App::runHeadless() {
     session.setSramWritable(!settings.saves.noSaveSram);
     session.setAutoPatch(settings.options.autoPatch);
     session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
-    if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
+    const auto sgbBios =
+        superGameBoy ? platform::pathFromUtf8(settings.paths.bios) / superGameBoyBios(settings)
+                     : fs::path{};
+    if (auto err =
+            loadContent(session, core, rom, selection, options_.corePath.has_value(), sgbBios);
         !err.empty()) {
         showError(options_, err);
         return 1;
@@ -1023,8 +1091,9 @@ int App::runWindowed() {
         loadedRom.clear();
         loadedSystem = nullptr;
     };
+    fs::path sufamiCartB;
     // Loads a libretro game or starts Eden without replacing the current session.
-    auto loadGame = [&](const fs::path& requested) {
+    auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {}) {
         if (eden.active()) return false;
         if (usesEden(options_, requested)) {
             if (options_.frames > 0 || options_.printHash) {
@@ -1115,20 +1184,24 @@ int App::runWindowed() {
             gui.askDiscSystem(rom, selection.choices);
             return false;
         }
+        const bool superGameBoy = useSuperGameBoy(settings, rom, selection);
         const auto extraCoreDir = platform::pathFromUtf8(settings.paths.cores);
-        if (auto err = resolveCore(selection, core, extraCoreDir); !err.empty()) {
+        if (auto err =
+                resolveCore(selection, core, extraCoreDir, addOnCore(selection, superGameBoy));
+            !err.empty()) {
             reportError(err);
             return false;
         }
         const auto biosError =
-            options_.corePath ? std::string{} : missingGameBios(settings, selection);
+            options_.corePath ? std::string{} : missingGameBios(settings, selection, superGameBoy);
         if (!biosError.empty()) {
             log::error("{} BIOS not found. {}", selection.system->name, biosError);
             if (life.state() == AppState::Running) {
                 life.transition(AppState::PausedGUI, "missing BIOS");
                 showGui();
             }
-            const auto openBiosWindow = [&gui, id = selection.system->id] {
+            const auto openBiosWindow = [&gui, id = superGameBoy ? systems::SystemId::SNES
+                                                                 : selection.system->id] {
                 gui.openWindow(gui::WindowId::Bios);
                 static_cast<gui::BiosScreen&>(gui.screen(gui::WindowId::Bios)).showSystem(id);
             };
@@ -1149,6 +1222,8 @@ int App::runWindowed() {
             std::ranges::transform(key, key.begin(), [](unsigned char c) {
                 return static_cast<char>(std::toupper(c));
             });
+            if (superGameBoy) key = "SUPER GAME BOY";
+            if (selection.extension == "st") key = "SUFAMI TURBO";
             gui.showMessage(key + " BIOS NOT FOUND.");
             return false;
         }
@@ -1158,7 +1233,11 @@ int App::runWindowed() {
         session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
         session.setSramWritable(!settings.saves.noSaveSram);
         session.setAutoPatch(settings.options.autoPatch);
-        if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
+        const auto sgbBios =
+            superGameBoy ? platform::pathFromUtf8(settings.paths.bios) / superGameBoyBios(settings)
+                         : fs::path{};
+        if (auto err = loadContent(session, core, rom, selection, options_.corePath.has_value(),
+                                   sgbBios, cartB);
             !err.empty()) {
             gui.setGameInfo({});
             SDL_SetWindowTitle(sdl.window, kAppName);
@@ -1174,6 +1253,7 @@ int App::runWindowed() {
         // ZSNES remembers where the last game came from (ZRomPath).
         settings.load.dir = platform::pathToUtf8(rom.parent_path());
         loadedRom = rom;
+        sufamiCartB = cartB;
         loadedSystem = session.system();
         if (const auto* info = session.coreInfo()) {
             const std::string systemName = loadedSystem ? std::string(loadedSystem->name) : "";
@@ -1262,6 +1342,25 @@ int App::runWindowed() {
     };
     actions.onMinimize = [&] { SDL_MinimizeWindow(sdl.window); };
     actions.onLoad = [&](const fs::path& rom) { return loadGame(rom); };
+    actions.onLinkSufami = [&](const fs::path& path) {
+        if (!actions.canLinkSufami() || options_.corePath || file::extensionLower(path) != "st")
+            return false;
+        if (discKey(loadedRom) == discKey(path)) {
+            gui.showMessage("CHOOSE A DIFFERENT CARTRIDGE FOR SLOT B.");
+            return false;
+        }
+        const auto first = loadedRom;
+        return loadGame(first, path);
+    };
+    actions.superGameBoyFn = [&](const fs::path& path) {
+        return settings.superGameBoyGames.contains(discKey(path));
+    };
+    actions.onToggleSuperGameBoy = [&](const fs::path& path) {
+        auto key = discKey(path);
+        if (settings.superGameBoyGames.erase(key) == 0) {
+            settings.superGameBoyGames.insert(std::move(key));
+        }
+    };
     actions.onLoadDisc = [&](const fs::path& rom, systems::SystemId system) {
         // Remembered only if it loads, so a wrong choice can be made again.
         const std::string key = discKey(rom);
@@ -1333,7 +1432,8 @@ int App::runWindowed() {
         }
         log::info("Loading the game again for its video settings");
         const fs::path rom = loadedRom;
-        if (!loadGame(rom)) return;
+        const fs::path cartB = sufamiCartB;
+        if (!loadGame(rom, cartB)) return;
         session.runFrame(); // Dolphin starts its console in the first frame
         soundBuffer.clear();
         if (auto err = session.unserializeState(place, false); !err.empty()) {

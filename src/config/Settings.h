@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -359,6 +360,7 @@ struct Settings {
     // The system the player chose for a disc image that didn't show which one it is for: the
     // file's full path (UTF-8), and the system's key.
     std::map<std::string, std::string> discSystems;
+    std::set<std::string> superGameBoyGames; // absolute paths of games that use bsnes
 
     // Core options the user changed, per core (by the name the core reports).
     std::map<std::string, std::map<std::string, std::string>> coreOptions;

@@ -19,6 +19,8 @@ codesign --verify --deep --strict "$app"
 python3 "$source_dir/tools/make-test-roms.py" "$work/roms" >/dev/null
 if [[ -d "$work/roms/sega-cd-system" ]]; then cp "$work/roms/sega-cd-system/"* "$data/system/"; fi
 cp "$work/roms/pce-cd-system/syscard3.pce" "$data/system/"
+cp "$work/roms/snes-addon-system/"* "$data/system/"
+printf '[super_game_boy]\ngame0 = %s\n' "$work/roms/sgb-loop.gb" > "$data/retroz.cfg"
 retroz="$app/Contents/MacOS/retroz"
 "$retroz" --version
 
@@ -34,7 +36,8 @@ for test in snes9x:loop.sfc mesen:loop.nes gambatte:loop.gb mgba:loop.gba melond
     genesis_plus_gx:sega-cd.cue picodrive:loop.32x \
     mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue \
     mednafen_ngp:loop.ngp mednafen_ngp:loop.ngc mednafen_wswan:loop.ws mednafen_wswan:loop.wsc \
-    mednafen_vb:loop.vb stella:loop.a26 prosystem:loop.a78 handy:loop.lnx; do
+    mednafen_vb:loop.vb stella:loop.a26 prosystem:loop.a78 handy:loop.lnx \
+    snes9x:sufami-a.st snes9x:loop.bs bsnes:sgb-loop.gb; do
     core="$app/Contents/PlugIns/cores/${test%%:*}_libretro.dylib"
     rom=${test#*:}
     if [[ ! -f "$core" ]]; then

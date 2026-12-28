@@ -61,6 +61,10 @@ public:
     // Loads a game (the Load window, the recent-games menu). Returns false if it failed; the
     // host has reported why.
     virtual bool loadGame(const std::filesystem::path& path) = 0;
+    virtual bool canLinkSufami() { return false; }
+    virtual bool linkSufami(const std::filesystem::path&) { return false; }
+    virtual bool superGameBoy(const std::filesystem::path&) { return false; }
+    virtual void toggleSuperGameBoy(const std::filesystem::path&) {}
     // The same for a disc image whose system the player chose (Gui::askDiscSystem), which the
     // host remembers if the game loads.
     virtual bool loadDisc(const std::filesystem::path&, systems::SystemId) { return false; }
