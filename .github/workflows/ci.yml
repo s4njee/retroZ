@@ -97,7 +97,11 @@ jobs:
 
       - name: OpenGL sanitizer tests (Xvfb)
         if: matrix.preset == 'linux-asan'
-        run: xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
+        run: |
+          VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export VK_DRIVER_FILES
+          xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
 
       - name: Fuzz the patch parsers (60 s)
         if: matrix.preset == 'linux-asan'
