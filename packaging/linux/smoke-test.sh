@@ -21,7 +21,20 @@ python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
 "$APPIMAGE" --version
 
 status=0
-for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds; do
+if "$APPIMAGE" --headless --frames 1 "$WORK/roms/sega-cd.cue" >"$WORK/bios.log" 2>&1 ||
+    ! grep -Fq "bios_CD_U.bin (USA)" "$WORK/bios.log"; then
+    echo "FAIL Sega CD BIOS check" >&2
+    cat "$WORK/bios.log" >&2
+    status=1
+fi
+mkdir -p "$XDG_DATA_HOME/retroZ/retroZ/system"
+cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$XDG_DATA_HOME/retroZ/retroZ/system/"
+for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x sega-cd.cue; do
+    case "$rom" in
+        loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
+        loop.32x) core=picodrive ;;
+        *) core='[a-z0-9_]+' ;;
+    esac
     log="$WORK/${rom}.log"
     if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
         echo "FAIL $rom: retroZ exited with an error" >&2
@@ -32,7 +45,7 @@ for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds; do
         echo "FAIL $rom: the core showed its error screen" >&2
         cat "$log" >&2
         status=1
-    elif ! grep -E "Core: .*/usr/lib/retroz/cores/[a-z0-9_]+_libretro\.so" "$log"; then
+    elif ! grep -E "Core: .*/usr/lib/retroz/cores/${core}_libretro\.so" "$log"; then
         echo "FAIL $rom: the core was not loaded from the AppImage" >&2
         cat "$log" >&2
         status=1

@@ -639,6 +639,15 @@ std::string_view Session::analogLabel(unsigned port, unsigned index, unsigned id
 }
 
 std::vector<ControllerType> Session::deviceChoices(unsigned port) const {
+    if (port < 2 && system_ && system_->id == systems::SystemId::Sega32X && core_ &&
+        core_->info().name == "PicoDrive") {
+        const char* option = port == 0 ? "picodrive_input1" : "picodrive_input2";
+        if (options_.find(option))
+            return {{"Core Default", RETRO_DEVICE_JOYPAD},
+                    {"3 Button Pad", kSegaPad3},
+                    {"6 Button Pad", kSegaPad6},
+                    {"None", RETRO_DEVICE_NONE}};
+    }
     if (port >= controllerInfo_.size()) return {};
     return emu::deviceChoices(controllerInfo_[port]);
 }
@@ -654,6 +663,20 @@ void Session::setPortDevice(unsigned port, unsigned device) {
     if (portDevices_[port] == resolved) return;
     portDevices_[port] = resolved;
     log::debug("Port {} device: {:#x}", port + 1, resolved);
+    if (port < 2 && system_ && system_->id == systems::SystemId::Sega32X &&
+        core_->info().name == "PicoDrive") {
+        const char* option = port == 0 ? "picodrive_input1" : "picodrive_input2";
+        if (const auto* setting = options_.find(option)) {
+            const auto base = optionOverrides_.find(option);
+            const auto& fallback =
+                base == optionOverrides_.end() ? setting->defaultValue : base->second;
+            options_.set(option, resolved == kSegaPad6           ? "6 button pad"
+                                 : resolved == kSegaPad3         ? "3 button pad"
+                                 : resolved == RETRO_DEVICE_NONE ? "None"
+                                                                 : fallback);
+            return;
+        }
+    }
     core_->api().set_controller_port_device(port, resolved);
 }
 
@@ -876,6 +899,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE): {
         const auto* cb = static_cast<const retro_disk_control_callback*>(data);
         disc_ = {};
+        if (!cb) return true;
         disc_.set_eject_state = cb->set_eject_state;
         disc_.get_eject_state = cb->get_eject_state;
         disc_.get_image_index = cb->get_image_index;
@@ -885,9 +909,11 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         disc_.add_image_index = cb->add_image_index;
         return true;
     }
-    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE):
-        disc_ = *static_cast<const retro_disk_control_ext_callback*>(data);
+    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE): {
+        const auto* cb = static_cast<const retro_disk_control_ext_callback*>(data);
+        disc_ = cb ? *cb : retro_disk_control_ext_callback{};
         return true;
+    }
     case envId(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS): {
         // 44 is two calls: with the EXPERIMENTAL flag (and no data) it's SET_HW_SHARED_CONTEXT.
         if ((cmd & RETRO_ENVIRONMENT_EXPERIMENTAL) != 0 || data == nullptr) {

@@ -1,7 +1,8 @@
 # Cheats
 
 retroZ has ZSNES's CHEAT menu on every system it runs: SNES, NES, Game Boy, Game Boy Color, Game
-Boy Advance, PlayStation, Nintendo 64 and Nintendo DS. There are two ways to cheat:
+Boy Advance, PlayStation, Nintendo 64, Nintendo DS, Genesis / Mega Drive, Master System,
+Game Gear, Sega CD and 32X. There are two ways to cheat:
 
 - **Type in a code** you found somewhere: Game Genie, Pro Action Replay, GameShark, Action
   Replay or CodeBreaker, whichever the system uses.
@@ -55,6 +56,8 @@ The line under the boxes lists the formats the running system takes:
 | PlayStation | GameShark | `8009C6E4 0FFF` |
 | Nintendo 64 | GameShark | `8033B21E 0064` |
 | Nintendo DS | Action Replay DS | `22123456 00000063` |
+| Genesis / Mega Drive, Sega CD, 32X | Game Genie (four characters on each side), Pro Action Replay (24-bit address and 16-bit value) | `EJCA-AEJA`, `FF0030:5555` |
+| Master System, Game Gear | Game Genie (two or three groups), Pro Action Replay, RAM codes | `224-00F-A0E`, `00C0-3055`, `C030:55` |
 
 **Codes with several lines.** Some codes are more than one line, for example an N64 "moon
 jump" with an activator line. Type the lines on one row joined with `+`:

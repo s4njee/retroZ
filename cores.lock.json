@@ -96,6 +96,30 @@
       "files": {
         "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8"
       }
+    },
+    {
+      "name": "genesis_plus_gx",
+      "license": "Genesis Plus GX license (non-commercial)",
+      "source": "https://github.com/libretro/Genesis-Plus-GX",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/Genesis-Plus-GX/46a55214d0dab654e5a525ae0c54921ca9716872/LICENSE.txt",
+        "sha256": "0a2318b0d9f8ad4cb0c34f8072231417673bcc775746e660cd418b83a9d17600"
+      },
+      "files": {
+        "linux-x86_64": "07c104765dcfe1f588d637c0fda1ab3987f86b94835d43b6506b0236948310b1"
+      }
+    },
+    {
+      "name": "picodrive",
+      "license": "PicoDrive license (non-commercial)",
+      "source": "https://github.com/libretro/picodrive",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/picodrive/046e5ff91eb4bfa728e51e01304ff73cf6b4ee96/COPYING",
+        "sha256": "a36c54a119673c1b40233f55ff23c39042f35c3e798ce78aafba5d6bd9c19de4"
+      },
+      "files": {
+        "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa"
+      }
     }
   ]
 }

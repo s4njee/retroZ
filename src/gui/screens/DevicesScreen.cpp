@@ -68,7 +68,9 @@ void DevicesScreen::draw(Gui& gui, Painter& p) {
                 utf8FitWords(name, kNameChars));
     }
     p.text(6, 164, "A CHOICE APPLIES AT ONCE, AND IS SAVED");
-    p.text(6, 172, "WITH THE SYSTEM'S INPUT SETTINGS.");
+    p.text(6, 172,
+           gui.settings().input.gameSpecific ? GuiText("WITH THIS GAME'S INPUT SETTINGS.")
+                                             : GuiText("WITH THE SYSTEM'S INPUT SETTINGS."));
 }
 
 void DevicesScreen::choose(Gui& gui, unsigned index) const {

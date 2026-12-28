@@ -10,6 +10,7 @@
 #include "emu/Session.h"
 #include "gui/Gui.h"
 #include "gui/Screen.h"
+#include "gui/screens/SimpleScreens.h"
 #include "input/InputManager.h"
 #include "libretro/CoreOptions.h"
 #include "platform/Eden.h"
@@ -539,6 +540,38 @@ fs::path systemInputPath(const fs::path& dataDir, const systems::System& system)
     return base / "systems" / (std::string(system.key) + ".cfg");
 }
 
+config::Settings::Input defaultSystemInput(config::Settings::Input input,
+                                           const systems::System& system) {
+    if (system.id == systems::SystemId::Genesis || system.id == systems::SystemId::SegaCD) {
+        for (auto& player : input.players) {
+            if (player.coreDevice == RETRO_DEVICE_JOYPAD) player.coreDevice = emu::kSegaPad3;
+        }
+    }
+    return input;
+}
+
+std::string missingGameBios(const config::Settings& settings,
+                            const emu::ContentSelection& selection) {
+    if (!selection.system) return {};
+    const auto system = selection.system->id;
+    auto region = selection.cdRegion;
+    if (system == systems::SystemId::SegaCD) {
+        if (const auto core = settings.coreOptions.find("genesis plus gx");
+            core != settings.coreOptions.end()) {
+            const auto option = core->second.find("genesis_plus_gx_region_detect");
+            if (option != core->second.end()) {
+                if (option->second == "ntsc-u") region = systems::SegaCdRegion::USA;
+                if (option->second == "pal") region = systems::SegaCdRegion::Europe;
+                if (option->second == "ntsc-j") region = systems::SegaCdRegion::Japan;
+            }
+        }
+    }
+    const auto dir = platform::pathFromUtf8(settings.paths.bios);
+    return systems::hasRequiredBios(dir, system, region)
+               ? std::string{}
+               : systems::missingBiosMessage(dir, system, region);
+}
+
 void saveInputProfile(const fs::path& path, const config::Settings::Input& input,
                       const config::Settings::Input* inherited = nullptr) {
     if (auto err = config::ConfigFile(path).saveInputProfile(input, inherited); !err.empty()) {
@@ -556,7 +589,8 @@ void printHashes(const emu::Session& session) {
 
 int App::runHeadless() {
     if (!options_.romPath) return 2; // the command line parser guarantees a ROM
-    const fs::path rom = *options_.romPath;
+    const fs::path rom =
+        options_.corePath ? *options_.romPath : emu::preferCueSheet(*options_.romPath);
     config::Settings settings;
     const config::ConfigFile configFile((dataDir_.empty() ? fs::current_path() : dataDir_) /
                                         "retroz.cfg");
@@ -575,6 +609,13 @@ int App::runHeadless() {
     if (!options_.corePath && !selection.choices.empty()) {
         log::warn("Can't tell which system this disc is for; trying {}", selection.system->name);
     }
+    if (!options_.corePath) {
+        if (const auto error = missingGameBios(settings, selection); !error.empty()) {
+            showError(options_,
+                      std::format("{} BIOS not found. {}", selection.system->name, error));
+            return 1;
+        }
+    }
 
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
     session.setSramWritable(!settings.saves.noSaveSram);
@@ -584,6 +625,18 @@ int App::runHeadless() {
         !err.empty()) {
         showError(options_, err);
         return 1;
+    }
+    if (const auto* system = session.system(); system && systems::usesSega16BitPad(system->id)) {
+        config::Settings inputSettings;
+        inputSettings.input = defaultSystemInput(settings.input, *system);
+        config::ConfigFile::overlay(systemInputPath(dataDir_, *system), inputSettings);
+        inputSettings.input.gameSpecific = false;
+        auto gameSettings = inputSettings;
+        config::ConfigFile::overlay(gameConfigPath(dataDir_, rom, system), gameSettings);
+        const auto& profile = gameSettings.input.gameSpecific ? gameSettings : inputSettings;
+        for (unsigned port = 0; port < config::kPlayers; ++port)
+            session.setPortDevice(port,
+                                  static_cast<unsigned>(profile.input.players[port].coreDevice));
     }
     session.setThrottle(RETRO_THROTTLE_UNBLOCKED, 0);
     for (int i = 0; i < options_.frames; ++i) session.runFrame();
@@ -616,7 +669,8 @@ int App::runWindowed() {
             }
         }
         if (loadedSystem) {
-            saveInputProfile(systemInputPath(dataDir_, *loadedSystem), systemInput, &globalInput);
+            const auto defaults = defaultSystemInput(globalInput, *loadedSystem);
+            saveInputProfile(systemInputPath(dataDir_, *loadedSystem), systemInput, &defaults);
         } else if (loadedRom.empty() || !settings.input.gameSpecific) {
             globalInput = settings.input;
         }
@@ -942,19 +996,20 @@ int App::runWindowed() {
             reportError(err);
             return false;
         }
-        // A PlayStation game won't start without a BIOS; say which, and show where it goes.
-        if (selection.system && !options_.corePath &&
-            !systems::hasRequiredBios(platform::pathFromUtf8(settings.paths.bios),
-                                      selection.system->id)) {
-            log::error("{} BIOS not found. {}", selection.system->name,
-                       systems::missingBiosMessage(platform::pathFromUtf8(settings.paths.bios),
-                                                   selection.system->id));
+        const auto biosError =
+            options_.corePath ? std::string{} : missingGameBios(settings, selection);
+        if (!biosError.empty()) {
+            log::error("{} BIOS not found. {}", selection.system->name, biosError);
             if (life.state() == AppState::Running) {
                 life.transition(AppState::PausedGUI, "missing BIOS");
                 showGui();
             }
             gui.openWindow(gui::WindowId::Bios);
-            std::string key(selection.system->key);
+            static_cast<gui::BiosScreen&>(gui.screen(gui::WindowId::Bios))
+                .showSystem(selection.system->id);
+            std::string key(selection.system->id == systems::SystemId::SegaCD
+                                ? selection.system->name
+                                : selection.system->key);
             std::ranges::transform(key, key.begin(), [](unsigned char c) {
                 return static_cast<char>(std::toupper(c));
             });
@@ -1009,6 +1064,7 @@ int App::runWindowed() {
             config::Settings gameSettings;
             gameSettings.input = settings.input;
             if (loadedSystem) {
+                gameSettings.input = defaultSystemInput(gameSettings.input, *loadedSystem);
                 config::ConfigFile::overlay(systemInputPath(dataDir_, *loadedSystem), gameSettings);
                 gameSettings.input.gameSpecific = false;
             }
@@ -1361,6 +1417,14 @@ int App::runWindowed() {
         }
     };
     actions.shaderDirFn = [&] {
+        const auto browserStart = [&](const fs::path& root, const fs::path& pack) {
+            std::error_code ec;
+            if (loadedSystem && loadedSystem->handheld() && !pack.empty() &&
+                fs::is_regular_file(pack / "handheld" / "lcd3x.slangp", ec)) {
+                return pack / "handheld";
+            }
+            return root;
+        };
         fs::path bundled;
         if (const auto base = platform::executableDir(); !base.empty()) {
             for (const auto& path :
@@ -1372,11 +1436,12 @@ int App::runWindowed() {
                 }
             }
         }
-        if (dataDir_.empty()) return bundled.empty() ? platform::homeDir() : bundled;
+        if (dataDir_.empty())
+            return browserStart(bundled.empty() ? platform::homeDir() : bundled, bundled);
         const auto shadersDir = dataDir_ / "shaders";
         std::error_code ec;
         fs::create_directories(shadersDir, ec);
-        if (ec) return bundled.empty() ? platform::homeDir() : bundled;
+        if (ec) return browserStart(bundled.empty() ? platform::homeDir() : bundled, bundled);
         if (!bundled.empty()) {
             // Copy out of the package so the user's preset and #reference paths survive
             // AppImage remounts and app relocation. Never overwrite local shader edits.
@@ -1393,7 +1458,7 @@ int App::runWindowed() {
                 }
             }
         }
-        return shadersDir;
+        return browserStart(shadersDir, shadersDir / "Starter Pack");
     };
     actions.onLoadShader = [&](const fs::path& path) {
         settings.video.shaderPreset = platform::pathToUtf8(path);

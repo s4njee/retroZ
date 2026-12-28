@@ -1,5 +1,6 @@
 // BIOS manifest and checks (M7), and the MD5 they use.
 #include "TestUtil.h"
+#include "platform/Platform.h"
 #include "systems/Bios.h"
 #include "util/File.h"
 #include "util/Md5.h"
@@ -54,6 +55,18 @@ TEST_CASE("PSX needs one of its BIOS files; the check ignores case and reports b
     CHECK(sys::checkBios(dir.path(), usa) == sys::BiosStatus::BadHash);
     CHECK(sys::checkBios(dir.path(), sys::biosManifest()[0]) == sys::BiosStatus::Missing);
     CHECK(sys::biosStatusName(sys::BiosStatus::BadHash) == "BAD DUMP");
+}
+
+TEST_CASE("Sega CD asks for the BIOS that matches the disc region") {
+    TempDir dir;
+    const auto cd = sys::SystemId::SegaCD;
+    const auto us = sys::SegaCdRegion::USA;
+    const auto jp = sys::SegaCdRegion::Japan;
+    REQUIRE(retroz::file::writeAtomic(dir / "bios_CD_U.bin", bytes("test")).empty());
+    CHECK(sys::hasRequiredBios(dir.path(), cd, us));
+    CHECK_FALSE(sys::hasRequiredBios(dir.path(), cd, jp));
+    CHECK(sys::missingBiosMessage(dir.path(), cd, jp) ==
+          "Put bios_CD_J.bin (JAPAN) in " + retroz::platform::pathToUtf8(dir.path()));
 }
 
 TEST_CASE("a Wii U disc image needs a key beside it or in Cemu's keys.txt") {

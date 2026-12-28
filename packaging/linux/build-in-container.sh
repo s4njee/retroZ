@@ -58,7 +58,9 @@ echo "    glibc $(objdump -T "$OUT/build/retroz" | grep -o 'GLIBC_[0-9.]*' | sor
 python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
     --out "$OUT/cores" --licenses "$OUT/core-licenses"
 # Cheat codes and RAM cheats against the bundled cores (tests/unit/test_core_cheats.cpp).
-RETROZ_CORES_DIR="$OUT/cores" "$OUT/build/tests/retroz_tests" -tc='bundled cores*' 
+python3 tools/make-test-roms.py "$OUT/test-roms"
+RETROZ_CORES_DIR="$OUT/cores" RETROZ_SEGA_TEST_ROMS="$OUT/test-roms" \
+    "$OUT/build/tests/retroz_tests" -tc='bundled cores*'
 if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
     if ! command -v cargo >/dev/null; then
         export RUSTUP_HOME="$OUT/rustup" CARGO_HOME="$OUT/cargo"

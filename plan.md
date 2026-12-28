@@ -1,6 +1,6 @@
 # retroZ — Project Plan
 
-> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
+> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X.
 
 ---
 

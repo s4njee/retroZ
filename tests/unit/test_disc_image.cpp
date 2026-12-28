@@ -26,25 +26,7 @@ using retroz::test::TempDir;
 
 namespace {
 
-class MemorySource final : public systems::ByteSource {
-public:
-    explicit MemorySource(Bytes bytes) : bytes_(std::move(bytes)) {}
-    std::uint64_t size() const override { return bytes_.size(); }
-    std::size_t read(std::uint64_t offset, std::span<std::uint8_t> out) override {
-        if (offset >= bytes_.size()) return 0;
-        const auto from = std::span(bytes_).subspan(static_cast<std::size_t>(offset));
-        const auto count = std::min(from.size(), out.size());
-        std::ranges::copy(from.first(count), out.begin());
-        return count;
-    }
-
-private:
-    Bytes bytes_;
-};
-
-std::unique_ptr<systems::DiscTrack> openChd(Bytes chd) {
-    return systems::openChd(std::make_unique<MemorySource>(std::move(chd)));
-}
+using systems::openChd;
 
 // Whether the track holds exactly `iso`.
 bool holds(systems::DiscTrack& track, const Bytes& iso) {
@@ -254,13 +236,23 @@ TEST_CASE("a .chd opens in the system its disc is for") {
     // A PSP disc packed as a CD, as older guides said to.
     CHECK(check(makeCdChd(makeIso(DiscKind::PspByDirectory), "cdzl")).system->id == PSP);
 
+    auto cd = makeIso(DiscKind::Unknown);
+    constexpr std::string_view sega = "SEGADISCSYSTEM";
+    std::ranges::copy(sega, cd.begin());
+    cd[0x20b] = 0xa1;
+    const auto segaCd = check(makeCdChd(cd, "cdzl"));
+    CHECK(segaCd.system->id == SegaCD);
+    CHECK(segaCd.choices.empty());
+    CHECK(segaCd.cdRegion == systems::SegaCdRegion::Japan);
+
     // Nothing on the disc says: PlayStation is a guess, and the player gets to choose.
     for (const Bytes& unknown : {makeCdChd(makeIso(DiscKind::Unknown), "cdzl"), Bytes(1000)}) {
         const auto found = check(unknown);
         CHECK(found.system->id == PSX);
-        REQUIRE(found.choices.size() == 2);
+        REQUIRE(found.choices.size() == 3);
         CHECK(found.choices[0]->id == PSX);
         CHECK(found.choices[1]->id == PSP);
+        CHECK(found.choices[2]->id == SegaCD);
     }
 }
 
@@ -270,18 +262,19 @@ TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that 
     write(dir / "Disc.m3u", retroz::test::bytes("Disc.iso\n"));
     retroz::emu::ContentSelection selection;
     REQUIRE(retroz::emu::detectContent(dir / "Disc.iso", selection).empty());
-    CHECK(selection.choices.size() == 4); // PlayStation, GameCube, Wii, PSP
+    CHECK(selection.choices.size() == 5); // PlayStation, GameCube, Wii, PSP, Sega CD
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
-    CHECK(selection.choices.size() == 3); // PSP games don't come in playlists
+    CHECK(selection.choices.size() == 4); // PSP games don't come in playlists
     write(dir / "Disc.iso", makeIso(DiscKind::PlayStation));
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
     CHECK(selection.choices.empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
 
-    // Only PlayStation discs come both as a .chd and in playlists.
+    // Both PlayStation and Sega CD can open a playlist of .chd images.
     write(dir / "Disc.chd", Bytes(1000));
     write(dir / "Chd.m3u", retroz::test::bytes("Disc.chd\n"));
     REQUIRE(retroz::emu::detectContent(dir / "Chd.m3u", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
-    CHECK(selection.choices.empty());
+    REQUIRE(selection.choices.size() == 2);
+    CHECK(selection.choices[1]->id == systems::SystemId::SegaCD);
 }

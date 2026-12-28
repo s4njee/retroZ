@@ -52,6 +52,8 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | PlayStation | swanstation | GPL-3.0 |
 | Nintendo 64 | mupen64plus_next | GPL-2.0 |
 | Nintendo DS | melondsds | GPL-3.0 |
+| Genesis / Mega Drive, Master System, Game Gear, Sega CD | genesis_plus_gx | Genesis Plus GX license (non-commercial) |
+| 32X | picodrive | PicoDrive license (non-commercial) |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.

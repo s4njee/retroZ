@@ -116,6 +116,30 @@ std::string_view descriptor(Gui& gui, unsigned player, Control control) {
                                                : RETRO_DEVICE_ID_ANALOG_X);
     }
     const int button = input::retroButtonForControl(control);
+    if (const auto system = gui.gameInfo().systemId) {
+        if (*system == systems::SystemId::MasterSystem || *system == systems::SystemId::GameGear) {
+            switch (button) {
+            case RETRO_DEVICE_ID_JOYPAD_B: return "1";
+            case RETRO_DEVICE_ID_JOYPAD_A: return "2";
+            case RETRO_DEVICE_ID_JOYPAD_START:
+                return *system == systems::SystemId::GameGear ? "START" : "PAUSE";
+            default: break;
+            }
+        }
+        if (systems::usesSega16BitPad(*system)) {
+            switch (button) {
+            case RETRO_DEVICE_ID_JOYPAD_Y: return "A";
+            case RETRO_DEVICE_ID_JOYPAD_B: return "B";
+            case RETRO_DEVICE_ID_JOYPAD_A: return "C";
+            case RETRO_DEVICE_ID_JOYPAD_L: return "X";
+            case RETRO_DEVICE_ID_JOYPAD_X: return "Y";
+            case RETRO_DEVICE_ID_JOYPAD_R: return "Z";
+            case RETRO_DEVICE_ID_JOYPAD_START: return "START";
+            case RETRO_DEVICE_ID_JOYPAD_SELECT: return "MODE";
+            default: break;
+            }
+        }
+    }
     return button < 0 ? std::string_view{}
                       : gui.host().inputLabel(player, static_cast<unsigned>(button));
 }
@@ -136,6 +160,16 @@ bool showsControl(Gui& gui, unsigned player, Control control) {
                !describesInput(gui, player);
     }
     const auto system = gui.gameInfo().systemId;
+    if (system == SystemId::MasterSystem || system == SystemId::GameGear) {
+        switch (input::retroButtonForControl(control)) {
+        case RETRO_DEVICE_ID_JOYPAD_SELECT:
+        case RETRO_DEVICE_ID_JOYPAD_X:
+        case RETRO_DEVICE_ID_JOYPAD_Y:
+        case RETRO_DEVICE_ID_JOYPAD_L:
+        case RETRO_DEVICE_ID_JOYPAD_R: return false;
+        default: return true;
+        }
+    }
     if (system != SystemId::NES && system != SystemId::GB && system != SystemId::GBC &&
         system != SystemId::GBA)
         return true;

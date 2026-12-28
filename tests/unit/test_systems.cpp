@@ -283,6 +283,33 @@ TEST_CASE("core file names follow libretro naming per OS") {
     CHECK(systems::coreFileName("snes9x", Os::MacOS) == "snes9x_libretro.dylib");
 }
 
+TEST_CASE("Sega cartridge signatures settle ambiguous names and select the right core") {
+    using enum systems::SystemId;
+    for (const auto ext : {"md", "gen", "smd"}) {
+        REQUIRE(systems::forExtension(ext));
+        CHECK(systems::forExtension(ext)->id == Genesis);
+    }
+    CHECK(system("sms", {})->id == MasterSystem);
+    CHECK(system("gg", {})->id == GameGear);
+    CHECK(system("32x", {})->id == Sega32X);
+    CHECK(systems::forId(Genesis)->cores.front() == "genesis_plus_gx");
+    CHECK(systems::forId(Sega32X)->cores.front() == "picodrive");
+    CHECK(systems::forId(GameGear)->handheld());
+
+    std::vector<std::uint8_t> header;
+    putText(header, 0x100, "SEGA GENESIS");
+    CHECK(system("bin", header)->id == Genesis);
+    putText(header, 0x100, "SEGA 32X");
+    CHECK(system("bin", header)->id == Sega32X);
+    header.assign(0x8000, 0);
+    putText(header, 0x7ff0, "TMR SEGA");
+    header[0x7fff] = 0x4c;
+    CHECK(system("bin", header)->id == MasterSystem);
+    header[0x7fff] = 0x6c;
+    CHECK(system("bin", header)->id == GameGear);
+    CHECK(system("bin", {}) == nullptr);
+}
+
 TEST_CASE("findCore prefers the first directory, then the preferred core in that directory") {
     TempDir a;
     TempDir b;

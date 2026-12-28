@@ -5,7 +5,7 @@
 # retroZ
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii and PSP behind the blue ZSNES GUI. Switch games open separately in Eden.
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -18,7 +18,7 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64,
 
 retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation inside retroZ is done by [libretro](https://www.libretro.com/) cores. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
 
-> **Status:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI; the DS touchscreen works with the mouse. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble, but have not yet been verified with the real cores. A Linux AppImage is built by CI; Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
 
 ## Contents
 
@@ -109,10 +109,15 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
 | Wii U | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
 | PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
+| Genesis / Mega Drive | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
+| Master System | `.sms` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios_U.sms`, `bios_E.sms` or `bios_J.sms` |
+| Game Gear | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
+| Sega CD / Mega-CD | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
+| Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
 
 Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If a disc image doesn't show which system it is for, retroZ asks, and remembers the answer for that file ([changing it](docs/config.md#games)).
 
-Extract GameCube, Wii, Wii U and PSP games before opening them. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
+Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside a Sega CD or PlayStation cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
 
 ### Bundled cores and licenses
 
@@ -121,6 +126,8 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | Core | License | Source |
 |---|---|---|
 | snes9x | Snes9x license (non-commercial) | [libretro/snes9x](https://github.com/libretro/snes9x) |
+| genesis_plus_gx | Genesis Plus GX license (non-commercial) | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
+| picodrive | PicoDrive license (non-commercial) | [libretro/picodrive](https://github.com/libretro/picodrive) |
 | mesen | GPL-3.0 | [libretro/Mesen](https://github.com/libretro/Mesen) |
 | gambatte | GPL-2.0 | [libretro/gambatte-libretro](https://github.com/libretro/gambatte-libretro) |
 | mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |

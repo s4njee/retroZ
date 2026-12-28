@@ -75,6 +75,22 @@ private:
     std::uint64_t size_;
 };
 
+class MemorySource final : public ByteSource {
+public:
+    explicit MemorySource(std::vector<std::uint8_t> bytes) : bytes_(std::move(bytes)) {}
+    std::uint64_t size() const override { return bytes_.size(); }
+    std::size_t read(std::uint64_t offset, std::span<std::uint8_t> out) override {
+        if (offset >= bytes_.size()) return 0;
+        const auto from = std::span(bytes_).subspan(static_cast<std::size_t>(offset));
+        const auto count = std::min(from.size(), out.size());
+        std::ranges::copy(from.first(count), out.begin());
+        return count;
+    }
+
+private:
+    std::vector<std::uint8_t> bytes_;
+};
+
 // --- CHD ----------------------------------------------------------------------------------------
 
 std::uint64_t bigEndian(std::span<const std::uint8_t> bytes) {
@@ -343,6 +359,10 @@ std::unique_ptr<DiscTrack> openChd(std::unique_ptr<ByteSource> file) {
     auto chd = std::make_unique<Chd>(std::move(file));
     if (!chd->open()) return nullptr;
     return chd;
+}
+
+std::unique_ptr<DiscTrack> openChd(std::vector<std::uint8_t> bytes) {
+    return openChd(std::make_unique<MemorySource>(std::move(bytes)));
 }
 
 std::optional<CueTrack> firstDataTrack(std::string_view sheet) {

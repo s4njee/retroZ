@@ -12,7 +12,30 @@
 
 namespace retroz::systems {
 
-enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS, GameCube, Wii, WiiU, PSP };
+enum class SystemId {
+    SNES,
+    NES,
+    GB,
+    GBC,
+    GBA,
+    PSX,
+    N64,
+    NDS,
+    GameCube,
+    Wii,
+    WiiU,
+    PSP,
+    Genesis,
+    MasterSystem,
+    GameGear,
+    SegaCD,
+    Sega32X
+};
+
+bool usesSega16BitPad(SystemId id);
+
+enum class SegaCdRegion { USA, Europe, Japan };
+std::optional<SegaCdRegion> segaCdRegion(std::span<const std::uint8_t> header);
 
 struct System {
     SystemId id;
@@ -51,13 +74,14 @@ struct Identified {
     // For a disc image that no check recognizes, and that more than one system could play: those
     // systems, so that the player can choose. `system` is the first of them.
     std::vector<const System*> choices;
+    std::optional<SegaCdRegion> cdRegion;
 };
 // The same for a file, by its lowercase extension. Looks inside a .chd, and at the disc a .cue
 // describes. For a disc without a system's header it may also read the root directory.
 Identified identifyFile(const std::filesystem::path& path, std::string_view extension);
+Identified identifyChd(std::vector<std::uint8_t> image);
 
-// The system a header shows, for extensions several systems share: PlayStation discs, and
-// GameCube and Wii discs in every container Dolphin reads.
+// The system a shared disc or executable header identifies.
 std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> header);
 
 // A GameCube or Wii disc's title, from a plain image's header (empty for anything else).

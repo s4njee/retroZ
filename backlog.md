@@ -150,19 +150,24 @@ Lifts the "systems beyond the seven listed" non-goal. Genesis / Mega Drive, Mast
 Game Gear and Sega CD through Genesis Plus GX; 32X through PicoDrive.
 
 **SX3.1** As a player, I want my Sega games in the same blue GUI.
-- [ ] Five systems registered: `.md` `.gen` `.smd` (and `.bin`), `.sms`, `.gg`, `.32x`, and
+- [x] Five systems registered: `.md` `.gen` `.smd` (and `.bin`), `.sms`, `.gg`, `.32x`, and
       Sega CD discs.
-- [ ] `.bin` is ambiguous with bare PlayStation images. A Genesis ROM is recognized by `SEGA`
+- [x] `.bin` is ambiguous with bare PlayStation images. A Genesis ROM is recognized by `SEGA`
       at `0x100`; a Master System or Game Gear ROM by `TMR SEGA` at `0x7FF0`; a Sega CD disc
-      by `SEGADISCSYSTEM` in its first sector.
-- [ ] Sega CD BIOS files (`bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin`) in the manifest;
+      by `SEGADISCSYSTEM` in its first sector. Cues, CHDs and playlists use the same disc check.
+- [x] Sega CD BIOS files (`bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin`) in the manifest;
       a missing one shows the same message a missing PlayStation BIOS does.
-- [ ] Three- and six-button pads: the INPUT window shows A B C X Y Z START MODE, and the pad
+- [x] Three- and six-button pads: the INPUT window shows A B C X Y Z START MODE, and the pad
       type is a per-game setting (some games misbehave with six buttons).
-- [ ] Cheat recognizers for Genesis Game Genie (`XXXX-XXXX`) and Pro Action Replay, and
+- [x] Cheat recognizers for Genesis Game Genie (`XXXX-XXXX`) and Pro Action Replay, and
       Master System / Game Gear Game Genie and Pro Action Replay.
-- [ ] Game Gear counts as a handheld (`System::handheld()`), so it gets the handhelds' LCD
-      shader preset and window size.
+- [x] Game Gear uses the handheld window sizing. The shader browser opens to the Starter
+      Pack's handheld folder on its first visit, with the LCD grid preset ready to select.
+
+Both default cores and their non-commercial licenses are pinned. The generated Sega tests
+exercise cheats, savestates, rewind and battery saves on all five systems. Sega CD uses an
+original test boot ROM with the generated disc. The AppImage smoke script runs all five
+systems with the bundled cores.
 
 ## X4 — PC Engine / TurboGrafx-16
 

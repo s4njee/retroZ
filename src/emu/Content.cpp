@@ -149,6 +149,8 @@ std::vector<std::string> splitExtensions(std::string_view list) {
 fs::path preferCueSheet(const fs::path& path) {
     const auto ext = file::extensionLower(path);
     if (ext != "bin" && ext != "img") return path;
+    const auto sniffed = systems::sniffFileExtension(path);
+    if (!sniffed.empty() && sniffed != "iso") return path;
     std::error_code ec;
     for (const char* cue : {".cue", ".CUE", ".Cue"}) {
         auto candidate = path;
@@ -174,7 +176,7 @@ fs::path firstPlaylistEntry(const fs::path& playlist) {
 
 systems::Identified systemOf(const fs::path& path, const std::string& extension) {
     if (extension == "m3u") {
-        // A playlist belongs to the system of its discs (PlayStation, GameCube or Wii).
+        // A playlist belongs to the system of its discs.
         const fs::path first = firstPlaylistEntry(path);
         if (!first.empty() && file::extensionLower(first) != "m3u") {
             const auto playlists = [](const systems::System* s) {
@@ -185,9 +187,23 @@ systems::Identified systemOf(const fs::path& path, const std::string& extension)
             if (disc.choices.size() < 2) disc.choices.clear();
             if (playlists(disc.system)) return disc;
         }
-        return {systems::forExtension(extension), {}};
+        return {systems::forExtension(extension), {}, {}};
     }
     return systems::identifyFile(path, extension);
+}
+
+bool patchableContent(std::string_view ext, const ContentSelection* selection) {
+    if (ext == "bin" && selection && selection->system)
+        return selection->system->id == systems::SystemId::Genesis;
+    return !discImage(ext);
+}
+
+bool useHeaderExtension(std::string_view extension, const systems::System* system) {
+    if (!system) return false;
+    if (extension == "bin")
+        return system->id != systems::SystemId::Genesis &&
+               system->id != systems::SystemId::SegaCD && system->id != systems::SystemId::PSX;
+    return !systems::forExtension(extension);
 }
 
 bool dolphinSystem(const systems::System* s) {
@@ -241,11 +257,9 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         auto identified = systemOf(path, extension);
         out.system = identified.system;
         out.choices = std::move(identified.choices);
-        // A file whose extension no system lists was recognized by its header.
-        if (out.system &&
-            std::ranges::find(out.system->extensions, extension) == out.system->extensions.end()) {
+        out.cdRegion = identified.cdRegion;
+        if (useHeaderExtension(extension, out.system))
             out.extension = systems::sniffFileExtension(path);
-        }
         return out.system ? std::string{} : std::string(kUnsupportedFile);
     }
 
@@ -258,15 +272,31 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         if (!name || !archive->supported(i)) continue;
         auto ext = file::extensionLower(platform::pathFromUtf8(*name));
         const auto* system = systems::forExtension(ext);
-        if (!system || ext == "iso" || ext == "pbp" || ext == "elf") {
+        std::optional<systems::SegaCdRegion> cdRegion;
+        if (ext == "cue" || ext == "m3u") {
+            return std::format("A .{} needs its other files: {}", ext, advice);
+        }
+        if (ext == "chd") {
+            auto image = archive->extract(i);
+            if (!image) {
+                if (error.empty()) error = archiveError(path, archive->problem());
+                continue;
+            }
+            const auto disc = systems::identifyChd(std::move(*image));
+            system = disc.system;
+            cdRegion = disc.cdRegion;
+        } else if (!system || ext == "md" || ext == "bin" || ext == "iso" || ext == "pbp" ||
+                   ext == "elf") {
             const auto header = archive->header(i);
             if (archive->problem() != Archive::Problem::None) {
                 // Perhaps the game: say so if no other file is one.
                 if (error.empty()) error = archiveError(path, archive->problem());
                 continue;
             }
-            if (!system) ext = systems::sniffExtension(header);
+            if (ext == "md" && systems::sniffExtension(header) != "md") continue;
             system = systems::systemFor(ext, header);
+            if (useHeaderExtension(ext, system)) ext = systems::sniffExtension(header);
+            cdRegion = systems::segaCdRegion(header);
         }
         if (system && system->id == systems::SystemId::PSP)
             return std::format("PSP games can't be opened from a .{}: {}", extension, advice);
@@ -277,7 +307,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
                                advice);
         }
         if (system) {
-            out = {system, std::move(ext), {}, std::move(archive), i};
+            out = {system, std::move(ext), {}, std::move(archive), i, cdRegion};
             return {};
         }
     }
@@ -328,10 +358,9 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         const bool renamed = out.extension != original;
         const bool byPath = needFullpath(out.extension);
         // Not an archive the core opens itself: a patch is for the game, not the archive.
-        const auto patch =
-            autoPatch && !archived && !discImage(original) && !discImage(out.extension)
-                ? findPatch(path, {}, nullptr)
-                : std::nullopt;
+        const auto patch = autoPatch && !archived && patchableContent(out.extension, selection)
+                               ? findPatch(path, {}, nullptr)
+                               : std::nullopt;
         if (byPath && !renamed && !patch) return {};
         std::error_code sizeEc;
         if (byPath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
@@ -380,7 +409,7 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
                    ? std::format("Could not extract {} from {}", *entry, pathUtf8)
                    : archiveError(path, archive->problem());
     }
-    if (autoPatch && !discImage(ext)) {
+    if (autoPatch && patchableContent(ext, selection)) {
         if (const auto patch = findPatch(path, *entry, archive.get()))
             applyFound(*patch, *data, out);
     }

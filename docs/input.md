@@ -1,6 +1,6 @@
 # Default controls
 
-Player 1 uses the arrow keys for the D-pad, Enter for Start and Right Shift for Select on every system. On a gamepad, use the D-pad, Start and Back. Gamepads are assigned to player slots in connection order.
+Player 1 uses the arrow keys for the D-pad, Enter for Start and Right Shift for Select on systems with those buttons. On a gamepad, use the D-pad, Start and Back. Gamepads are assigned to player slots in connection order.
 
 | System | Button | Keyboard | Gamepad by position |
 |---|---|---|---|
@@ -13,6 +13,24 @@ The core can use extra RetroPad buttons for features such as changing the Game B
 Edit bindings with no game loaded to change the shared defaults in `retroz.cfg`. While a game is loaded, changes apply to its system and are saved in `systems/<system>.cfg` in the data directory. Enable **GAME SPECIFIC** to save bindings just for the current game. Those bindings are restored when you load that game again, including from the recent-games list.
 
 For SNES, the default layout follows ZSNES 1.51. [ZSNES keyboard reference](zsnes-reference/input.md)
+
+## Sega
+
+Genesis / Mega Drive, Sega CD and 32X share the same pad layout.
+
+| Sega button | Keyboard (player 1) | Gamepad by position |
+|---|---|---|
+| A / B / C | A / Z / X | West / South / East |
+| X / Y / Z | D / S / C | Left shoulder / North / Right shoulder |
+| Start / Mode | Enter / Right Shift | Start / Back |
+
+The default is a three-button pad. To use a six-button pad for one title, open CONFIG → INPUT
+and turn on **GAME SPECIFIC**, then choose **6 BUTTON PAD** for the player in CONFIG → DEVICES.
+Choose **3 BUTTON PAD** for titles that have trouble with six buttons. With GAME SPECIFIC off,
+changes in DEVICES apply to the system. On 32X, **CORE DEFAULT** follows PicoDrive's input option.
+
+Master System and Game Gear use Z / X (gamepad South / East) for buttons 1 / 2.
+Enter or Start pauses the Master System and presses Start on the Game Gear.
 
 ## Nintendo DS
 

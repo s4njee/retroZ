@@ -7,6 +7,9 @@ CRT-Royale and ScaleFX are marked **HEAVY**. If games slow down with either, try
 or a smaller window. The existing FPS counter (the SHOW FPS hotkey) displays the actual and
 target rates. Attribution and licenses are next to the bundled presets.
 
+For handheld games, including Game Gear, the first browse starts in the Starter Pack's
+handheld folder, where the LCD grid preset is available.
+
 You can also browse to a RetroArch shader collection. Keep its directory tree together,
 since a preset can reference other presets, passes, includes and textures by relative path.
 A Slang preset replaces the ZSNES filter. CLEAR removes it, and selecting a built-in filter

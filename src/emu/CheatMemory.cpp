@@ -18,12 +18,23 @@ struct Window {
 struct Layout {
     std::vector<Window> windows; // taken from the memory map
     std::uint32_t base = 0;      // RETRO_MEMORY_SYSTEM_RAM's address
-    unsigned systemRamXor = 0;
+    unsigned byteXor = 0;
+    std::size_t maxFallback = std::dynamic_extent;
 };
 
 Layout layoutFor(std::optional<SystemId> system) {
     if (!system) return {};
+    constexpr unsigned wordSwap = std::endian::native == std::endian::little ? 1 : 0;
     switch (*system) {
+    case SystemId::Genesis: return {{{0xff0000, 0x1000000}}, 0xff0000, wordSwap};
+    case SystemId::SegaCD:
+        return {{{0xff0000, 0x1000000}, {0x200000, 0x240000}, {0x80020000, 0x800a0000}},
+                0xff0000,
+                wordSwap};
+    case SystemId::Sega32X:
+        return {{{0xff0000, 0x1000000}, {0x06000000, 0x06040000}}, 0xff0000, wordSwap};
+    case SystemId::MasterSystem:
+    case SystemId::GameGear: return {{{0xc000, 0xe000}}, 0xc000, 0, 0x2000};
     case SystemId::PSP: return {{}, 0x08000000};
     case SystemId::SNES: return {{{0x7E0000, 0x800000}}, 0x7E0000};
     // Internal RAM (not its mirrors) and the cartridge's work RAM.
@@ -170,7 +181,8 @@ CheatMemory buildCheatMemory(std::optional<systems::SystemId> system,
                 continue;
             regions.push_back(
                 {static_cast<std::uint32_t>(from),
-                 std::span(base + (from - begin), static_cast<std::size_t>(to - from))});
+                 std::span(base + (from - begin), static_cast<std::size_t>(to - from)),
+                 layout.byteXor});
         }
     }
     std::ranges::sort(regions, {}, &MemoryRegion::address);
@@ -188,7 +200,9 @@ CheatMemory buildCheatMemory(std::optional<systems::SystemId> system,
         merged.push_back(r);
     }
     if (merged.empty() && !systemRam.empty())
-        merged.push_back({layout.base, systemRam, layout.systemRamXor});
+        merged.push_back({layout.base,
+                          systemRam.first(std::min(systemRam.size(), layout.maxFallback)),
+                          layout.byteXor});
     return CheatMemory(system, std::move(merged));
 }
 

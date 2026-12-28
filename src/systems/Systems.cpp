@@ -29,7 +29,7 @@ const std::vector<System>& table() {
         {SystemId::PSX,
          "PlayStation",
          "psx",
-         {"cue", "chd", "pbp", "m3u", "iso"},
+         {"cue", "chd", "pbp", "m3u", "iso", "bin"},
          {"swanstation", "mednafen_psx_hw"}},
         {SystemId::N64,
          "Nintendo 64",
@@ -55,6 +55,19 @@ const std::vector<System>& table() {
          "psp",
          {"cso", "prx", "iso", "pbp", "elf", "chd"},
          {"ppsspp"}},
+        {SystemId::Genesis,
+         "Genesis / Mega Drive",
+         "genesis",
+         {"md", "gen", "smd", "bin"},
+         {"genesis_plus_gx"}},
+        {SystemId::MasterSystem, "Master System", "sms", {"sms", "bin"}, {"genesis_plus_gx"}},
+        {SystemId::GameGear, "Game Gear", "gg", {"gg", "bin"}, {"genesis_plus_gx"}},
+        {SystemId::SegaCD,
+         "Sega CD",
+         "segacd",
+         {"cue", "chd", "iso", "bin", "m3u"},
+         {"genesis_plus_gx"}},
+        {SystemId::Sega32X, "Sega 32X", "32x", {"32x", "bin"}, {"picodrive"}},
     };
     return systems;
 }
@@ -63,6 +76,17 @@ bool matches(std::span<const std::uint8_t> bytes, std::size_t offset, std::strin
     return offset <= bytes.size() && magic.size() <= bytes.size() - offset &&
            std::ranges::equal(bytes.subspan(offset, magic.size()), magic, {}, std::identity{},
                               [](char c) { return static_cast<std::uint8_t>(c); });
+}
+
+std::string_view sniffSegaCartridge(std::span<const std::uint8_t> bytes) {
+    if (matches(bytes, 0x100, "SEGA 32X")) return "32x";
+    if (matches(bytes, 0x100, "SEGA")) return "md";
+    for (const auto offset : {0x7ff0u, 0x3ff0u, 0x1ff0u}) {
+        if (!matches(bytes, offset, "TMR SEGA")) continue;
+        const auto region = bytes.size() > offset + 15 ? bytes[offset + 15] >> 4 : 0;
+        return region >= 5 && region <= 7 ? "gg" : "sms";
+    }
+    return {};
 }
 
 bool isSnesHeader(std::span<const std::uint8_t> bytes, std::size_t offset, unsigned mapType) {
@@ -236,7 +260,21 @@ std::optional<SystemId> elfSystem(std::span<const std::uint8_t> b) {
 
 } // namespace
 
+std::optional<SegaCdRegion> segaCdRegion(std::span<const std::uint8_t> header) {
+    for (const auto offset : {0u, 16u, 24u}) {
+        if (!matches(header, offset, "SEGADISCSYSTEM")) continue;
+        // Genesis Plus GX selects the BIOS from the disc's security code.
+        if (header.size() > offset + 0x20b) {
+            if (header[offset + 0x20b] == 0x64) return SegaCdRegion::Europe;
+            if (header[offset + 0x20b] == 0xa1) return SegaCdRegion::Japan;
+        }
+        return SegaCdRegion::USA;
+    }
+    return std::nullopt;
+}
+
 std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> b) {
+    if (segaCdRegion(b)) return SystemId::SegaCD;
     // Plain GameCube and Wii images (.iso, .gcm), and TGC files (GameCube demo discs).
     if (const auto disc = discAt(b, 0)) return disc;
     if (be32(b, 0) == 0xAE0F38A2u) return SystemId::GameCube; // TGC
@@ -320,6 +358,11 @@ std::size_t readTrack(DiscTrack& track, std::uint64_t offset, std::span<std::uin
 } // namespace
 
 const System* systemFor(std::string_view extension, std::span<const std::uint8_t> header) {
+    if (extension == "bin") {
+        if (segaCdRegion(header)) return forId(SystemId::SegaCD);
+        const auto sniffed = sniffExtension(header);
+        return sniffed.empty() ? nullptr : systemFor(sniffed, header);
+    }
     const auto candidates = candidatesFor(extension);
     if (candidates.empty()) {
         const std::string_view sniffed = sniffExtension(header);
@@ -330,34 +373,19 @@ const System* systemFor(std::string_view extension, std::span<const std::uint8_t
     return candidates.front(); // the first listed (a PlayStation .iso or .m3u, as before)
 }
 
-Identified identifyFile(const std::filesystem::path& path, std::string_view extension) {
-    std::ifstream stream;
-    std::unique_ptr<DiscTrack> track;
-    ReadAt read;
-    const bool container = extension == "chd" || extension == "cue";
-    if (container) {
-        track = openDiscTrack(path, extension);
-        read = [&](std::uint64_t offset, std::span<std::uint8_t> out) {
-            return track ? readTrack(*track, offset, out) : 0;
-        };
-    } else {
-        stream.open(path, std::ios::binary);
-        read = [&](std::uint64_t offset, std::span<std::uint8_t> out) {
-            stream.clear();
-            if (!stream.seekg(static_cast<std::streamoff>(offset))) return std::size_t{0};
-            stream.read(reinterpret_cast<char*>(out.data()),
-                        static_cast<std::streamsize>(out.size()));
-            return static_cast<std::size_t>(stream.gcount());
-        };
-    }
+namespace {
+
+Identified identify(std::string_view extension, const ReadAt& read) {
     std::vector<std::uint8_t> buffer(kHeaderBytes);
     const auto header = std::span(buffer).first(read(0, buffer));
 
     auto candidates = candidatesFor(extension);
-    if (candidates.size() < 2) return {systemFor(extension, header), {}};
+    const auto region = segaCdRegion(header);
+    if (extension == "bin" || candidates.size() < 2)
+        return {systemFor(extension, header), {}, region};
     const System* found = recognize(candidates, extension, header);
     if (extension != "iso" && extension != "chd") {
-        return {found ? found : candidates.front(), {}};
+        return {found ? found : candidates.front(), {}, region};
     }
     // A PSP disc may show itself only by the files in its root directory.
     if (!found || found->id == SystemId::PSX) {
@@ -367,14 +395,42 @@ Identified identifyFile(const std::filesystem::path& path, std::string_view exte
             if (pspIsoDirectory(directory)) found = forId(SystemId::PSP);
         }
     }
-    if (found) return {found, {}};
+    if (found) return {found, {}, region};
     const System* first = candidates.front();
-    return {first, std::move(candidates)};
+    return {first, std::move(candidates), region};
+}
+
+Identified identifyTrack(std::string_view extension, DiscTrack* track) {
+    return identify(extension, [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+        return track ? readTrack(*track, offset, out) : 0;
+    });
+}
+
+} // namespace
+
+Identified identifyFile(const std::filesystem::path& path, std::string_view extension) {
+    if (extension == "chd" || extension == "cue")
+        return identifyTrack(extension, openDiscTrack(path, extension).get());
+    std::ifstream stream(path, std::ios::binary);
+    return identify(extension, [&](std::uint64_t offset, std::span<std::uint8_t> out) {
+        stream.clear();
+        if (!stream.seekg(static_cast<std::streamoff>(offset))) return std::size_t{0};
+        stream.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        return static_cast<std::size_t>(stream.gcount());
+    });
+}
+
+Identified identifyChd(std::vector<std::uint8_t> image) {
+    return identifyTrack("chd", openChd(std::move(image)).get());
+}
+
+bool usesSega16BitPad(SystemId id) {
+    return id == SystemId::Genesis || id == SystemId::SegaCD || id == SystemId::Sega32X;
 }
 
 bool System::handheld() const {
     return id == SystemId::GB || id == SystemId::GBC || id == SystemId::GBA ||
-           id == SystemId::NDS || id == SystemId::PSP;
+           id == SystemId::NDS || id == SystemId::PSP || id == SystemId::GameGear;
 }
 
 std::filesystem::path System::dataSubdirectory() const {
@@ -424,6 +480,7 @@ bool isSwitchExtension(std::string_view extension) {
 }
 
 std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
+    if (segaCdRegion(bytes)) return "iso";
     if (pspElf(bytes)) return "prx"; // unique PSP mapping when the file has no known extension
     if (pspPbp(bytes)) return "pbp";
     if (pspIso(bytes)) return "iso";
@@ -451,6 +508,7 @@ std::string_view sniffExtension(std::span<const std::uint8_t> bytes) {
                                  16})) {
         return bytes[0x143] == 0x80 || bytes[0x143] == 0xC0 ? "gbc" : "gb";
     }
+    if (const auto sega = sniffSegaCartridge(bytes); !sega.empty()) return sega;
 
     // ISO 9660 volume descriptor at sector 16. Raw MODE1 and MODE2 sectors have headers.
     for (const auto offset : {16 * 2048, 16 * 2352 + 16, 16 * 2352 + 24}) {
@@ -502,7 +560,8 @@ std::filesystem::path gameName(const std::filesystem::path& file) {
 }
 
 std::string_view knownCoreLicense(std::string_view libraryName) {
-    if (libraryName == "Snes9x") return "NON-COMMERCIAL";
+    if (libraryName == "Snes9x" || libraryName == "Genesis Plus GX" || libraryName == "PicoDrive")
+        return "NON-COMMERCIAL";
     if (libraryName == "bsnes") return "GPLV3";
     if (libraryName == "Mesen") return "GPLV3";
     if (libraryName == "FCEUmm" || libraryName == "Gambatte") return "GPLV2";

@@ -28,6 +28,7 @@ struct ContentSelection {
     std::vector<const systems::System*> choices;
     std::shared_ptr<Archive> archive; // if the game is in one, with its number there
     unsigned archiveIndex = 0;
+    std::optional<systems::SegaCdRegion> cdRegion;
 };
 
 std::string detectContent(const std::filesystem::path& path, ContentSelection& out);

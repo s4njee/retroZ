@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <tuple>
 
 namespace fs = std::filesystem;
 namespace gui = retroz::gui;
@@ -105,6 +106,22 @@ TEST_CASE("golden: GBA input bindings and core label") {
     const auto [x, y] = h.g.windowPosition(WindowId::Input);
     h.g.mouseMoved(x + 89, y + 104);
     render(h.g, "window_input_gba");
+}
+
+TEST_CASE("golden: Sega input bindings") {
+    using enum retroz::systems::SystemId;
+    for (const auto& [system, name, image, width, height] :
+         {std::tuple{Genesis, "Genesis / Mega Drive", "window_input_genesis", 320u, 224u},
+          std::tuple{MasterSystem, "Master System", "window_input_sms", 256u, 192u},
+          std::tuple{GameGear, "Game Gear", "window_input_gg", 160u, 144u}}) {
+        GuiHarness h;
+        const auto game = fakeGame(width, height);
+        h.g.setGameInfo({"Genesis Plus GX", "", "NON-COMMERCIAL", name, system});
+        h.g.open(&game, true, retroz::video::ScaleMode::Integer);
+        h.g.openWindow(WindowId::Input);
+        h.g.mouseMoved(240, 200);
+        render(h.g, image);
+    }
 }
 
 TEST_CASE("golden: GUI over a paused game, each menu") {
@@ -688,6 +705,8 @@ TEST_CASE("golden: BIOS") {
     // The folder differs between machines; only the status column matters here.
     h.settings.paths.bios = "/tmp/bios";
     render(h.g, "window_bios_bad");
+    h.g.key(GuiKey::End);
+    render(h.g, "window_bios_sega");
 }
 
 TEST_CASE("golden: DISC") {

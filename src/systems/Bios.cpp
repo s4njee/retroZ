@@ -20,7 +20,7 @@ namespace {
 // optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
 // without one). Firmware dumps differ from console to console, so any firmware.bin counts as
 // found; so does any IPL, since there are several revisions of each.
-constexpr std::array<BiosFile, 13> kManifest{{
+constexpr std::array<BiosFile, 21> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -34,7 +34,26 @@ constexpr std::array<BiosFile, 13> kManifest{{
     {SystemId::GameCube, "dolphin-emu/sys/gc/usa/ipl.bin", "OPTIONAL", "", false},
     {SystemId::GameCube, "dolphin-emu/sys/gc/eur/ipl.bin", "OPTIONAL", "", false},
     {SystemId::GameCube, "dolphin-emu/sys/gc/jap/ipl.bin", "OPTIONAL", "", false},
+    {SystemId::Genesis, "bios_MD.bin", "OPTIONAL", "45e298905a08f9cfb38fd504cd6dbc84", false},
+    {SystemId::MasterSystem, "bios_U.sms", "USA", "840481177270d5642a14ca71ee72844c", false},
+    {SystemId::MasterSystem, "bios_E.sms", "EUROPE", "840481177270d5642a14ca71ee72844c", false},
+    {SystemId::MasterSystem, "bios_J.sms", "JAPAN", "24a519c53f67b00640d0048ef7089105", false},
+    {SystemId::GameGear, "bios.gg", "OPTIONAL", "672e104c3be3a238301aceffc3b23fd6", false},
+    {SystemId::SegaCD, "bios_CD_U.bin", "USA", "854b9150240a198070150e4566ae1290", true},
+    {SystemId::SegaCD, "bios_CD_E.bin", "EUROPE", "e66fa1dc5820d254611fdcdba0662372", true},
+    {SystemId::SegaCD, "bios_CD_J.bin", "JAPAN", "278a9397d192149e84e820ac621a8edd", true},
 }};
+
+bool requiredFor(const BiosFile& bios, SystemId system, std::optional<SegaCdRegion> cdRegion) {
+    if (!bios.required || bios.system != system) return false;
+    if (system != SystemId::SegaCD || !cdRegion) return true;
+    switch (*cdRegion) {
+    case SegaCdRegion::USA: return bios.region == "USA";
+    case SegaCdRegion::Europe: return bios.region == "EUROPE";
+    case SegaCdRegion::Japan: return bios.region == "JAPAN";
+    }
+    return false;
+}
 
 std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(),
@@ -47,6 +66,15 @@ std::string upper(std::string_view s) {
     std::ranges::transform(out, out.begin(),
                            [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     return out;
+}
+
+fs::path installedBios(const fs::path& dir, const BiosFile& bios) {
+    // Genesis Plus GX opens these names verbatim. On a case-sensitive filesystem an
+    // incorrectly capitalized filename would pass the generic check and fail at launch.
+    if (bios.system != SystemId::SegaCD) return findBiosFile(dir, bios.file);
+    std::error_code ec;
+    auto path = dir / bios.file;
+    return fs::is_regular_file(path, ec) ? path : fs::path{};
 }
 
 // Whether a keys.txt has a key: 32 hex digits, on a line that may go on with a comment. Cemu
@@ -93,7 +121,7 @@ fs::path findBiosFile(const fs::path& dir, std::string_view file) {
     std::string_view rest = file;
     while (!rest.empty()) {
         const auto slash = rest.find('/');
-        const std::string_view part = rest.substr(0, slash);
+        const auto part = lower(std::string(rest.substr(0, slash)));
         rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
         fs::path next;
         for (fs::directory_iterator it(at, ec), end; !ec && it != end; it.increment(ec)) {
@@ -109,31 +137,35 @@ fs::path findBiosFile(const fs::path& dir, std::string_view file) {
 }
 
 BiosStatus checkBios(const fs::path& dir, const BiosFile& bios) {
-    const auto path = findBiosFile(dir, bios.file);
+    const auto path = installedBios(dir, bios);
     if (path.empty()) return BiosStatus::Missing;
     if (bios.md5.empty()) return BiosStatus::Found;
     const auto md5 = md5File(path);
     return md5 && *md5 == bios.md5 ? BiosStatus::Found : BiosStatus::BadHash;
 }
 
-bool hasRequiredBios(const fs::path& dir, SystemId system) {
+bool hasRequiredBios(const fs::path& dir, SystemId system, std::optional<SegaCdRegion> cdRegion) {
     bool needs = false;
     for (const auto& bios : kManifest) {
-        if (bios.system != system || !bios.required) continue;
+        if (!requiredFor(bios, system, cdRegion)) continue;
         needs = true;
-        if (!findBiosFile(dir, bios.file).empty()) return true;
+        if (!installedBios(dir, bios).empty()) return true;
     }
     return !needs;
 }
 
-std::string missingBiosMessage(const fs::path& dir, SystemId system) {
+std::string missingBiosMessage(const fs::path& dir, SystemId system,
+                               std::optional<SegaCdRegion> cdRegion) {
     std::string names;
+    int count = 0;
     for (const auto& bios : kManifest) {
-        if (bios.system != system || !bios.required) continue;
+        if (!requiredFor(bios, system, cdRegion)) continue;
         if (!names.empty()) names += ", ";
-        names += upper(bios.file) + " (" + std::string(bios.region) + ")";
+        names += (system == SystemId::SegaCD ? std::string(bios.file) : upper(bios.file)) + " (" +
+                 std::string(bios.region) + ")";
+        ++count;
     }
-    return "Put one of " + names + " in " + platform::pathToUtf8(dir);
+    return (count == 1 ? "Put " : "Put one of ") + names + " in " + platform::pathToUtf8(dir);
 }
 
 } // namespace retroz::systems

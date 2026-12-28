@@ -2,6 +2,8 @@
 // and which one a port gets.
 #pragma once
 
+#include <libretro.h>
+
 #include <span>
 #include <string>
 #include <vector>
@@ -9,6 +11,10 @@
 struct retro_controller_info;
 
 namespace retroz::emu {
+
+// Genesis Plus GX's device IDs. PicoDrive exposes the equivalent choices as core options.
+inline constexpr unsigned kSegaPad3 = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0);
+inline constexpr unsigned kSegaPad6 = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1);
 
 struct ControllerType {
     std::string name; // the core's description ("WiiMote + Nunchuk")

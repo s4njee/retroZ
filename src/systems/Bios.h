@@ -13,7 +13,7 @@ namespace retroz::systems {
 
 struct BiosFile {
     SystemId system;
-    std::string_view file;   // lowercase, perhaps with folders; looked up without regard to case
+    std::string_view file;   // core's spelling, perhaps with folders
     std::string_view region; // as the BIOS window shows it
     std::string_view md5;    // empty: any dump will do (DS firmware)
     bool required; // the system needs one of its required files; optional ones add accuracy
@@ -35,8 +35,9 @@ bool hasWiiUDiscKey(const std::filesystem::path& dir, const std::filesystem::pat
 
 // Whether `system` can start: it needs no BIOS, or one of its required files is present (a
 // bad dump still counts; the core may accept it).
-bool hasRequiredBios(const std::filesystem::path& dir, SystemId system);
-// "Put SCPH5501.BIN (USA), ... in <dir>", for the log and error message.
-std::string missingBiosMessage(const std::filesystem::path& dir, SystemId system);
+bool hasRequiredBios(const std::filesystem::path& dir, SystemId system,
+                     std::optional<SegaCdRegion> cdRegion = {});
+std::string missingBiosMessage(const std::filesystem::path& dir, SystemId system,
+                               std::optional<SegaCdRegion> cdRegion = {});
 
 } // namespace retroz::systems

@@ -70,6 +70,15 @@ PartType gbPart(std::string_view p) {
     return std::nullopt;
 }
 
+PartType sega8BitPart(std::string_view p) {
+    if ((p.size() == 7 && isDashedHex(p, {3})) || (p.size() == 11 && isDashedHex(p, {3, 7})))
+        return "GAME GENIE";
+    if ((p.size() == 9 && isDashedHex(p, {4})) ||
+        (p.size() == 7 && p[4] == ':' && isHex(p.substr(0, 4)) && isHex(p.substr(5))))
+        return "PAR";
+    return std::nullopt;
+}
+
 // Systems whose codes are address/value pairs of hex numbers (GBA, PlayStation, N64): the
 // halves can be typed with a space, a "+" (RetroArch's GBA files) or nothing between them.
 // `secondSizes` are the value lengths allowed.
@@ -103,6 +112,27 @@ CheckedCode join(std::vector<std::string> parts, std::string type) {
     return c;
 }
 
+std::optional<CheckedCode> sega16BitCode(std::vector<std::string> parts) {
+    constexpr std::string_view alphabet = "ABCDEFGHJKLMNPRSTVWXYZ0123456789";
+    std::string type;
+    for (auto& part : parts) {
+        const std::string_view p = part;
+        if (p.size() == 9 && p[4] == '-' &&
+            p.substr(0, 4).find_first_not_of(alphabet) == std::string_view::npos &&
+            p.substr(5).find_first_not_of(alphabet) == std::string_view::npos) {
+            if (type.empty()) type = "GAME GENIE";
+            continue;
+        }
+        const auto address = p.substr(0, 6);
+        const auto value = p.substr(p.size() > 6 && p[6] == ':' ? 7 : address.size());
+        if (!isHex(address) || (value.size() != 2 && value.size() != 4) || !isHex(value))
+            return std::nullopt;
+        part = std::string(address) + (value.size() == 2 ? ":00" : ":") + std::string(value);
+        if (type.empty()) type = "PAR";
+    }
+    return join(std::move(parts), std::move(type));
+}
+
 } // namespace
 
 std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string_view text) {
@@ -119,6 +149,11 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
 
     PartType (*single)(std::string_view) = nullptr;
     switch (*system) {
+    case SystemId::Genesis:
+    case SystemId::SegaCD:
+    case SystemId::Sega32X: return sega16BitCode(toks);
+    case SystemId::MasterSystem:
+    case SystemId::GameGear: single = sega8BitPart; break;
     case SystemId::PSP:                       // PPSSPP reads its own CWCheat files.
     case SystemId::WiiU: return std::nullopt; // Cemu has graphic packs instead.
     case SystemId::SNES: single = snesPart; break;
@@ -171,6 +206,11 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
 std::string_view codeFormats(std::optional<SystemId> system) {
     if (!system) return "WHAT THE CORE ACCEPTS";
     switch (*system) {
+    case SystemId::Genesis:
+    case SystemId::SegaCD:
+    case SystemId::Sega32X:
+    case SystemId::MasterSystem:
+    case SystemId::GameGear: return "GAME GENIE AND PAR";
     case SystemId::PSP: return "USE PPSSPP CWCHEAT FILES";
     case SystemId::WiiU: return "USE CEMU GRAPHIC PACKS";
     case SystemId::SNES: return "GAME GENIE AND PAR";
@@ -187,6 +227,8 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     return {};
 }
 
-bool corePartsSeparately(std::optional<SystemId> system) { return system == SystemId::NES; }
+bool corePartsSeparately(std::optional<SystemId> system) {
+    return system == SystemId::NES || system == SystemId::Sega32X;
+}
 
 } // namespace retroz::emu

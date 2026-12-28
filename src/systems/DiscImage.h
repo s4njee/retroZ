@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace retroz::systems {
 
@@ -38,6 +39,7 @@ public:
     virtual std::size_t read(std::uint64_t offset, std::span<std::uint8_t> out) = 0;
 };
 std::unique_ptr<DiscTrack> openChd(std::unique_ptr<ByteSource> file);
+std::unique_ptr<DiscTrack> openChd(std::vector<std::uint8_t> bytes);
 
 // Where a cue sheet's first data track is.
 struct CueTrack {
