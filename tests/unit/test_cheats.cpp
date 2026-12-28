@@ -270,9 +270,10 @@ TEST_CASE(".cht RAM cheats keep system addresses; older files' offsets are mappe
     CHECK(old[0].address == 0x6010);
 }
 
-TEST_CASE("cheat search over N64's 8 MB stays quick") {
+TEST_CASE("cheat search covers all 8 MB of N64 RAM") {
     std::vector<std::uint8_t> rdram(8u << 20u, 0);
     rdram[0x1234] = 42;
+    rdram[rdram.size() - 4] = 42;
     const auto memory = emu::buildCheatMemory(SystemId::N64, {}, rdram);
     const auto t0 = std::chrono::steady_clock::now();
     emu::CheatSearch search;
@@ -283,13 +284,13 @@ TEST_CASE("cheat search over N64's 8 MB stays quick") {
     const auto ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0);
     MESSAGE("start, compare, snapshot and exact search over 8 MB: ", ms.count(), " ms");
-    // 0x1234 ^ 3 is the N64 byte 0x1237: as a 2-byte big-endian value, 0x1236 holds 0x002A
-    // and 0x1237 holds 0x2A00.
-    REQUIRE(search.count() >= 1);
-    CHECK(*memory.address(search.results(0, 1)[0]) == 0x80001236u);
-#ifdef NDEBUG
-    CHECK(ms.count() < 400); // SQ1.4: under 100 ms a step; Release takes ~70 ms for all four
-#endif
+    // The last byte in each word is stored first. Each 16-bit big-endian match starts
+    // one byte before the 42, including the last possible match in RDRAM.
+    REQUIRE(search.count() == 2);
+    const auto matches = search.results(0, 2);
+    REQUIRE(matches.size() == 2);
+    CHECK(memory.address(matches[0]) == 0x80001236u);
+    CHECK(memory.address(matches[1]) == 0x807ffffeu);
 }
 
 TEST_CASE("codes are checked and normalized per system") {

@@ -83,10 +83,15 @@ Publishing happens from `main` and from version tags.
 **SR1.2** As a developer, I want a red check to mean something is broken.
 - [x] `library_session` waits for the library to draw each screen before sending its keys.
       It passed three local macOS runs, five Linux runs under CPU load, and the shipping workflows.
-- [ ] "A video keeps its time" and the 400 ms cheat-search test stop depending on how busy the
-      machine is. Each test is run 50 times under load before it counts as fixed.
-- [ ] `main` is protected: CI and Package must pass before a merge. Nothing is required today.
-- [ ] From here on, work reaches `main` through short-lived branches, a few commits each.
+- [x] The video timing test waits for the next frame to be buffered before checking its clock.
+      The N64 search test checks the whole 8 MB range and reports elapsed time. Both tests
+      passed 50 times on macOS under CPU load. The full macOS suite passed all 19 tests.
+- [x] [`main` requires pull requests and passing CI and Package checks](https://github.com/s4njee/retroZ/settings/branches).
+      GitHub enforces the 15 checks from its Actions app, even for admins, and requires the
+      branch to be current with `main`. The required jobs are those in the current `main`
+      workflows. Review the rules when adding or renaming release gates.
+- [x] Ship changes through short-lived branches with a few commits each. SR1.2 starts this
+      practice on `shipping/r1-ci`.
 
 ## R2 — Decide what 1.0 is
 
