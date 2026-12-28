@@ -416,6 +416,11 @@ void LibraryScreen::draw(SDL_Window* window, video::Presenter& presenter, int wi
     }
     drawVideos(height);
     presenter.overlay(height, {0, 0, width, height});
+    const auto screen = view_.screenName();
+    if (drawn && screen != displayedView_) {
+        displayedView_ = screen;
+        log::debug("Library: drew {}", screen);
+    }
 }
 
 void LibraryScreen::playVideos(SDL_Window* window) {
@@ -471,6 +476,7 @@ void LibraryScreen::drawVideos(int height) {
 }
 
 void LibraryScreen::hidden() {
+    displayedView_ = {};
     if (videos_.open() == 0 && images_.empty()) return;
     videos_.update({}, SDL_GetTicksNS());
     images_.clear();

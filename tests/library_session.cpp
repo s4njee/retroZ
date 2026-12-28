@@ -198,14 +198,10 @@ int main(int argc, char** argv) {
         retroz::log::addSink([&](auto, std::string_view message) { log.add(message); });
     const auto badUtf8 = retroz::platform::pathToUtf8(bad);
     bool passed = false;
-    const std::string running = "State Loading -> Running", paused = "State Running -> PausedGUI",
-                      resumed = "State PausedGUI -> Running";
-    // The menu that comes up takes keys once it is drawn.
-    const auto waitForPause = [&] {
-        if (!log.wait(paused)) return false;
-        std::this_thread::sleep_for(200ms);
-        return true;
-    };
+    const std::string running = "State Loading -> Running", resumed = "State PausedGUI -> Running";
+    // Tab and the arrows navigate by the controls in the most recent layout.
+    const auto waitForPause = [&] { return log.wait("Library: drew pause menu"); };
+    const auto waitForGames = [&] { return log.wait("Library: drew games"); };
     // Another window may cover this one at any time; then none plays.
     const auto waitForVideo = [&] {
         if (videosCanPlay() && log.wait("Videos: playing ")) return true;
@@ -240,6 +236,7 @@ int main(int argc, char** argv) {
         // Back to the library, whose selected game is the paused one: playing it resumes it.
         press(SDLK_UP, SDL_SCANCODE_UP);
         enter();
+        if (!waitForGames()) return false;
         picture("paused-library");
         if (!waitForVideo()) return false;
         enter();
@@ -251,7 +248,8 @@ int main(int argc, char** argv) {
         press(SDLK_DOWN, SDL_SCANCODE_DOWN, 4);
         enter();
         picture("classic");
-        escape();                               // to the pause menu
+        escape(); // to the pause menu
+        if (!waitForPause()) return false;
         press(SDLK_DOWN, SDL_SCANCODE_DOWN, 6); // around to where it was
         enter();
         if (!log.wait(resumed)) return false;
@@ -269,6 +267,7 @@ int main(int argc, char** argv) {
         if (!waitForPause()) return false;
         press(SDLK_UP, SDL_SCANCODE_UP);
         enter();
+        if (!waitForGames()) return false;
         press(SDLK_RIGHT, SDL_SCANCODE_RIGHT);
         enter();
         if (!log.wait(running)) return false;
@@ -277,10 +276,12 @@ int main(int argc, char** argv) {
         if (!waitForPause()) return false;
         press(SDLK_UP, SDL_SCANCODE_UP);
         enter();
+        if (!waitForGames()) return false;
         press(SDLK_TAB, SDL_SCANCODE_TAB, 2); // Resume, Close game…
         enter();
+        if (!log.wait("Library: drew question")) return false;
         enter();
-        if (!log.wait("State Loading -> NoGameGUI (game closed)")) return false;
+        if (!log.wait("State Loading -> NoGameGUI (game closed)") || !waitForGames()) return false;
 
         // Pictures are looked up: from the grid back to Settings…, then from Done to the button.
         const auto back = [](int times) {
@@ -288,9 +289,11 @@ int main(int argc, char** argv) {
         };
         back(6);
         enter();
+        if (!log.wait("Library: drew settings")) return false;
         back(6);
         picture("settings");
         enter();
+        if (!log.wait("Library: drew get media")) return false;
         picture("get");
         enter();
         if (!log.wait("Skyscraper: 2 of 2 games found")) return false;

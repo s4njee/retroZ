@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace retroz {
 
@@ -56,7 +57,10 @@ public:
     // Draws over what is in the window, which is black unless the pause menu is shown.
     void draw(SDL_Window* window, video::Presenter& presenter, int width, int height);
     // Uploads the whole picture next time (the presenter showed something else).
-    void redraw() { uploaded_ = false; }
+    void redraw() {
+        uploaded_ = false;
+        displayedView_ = {};
+    }
     // The library isn't shown any more: nothing plays. Call for every frame that it isn't.
     void hidden();
     // While a game is played, no further games are looked up.
@@ -83,6 +87,7 @@ private:
     std::shared_ptr<Chosen> chosen_;
     library::ui::View view_;
     bool uploaded_ = false;
+    std::string_view displayedView_;
 
     std::filesystem::path scraped_; // the folder for what Skyscraper finds
     library::Scraper scraper_;

@@ -166,6 +166,7 @@ public:
     void ask(Prompt prompt);
     bool asking() const { return prompt_.has_value(); }
     bool modal() const; // a dialog or menu is open
+    std::string_view screenName() const;
 
     // --- Input. Positions are in the frame's pixels. ---
     void key(Key key);

@@ -331,6 +331,13 @@ bool View::modal() const {
     return prompt_ || pauseMenu_ || settingsOpen_ || getOpen_ || popup_ != Popup::None;
 }
 
+std::string_view View::screenName() const {
+    if (prompt_) return "question";
+    if (getOpen_) return "get media";
+    if (settingsOpen_) return "settings";
+    return pauseMenu_ ? "pause menu" : "games";
+}
+
 void View::escapeModal() {
     if (prompt_) {
         // Esc never picks an answer that does something.
