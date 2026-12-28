@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.s4njee.retroz</id>
+  <name>retroZ</name>
+  <summary>Play classic games with libretro cores</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only</project_license>
+  <developer id="io.github.s4njee">
+    <name>retroZ contributors</name>
+  </developer>
+  <launchable type="desktop-id">io.github.s4njee.retroz.desktop</launchable>
+  <description>
+    <p>Browse, launch and resume games with retroZ's integrated library and classic desktop menus.
+    Set up video filtering, controls and saves for the systems you play.</p>
+  </description>
+  <url type="homepage">https://github.com/s4njee/retroZ</url>
+  <content_rating type="oars-1.1"/>
+</component>

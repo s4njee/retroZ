@@ -6,12 +6,11 @@ Usage:
                                  [--cache DIR] [--lock cores.lock.json] [--catalog DIR]
     python3 tools/fetch-cores.py --print-hashes [--platform linux-x86_64]
 
-For Linux the cores come from a fixed libretro buildbot release archive, so every run produces the
-same files. libretro has no such archive for macOS, only the latest nightly build of each core, so
-those can't be pinned: --licenses writes down which builds were taken, by date and SHA-256.
-The archive is cached (by default in ~/.cache/retroz-cores, or $RETROZ_CORE_CACHE)
-and checked against its pinned hash before use; each extracted core is checked again. Any
-mismatch stops the script with an error, and nothing unverified is written to --out.
+Windows and x86-64 Linux use fixed libretro buildbot archives. ARM64 Linux builds on a native
+ARM64 host from pinned source archives. macOS uses the latest nightly build of each core.
+--licenses records the date and SHA-256 of each nightly. Pinned archives are cached (by default
+in ~/.cache/retroz-cores, or $RETROZ_CORE_CACHE) and checked against their hashes before use.
+Binary archives also have a pinned hash for each extracted core.
 
 --licenses writes each core's license text as <core>.txt plus a README listing the cores,
 their licenses and where their source code is.
@@ -33,6 +32,7 @@ import io
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -187,6 +187,98 @@ def install(folder, filenames, out):
         print(f"fetch-cores: {out / filename}", file=sys.stderr)
 
 
+def build_arm_cores(args, cores, filenames):
+    """Build native AArch64 libraries from the source pins in the lock file."""
+    if host_platform() != "linux-arm64":
+        fail("the ARM Linux sources must be built on an AArch64 Linux host")
+
+    jobs = os.environ.get("RETROZ_CORE_BUILD_JOBS", str(min(os.cpu_count() or 1, 6)))
+    if not jobs.isdecimal() or not 1 <= int(jobs) <= 64:
+        fail("RETROZ_CORE_BUILD_JOBS must be between 1 and 64")
+
+    make_rules = {
+        "snes9x": ("libretro", []),
+        "mesen": ("Libretro", []),
+        "genesis_plus_gx": (".", ["-f", "Makefile.libretro"]),
+        "picodrive": (".", ["-f", "Makefile.libretro", "platform=aarch64"]),
+        "swanstation": (".", ["-f", "Makefile.libretro"]),
+        "mupen64plus_next": (".", ["ARCH=aarch64", "WITH_DYNAREC=aarch64"]),
+        "mednafen_pce": (".", ["SYSTEM_ZLIB=1"]),
+        "stella": ("src/os/libretro", []),
+    }
+    cmake_rules = {
+        "mgba": ["-DBUILD_LIBRETRO=ON", "-DSKIP_LIBRARY=ON", "-DBUILD_QT=OFF",
+                 "-DBUILD_SDL=OFF", "-DUSE_FFMPEG=OFF"],
+        "melondsds": ["-DENABLE_JIT=ON"],
+    }
+
+    def unpack(info, dest):
+        cached = args.cache / "sources" / (info["sha256"] + ".tar.gz")
+        download(info["url"], cached, info["sha256"])
+        dest.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xzf", str(cached), "--strip-components=1", "-C", str(dest)],
+                       check=True)
+
+    with tempfile.TemporaryDirectory(prefix="retroz-arm64-cores-") as folder:
+        work = Path(folder)
+        built = work / "built"
+        built.mkdir()
+        env = os.environ.copy()
+        # Keep the package usable with the host's C library without requiring GCC's newer
+        # C++ runtime. Core Makefiles can still supply their own compiler and linker flags.
+        for language, compiler, flags in (("CC", "cc", "-static-libgcc"),
+                                          ("CXX", "c++", "-static-libgcc -static-libstdc++")):
+            wrapper = work / language
+            command = shlex.join(shlex.split(env.get(language, compiler)))
+            wrapper.write_text(f'#!/bin/sh\nexec {command} {flags} "$@"\n', encoding="utf-8")
+            wrapper.chmod(0o755)
+            env[language] = str(wrapper)
+
+        for core, filename in zip(cores, filenames):
+            name = core["name"]
+            pinned = core["linux_arm64_source"]
+            dest = work / name
+            unpack(pinned, dest)
+            for submodule in pinned.get("submodules", []):
+                unpack(submodule, dest / submodule["path"])
+
+            print(f"fetch-cores: building {name} for Linux ARM64", file=sys.stderr)
+            if name in cmake_rules:
+                build = dest / "build"
+                cmake_options = list(cmake_rules[name])
+                for dependency in pinned.get("cmake_dependencies", []):
+                    dependency_name = dependency["name"]
+                    source_path = build / "_deps" / (dependency_name + "-src")
+                    unpack(dependency, source_path)
+                    cmake_options.append(f"-DFETCHCONTENT_SOURCE_DIR_{dependency_name.upper()}={source_path}")
+                subprocess.run(["cmake", "-S", str(dest), "-B", str(build), "-G", "Ninja",
+                                "-DCMAKE_BUILD_TYPE=Release", *cmake_options], check=True,
+                               env=env)
+                subprocess.run(["cmake", "--build", str(build), "--parallel", jobs],
+                               check=True, env=env)
+            else:
+                subdir, flags = make_rules.get(name, (".", []))
+                platform_option = [] if any(flag.startswith("platform=") for flag in flags) else ["platform=unix"]
+                subprocess.run(["make", "-j", jobs, *platform_option, *flags,
+                                f"CC={env['CC']}", f"CXX={env['CXX']}"],
+                               cwd=dest / subdir, check=True, env=env)
+            candidates = list(dest.rglob(filename))
+            if len(candidates) != 1:
+                fail(f"expected one {filename} from the ARM Linux build, found {len(candidates)}")
+            binary = candidates[0]
+            with binary.open("rb") as stream:
+                header = stream.read(20)
+            if not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != b"\xb7\x00":
+                fail(f"{filename} is not a little-endian AArch64 ELF library")
+            shutil.copyfile(binary, built / filename)
+
+        install(built, filenames, args.out)
+    if args.licenses:
+        origins = ["Built natively from the source archives pinned for Linux ARM64:", ""]
+        origins += [f"- `{core['name']}`: {core['linux_arm64_source']['url']}" for core in cores]
+        write_licenses(origins, cores, args.cache, args.licenses)
+
+
 def get_version(path):
     class SystemInfo(ctypes.Structure):
         _fields_ = [
@@ -265,9 +357,17 @@ def main():
         fail(f"cores.lock.json has no cores for platform '{args.platform}'")
     ext = library_extension(args.platform)
     latest = source.get("latest")
+    build = source.get("build_from_source")
     cores = [c for c in lock.get("cores", [])
-             if latest or args.print_hashes or args.platform in c["files"]]
+             if latest or args.print_hashes or args.platform in c["files"]
+             or (build and "linux_arm64_source" in c)]
     filenames = [f"{c['name']}_libretro{ext}" for c in cores]
+
+    if build:
+        if args.print_hashes or args.catalog:
+            fail("there is no fixed buildbot archive for Linux ARM64")
+        build_arm_cores(args, cores, filenames)
+        return
 
     if latest:
         if args.print_hashes:

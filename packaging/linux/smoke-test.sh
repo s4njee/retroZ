@@ -8,7 +8,8 @@
 # (containers have none). Config and saves go to a temporary XDG_DATA_HOME. With a display
 # (DISPLAY or WAYLAND_DISPLAY set), it also opens the GUI window for 60 frames.
 # Set RETROZ_SMOKE_SHADER=1 when this AppImage includes the optional shader runtime, and
-# RETROZ_SMOKE_VIDEO=1 when it includes retroz-video.
+# RETROZ_SMOKE_VIDEO=1 when it includes retroz-video. On ARM64, with a display, it also
+# verifies that both dynamic recompilers are present and boots N64 with its dynarec.
 set -euo pipefail
 
 APPIMAGE=$(realpath "$1")
@@ -74,6 +75,18 @@ if [[ "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
         fi
     done
 
+    if [[ $(uname -m) == aarch64 && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+        log="$WORK/loop.z64.log"
+        if timeout 90 "$APPIMAGE" --frames 120 --hash --verbose "$WORK/roms/loop.z64" >"$log" 2>&1 &&
+            grep -Fq 'Starting R4300 emulator: Dynamic Recompiler' "$log" &&
+            grep -qx 'frames: 120' "$log"; then
+            echo 'ok   loop.z64 (ARM64 dynarec)'
+        else
+            echo 'FAIL loop.z64 ARM64 dynarec' >&2
+            tail -25 "$log" >&2
+            status=1
+        fi
+    fi
 fi
 
 if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then

@@ -5,7 +5,7 @@ Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR [--dolphin-timing-switch]
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
-loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
+loop.nds (Nintendo DS), loop.z64 (Nintendo 64), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
 loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD, 32X, PC Engine,
 SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx.
 The CD images and SNES add-on cartridges pair with original test boot ROMs in their
@@ -485,6 +485,23 @@ def sgb_cart():
     return rom
 
 
+def n64():
+    rom = bytearray(1024 * 1024)
+    struct.pack_into(">IIII", rom, 0, 0x80371240, 0x0F, 0x80000400, 0)
+    rom[0x20:0x34] = b"RETROZ LOOP TEST".ljust(20)
+    rom[0x3B:0x3F] = b"NZTE"
+    # Mupen64Plus's high-level PIF boot copies this original code to RSP DMEM.
+    program = [0x3C09A440]  # lui t1, $a440 (VI registers)
+    for offset, value in ((0x18, 525), (0x0C, 2), (0x08, 320), (0x04, 0x1000),
+                          (0x24, 0x006C02EC), (0x28, 0x002501FF), (0x30, 0x200),
+                          (0x34, 0x400), (0x00, 0x3002)):
+        program.extend((0x3C0A0000 | (value >> 16), 0x354A0000 | (value & 0xFFFF),
+                        0xAD2A0000 | offset))  # write the VI timing and framebuffer settings
+    program.extend((0x1000FFFF, 0x25080001))  # branch to self; addiu t0, t0, 1
+    struct.pack_into(f">{len(program)}I", rom, 0x40, *program)
+    return rom
+
+
 def main():
     timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
     if len(sys.argv) != 2 and not timing_switch:
@@ -493,7 +510,7 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
-                       ("loop.gba", gba()), ("loop.nds", nds()),
+                       ("loop.gba", gba()), ("loop.nds", nds()), ("loop.z64", n64()),
                        ("loop.md", sega16()), ("loop.sms", sega8(False)),
                        ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),
                        ("sega-cd.iso", sega_cd()), ("loop.pce", pc_engine()),

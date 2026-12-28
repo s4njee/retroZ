@@ -15,6 +15,7 @@ struct Options {
     bool verbose = false;
     bool showHelp = false;
     bool showVersion = false;
+    bool gameMode = false;
     // Run this many frames, then exit. 0 = run until the window is closed.
     int frames = 0;
     // Run the core without a window or audio device (requires a ROM and --frames).

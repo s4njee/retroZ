@@ -2,15 +2,18 @@
 
 ## Linux AppImage
 
-The Linux release is a single file, `retroZ-<version>-x86_64.AppImage`, that contains
-retroZ and its default cores. Download it, make it executable and run it:
+The Linux release is an AppImage containing retroZ and its default cores. Choose
+`retroZ-<version>-x86_64.AppImage` for Intel and AMD PCs or
+`retroZ-<version>-aarch64.AppImage` for 64-bit ARM Linux. Make it executable and run it:
 
 ```bash
 chmod +x retroZ-*-x86_64.AppImage
 ./retroZ-*-x86_64.AppImage path/to/game.sfc
 ```
 
-It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch (CI tests each of them). The
+x86-64 CI tests Ubuntu 22.04, Debian 12, Fedora and Arch. The ARM64 build uses the
+same Ubuntu 22.04 toolchain baseline and runs its smoke test on an ARM64 runner.
+Raspberry Pi 5 and Asahi Linux hardware testing is tracked in the expansion backlog. The
 AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unavailable at all
 (containers, some sandboxes), run it with `--appimage-extract-and-run` or set
 `APPIMAGE_EXTRACT_AND_RUN=1`.
@@ -66,6 +69,11 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.
 
+The buildbot stable release lacks a Linux ARM64 archive. On ARM64, the same tool builds all
+cores from source using the `linux_arm64_source` hashes in the lock file. The hashes also
+pin PicoDrive submodules and melonDS DS's CMake dependencies. The ARM64 AppImage ships
+these cores in the package and has no signed online core catalog.
+
 ### Building it
 
 CI builds the AppImage in a clean `ubuntu:22.04` container with
@@ -82,9 +90,27 @@ image with `packaging/linux/build-appimage.sh` (mksquashfs plus the pinned
 `AppImage/type2-runtime` release, checked by SHA-256) and finally runs
 `packaging/linux/smoke-test.sh` on the result.
 
-The smoke test makes five tiny loop-forever ROMs with `tools/make-test-roms.py` (SNES, NES,
-Game Boy, GBA and DS, written from scratch), runs each headless for 120 frames, and checks that the
-core was loaded from inside the image. With a display it also opens the GUI for 60 frames.
+The smoke test makes original ROMs with `tools/make-test-roms.py`, runs them for 120 frames,
+and checks that the cores loaded from inside the image. With a display it also opens the GUI.
+
+## Flatpak
+
+The Flatpak workflow builds `retroZ-x86_64.flatpak` and `retroZ-cores-x86_64.flatpak` on
+the Freedesktop 25.08 runtime. It tests a ROM through the core extension and starts the
+GUI in Game Mode. Install both bundles with Flatpak 1.16 or later:
+
+```bash
+flatpak install --user ./retroZ-x86_64.flatpak
+flatpak install --user ./retroZ-cores-x86_64.flatpak
+flatpak run io.github.s4njee.retroz
+```
+
+The app reads games in your home directory and stores its data under
+`~/.var/app/io.github.s4njee.retroz/data/retroZ/`. To browse a removable drive, grant the
+app read access to that drive's ROM folder in your Flatpak settings.
+
+See [Steam Deck setup](../packaging/steam-deck/README.md) for the non-Steam shortcut,
+controller layout and artwork.
 
 ## macOS app
 

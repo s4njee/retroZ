@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=retroZ
+Comment=Play classic games with libretro cores
+Exec=retroz %f
+Icon=io.github.s4njee.retroz
+Terminal=false
+Categories=Game;Emulator;

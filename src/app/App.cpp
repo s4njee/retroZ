@@ -725,6 +725,14 @@ int App::runWindowed() {
                                         "retroz.cfg");
     configFile.load(settings);
     fillDefaultPaths(settings.paths, dataDir_);
+    const bool gameMode = options_.gameMode || platform::gamescopeSession();
+    const auto previousMode = settings.video.mode;
+    const bool previousInteger = settings.video.integerScale;
+    constexpr int kGameModeVideo = 5; // FULLSCREEN DR F
+    if (gameMode) {
+        settings.video.mode = kGameModeVideo;
+        settings.video.integerScale = true;
+    }
     // The global input layout, kept aside while a game uses its own (GAME SPECIFIC).
     config::Settings::Input globalInput = settings.input;
     config::Settings::Input systemInput = globalInput;
@@ -752,6 +760,10 @@ int App::runWindowed() {
         storeInput();
         config::Settings toSave = settings;
         toSave.input = globalInput;
+        if (gameMode) {
+            if (toSave.video.mode == kGameModeVideo) toSave.video.mode = previousMode;
+            if (toSave.video.integerScale) toSave.video.integerScale = previousInteger;
+        }
         if (auto err = configFile.save(toSave); !err.empty()) {
             log::warn("Could not save settings: {}", err);
         } else {
@@ -786,6 +798,10 @@ int App::runWindowed() {
             startHeight = std::min(startHeight, usable.h - kTitleBarAllowance);
         }
     }
+    if (gameMode) {
+        startWidth = 1280;
+        startHeight = 800;
+    }
     sdl.window =
         SDL_CreateWindow(kAppName, startWidth, startHeight,
                          SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
@@ -793,6 +809,15 @@ int App::runWindowed() {
     if (!sdl.window) {
         showError(options_, std::string("Could not create window: ") + SDL_GetError());
         return 1;
+    }
+    if (gameMode) {
+        SDL_SyncWindow(sdl.window);
+        int width = 0;
+        int height = 0;
+        SDL_GetWindowSizeInPixels(sdl.window, &width, &height);
+        log::debug("Game Mode: {}x{}, fullscreen {}, integer scale {}", width, height,
+                   (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0,
+                   settings.video.integerScale);
     }
     sdl.glContext = SDL_GL_CreateContext(sdl.window);
     if (!sdl.glContext) {

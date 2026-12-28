@@ -269,12 +269,12 @@ Linux x86-64 lists reference fixed stable archives.
 ## X8 — ARM Linux, Flatpak and Steam Deck
 
 **SX8.1** As a player with an ARM Linux machine, I want a download for it.
-- [ ] An aarch64 AppImage built in CI on an ARM runner, with an aarch64 entry in
+- [x] An aarch64 AppImage built in CI on an ARM runner, with an aarch64 entry in
       `cores.lock.json` (or cores built from pinned source, S8.1.2, where the buildbot has
       none).
 - [ ] Runs on Raspberry Pi 5 (OpenGL ES fallback if desktop GL 3.3 isn't there; decide after
       measuring) and on Asahi Linux.
-- [ ] N64 and DS dynarecs are checked on arm64.
+- [x] N64 and DS dynarecs are checked on arm64.
 
 **SX8.2** As a Steam Deck player, I want retroZ in Game Mode.
 - [ ] A Flatpak manifest (plan.md S8.4.1's stretch goal) with the cores as an extension, built
@@ -282,7 +282,23 @@ Linux x86-64 lists reference fixed stable archives.
 - [ ] Under gamescope: fullscreen at 1280×800 with integer scaling by default, the Steam
       overlay and on-screen keyboard work, and suspend and resume don't break audio.
 - [ ] With Q5 done, a first launch needs no keyboard or mouse from boot to a saved state.
-- [ ] A controller layout and artwork for adding retroZ as a non-Steam game.
+- [x] A controller layout and artwork for adding retroZ as a non-Steam game.
+
+Linux ARM64 uses hash-pinned source archives for every bundled core and their build
+dependencies. The native ARM64 tests ran 120 frames each through Mupen64Plus-Next's
+dynamic recompiler and a JIT-enabled melonDS DS build. The ARM AppImage job builds
+on Ubuntu 22.04 and runs an AppImage smoke test on an ARM runner. A local ARM64
+AppImage passed the full game and GUI smoke suite with all 17 cores built against
+Ubuntu 22.04. The hosted package job will run this path on its first CI run.
+
+The Flatpak workflow builds separate application and core bundles and checks that a
+ROM uses a core from the mounted extension. Game Mode starts fullscreen with integer
+scaling. The workflow exercises it at 1280×800 under Xvfb. See the
+[Steam Deck layout and artwork](packaging/steam-deck/README.md) for the shortcut setup.
+The Flatpak manifests and desktop metadata passed validation. The complete sandbox
+build is still pending.
+Raspberry Pi 5 desktop GL availability, Asahi Linux, and the Steam overlay, keyboard and
+audio resume need device testing. The clean-profile Deck run also depends on Q5.
 
 ## X9 — Saturn and Dreamcast
 

@@ -295,4 +295,10 @@ std::string_view coreCatalogPlatform() {
 #endif
 }
 
+bool gamescopeSession() {
+    if (currentOs() != Os::Linux) return false;
+    const auto* desktop = SDL_getenv("XDG_CURRENT_DESKTOP");
+    return desktop && std::string_view(desktop) == "gamescope";
+}
+
 } // namespace retroz::platform

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds retroZ-<version>-x86_64.AppImage from a linux-package build and the pinned cores.
+# Builds a native Linux AppImage from a linux-package build and the pinned cores.
 #
 #   packaging/linux/build-appimage.sh BUILD_DIR CORES_DIR CORE_LICENSES_DIR OUTPUT
 #
@@ -15,8 +15,13 @@
 # RETROZ_VIDEO_RUNTIME to a libretroz-video.so.
 set -euo pipefail
 
-RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
-RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+arch=$(uname -m)
+case "$arch" in
+    x86_64) RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d" ;;
+    aarch64) RUNTIME_SHA256="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444" ;;
+    *) echo "Unsupported AppImage architecture: $arch" >&2; exit 2 ;;
+esac
+RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
 
 if [[ $# -ne 4 ]]; then
     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'

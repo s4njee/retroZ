@@ -1,0 +1,24 @@
+id: io.github.s4njee.retroz.Cores
+branch: stable
+runtime: io.github.s4njee.retroz
+runtime-version: stable
+sdk: org.freedesktop.Sdk//25.08
+build-extension: true
+appstream-compose: false
+separate-locales: false
+build-options:
+  prefix: /app/lib/retroz/cores
+modules:
+  - name: libretro-cores
+    buildsystem: simple
+    build-commands:
+      - install -m755 verified-cores/*_libretro.so "${FLATPAK_DEST}/"
+      - install -d "${FLATPAK_DEST}/licenses"
+      - install -m644 core-licenses/* "${FLATPAK_DEST}/licenses/"
+    sources:
+      - type: dir
+        path: ../../build/flatpak/cores
+        dest: verified-cores
+      - type: dir
+        path: ../../build/flatpak/core-licenses
+        dest: core-licenses
