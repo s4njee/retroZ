@@ -290,6 +290,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise
     options_ = CoreOptions{};
     if (loadOptions) optionOverrides_ = loadOptions(info);
+    log::debug("Initializing core {}", info.name);
     if (!core_->init(*this, error)) {
         unload();
         return error;
@@ -341,6 +342,17 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         games[i].size = content.data.size();
     }
 
+    // Older Snes9x builds inspect both SNES header positions even for a one-bank LoROM.
+    // Give them storage for both positions while keeping the cartridge's true size.
+    constexpr std::size_t headerBankSize = 64 * 1024;
+    std::vector<std::uint8_t> cartridgeWithHeaderSpace;
+    if (!special && info.name == "Snes9x" && games.front().data &&
+        games.front().size < headerBankSize) {
+        cartridgeWithHeaderSpace.resize(headerBankSize);
+        std::ranges::copy(content_.data, cartridgeWithHeaderSpace.begin());
+        games.front().data = cartridgeWithHeaderSpace.data();
+    }
+
     // Beetle Cygne doesn't use the cartridge's orientation flag. Use it as the initial
     // display option, leaving the core's automatic directional mapping enabled by default.
     const auto& bytes = content_.data;
@@ -354,12 +366,14 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     gameInfoExt_.assign(contents);
     ArcadeLoadLog arcadeLog;
     bool started = false;
+    log::debug("Sending content to core {}", info.name);
     {
         Scoped capture(gArcadeLoadLog, info.name == "FinalBurn Neo" ? &arcadeLog : nullptr);
         started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
                           : core_->loadGame(games.data());
     }
     gameInfoExt_.clear();
+    log::debug("Core {} finished loading content", info.name);
     if (auto issue = arcadeLog.error(); !issue.empty()) {
         unload();
         return issue;
