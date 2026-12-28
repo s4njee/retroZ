@@ -263,5 +263,7 @@ jobs:
         run: cmake --preset linux-clang-debug
       - name: Run clang-tidy
         run: |
-          git ls-files 'src/*.cpp' \
-            | xargs clang-tidy -p build/linux-clang-debug --quiet
+          jq -r --arg src "$PWD/src/" '.[].file | select(startswith($src) and endswith(".cpp"))' \
+            build/linux-clang-debug/compile_commands.json | sort -u > build/linux-clang-debug/tidy-sources
+          test -s build/linux-clang-debug/tidy-sources
+          xargs -d '\n' clang-tidy -p build/linux-clang-debug --quiet < build/linux-clang-debug/tidy-sources

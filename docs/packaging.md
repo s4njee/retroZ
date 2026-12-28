@@ -19,6 +19,11 @@ AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unava
 (containers, some sandboxes), run it with `--appimage-extract-and-run` or set
 `APPIMAGE_EXTRACT_AND_RUN=1`.
 
+The AppImage uses the system's libcurl and OpenSSL 3 runtime. On Fedora releases
+that ship OpenSSL 4, install `openssl3-libs` for the compatibility library. The
+bundled bsnes and Flycast cores also need OpenMP (`libgomp1` on Ubuntu and Debian,
+`libgomp` on Fedora).
+
 The Nintendo DS core also needs the system's `libOpenGL.so.0`. Most desktops have it already. If
 a DS game fails to load with that name in `retroz.log`, install `libopengl0` (Ubuntu, Debian) or
 `libglvnd-opengl` (Fedora). It isn't bundled because it has to match the system's graphics driver
@@ -28,7 +33,7 @@ libraries.
 
 | Path in the image | Contents |
 | --- | --- |
-| `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
+| `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs glibc 2.35+ and the system network libraries listed above. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
 | `usr/lib/retroz/cores/` | Development builds include the bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
 | `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz, libchdr (with its decoders) and snes_ntsc licenses, and each core's license with a link to its source. |
 | `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |

@@ -119,11 +119,11 @@ jobs:
       matrix:
         include:
           - image: ubuntu:24.04
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3 libgomp1
           - image: debian:12
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3 libgomp1
           - image: fedora:latest
-            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which libcurl openssl-libs
+            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which libcurl libgomp "libcrypto.so.3()(64bit)"
           - image: archlinux:latest
             install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which curl openssl
     steps:
