@@ -87,6 +87,7 @@ add_executable(retroz_tests
     unit/test_log.cpp
     unit/test_microphone.cpp
     unit/test_movie.cpp
+    unit/test_netplay.cpp
     unit/test_platform.cpp
     unit/test_png.cpp
     unit/test_rate_control.cpp
@@ -124,6 +125,17 @@ file(GENERATE OUTPUT "$<TARGET_FILE_DIR:retroz_tests>/fbneo-arcade.txt"
     CONTENT "retroz-arcade-fixture\n")
 
 add_test(NAME unit COMMAND retroz_tests)
+
+add_executable(retroz_netplay_session netplay_session.cpp)
+target_link_libraries(retroz_netplay_session PRIVATE retroz_lib)
+target_include_directories(retroz_netplay_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_compile_definitions(retroz_netplay_session PRIVATE RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
+add_dependencies(retroz_netplay_session retroz_testcore)
+retroz_set_warnings(retroz_netplay_session)
+add_test(NAME netplay_rollback COMMAND retroz_netplay_session match)
+add_test(NAME netplay_mismatch COMMAND retroz_netplay_session mismatch)
+set_tests_properties(netplay_rollback netplay_mismatch PROPERTIES TIMEOUT 25)
+
 
 add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp planar_presenter_gl.cpp
     shader_preset_gl.cpp)

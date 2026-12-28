@@ -10,6 +10,7 @@
 #include "config/Settings.h"
 #include "emu/CoreCatalog.h"
 #include "emu/Session.h"
+#include "emu/Netplay.h"
 #include "gui/Gui.h"
 #include "gui/Screen.h"
 #include "gui/screens/SimpleScreens.h"
@@ -37,6 +38,7 @@
 #include <glad/gl.h>
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -233,6 +235,20 @@ struct GuiActions final : gui::GuiHost {
     std::function<void(std::size_t, float)> onShaderParameter;
     std::function<void()> onSaveShader;
     video::ShaderPreset* shader = nullptr;
+    emu::Netplay* netplay = nullptr;
+    std::function<void(bool, std::string_view, unsigned)> onStartNetplay;
+    std::function<void()> onStopNetplay;
+    std::string netplayError;
+    bool netplayAvailable() const override { return netplay != nullptr; }
+    bool netplayActive() const override { return netplay && netplay->active(); }
+    std::string_view netplayStatus() const override {
+        if (!netplayError.empty()) return netplayError;
+        return netplay ? std::string_view(netplay->status()) : std::string_view{};
+    }
+    void startNetplay(bool host, std::string_view address, unsigned delay) override {
+        onStartNetplay(host, address, delay);
+    }
+    void stopNetplay() override { onStopNetplay(); }
     fs::path shaderDirectory() override { return shaderDirFn(); }
     void loadShader(const fs::path& path) override { onLoadShader(path); }
     std::span<const video::ShaderParameter> shaderParameters() override {
@@ -956,6 +972,7 @@ int App::runWindowed() {
     audio::AudioOutput audio;
     input::InputManager input;
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
+    emu::Netplay netplay(session);
     const auto arcadeRotation = [&] {
         return !session.hardwareFrame() && session.system() &&
                        session.system()->id == systems::SystemId::Arcade
@@ -979,6 +996,7 @@ int App::runWindowed() {
     GuiActions actions;
     actions.downloads = &downloads;
     actions.shader = &shader;
+    actions.netplay = &netplay;
     gui::Gui gui(actions, settings,
                  platform::currentOs() == platform::Os::Windows ? gui::WindowButtons::Windows
                                                                 : gui::WindowButtons::Sdl);
@@ -1208,6 +1226,7 @@ int App::runWindowed() {
     // Tells the core each port's device from the input settings (CONFIG > DEVICES); the
     // Session skips ports whose device doesn't change.
     const auto applyPortDevices = [&] {
+        if (netplay.active()) return;
         if (!session.loaded()) return;
         for (unsigned port = 0; port < config::kPlayers; ++port) {
             session.setPortDevice(port,
@@ -1258,6 +1277,7 @@ int App::runWindowed() {
     };
     // Takes the loaded game out, with its battery save and automatic state written.
     const auto unloadGame = [&] {
+        if (netplay.active()) netplay.stop();
         if (!dumpPath.empty()) finishDump({});
         storeInput();
         inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
@@ -1311,6 +1331,10 @@ int App::runWindowed() {
     // Prefer the available libretro core. A standalone emulator keeps the existing session.
     auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {},
                         bool loadAutoState = true) {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return false;
+        }
         if (launcher.active()) return false;
         if (usesEden(options_, requested)) {
             return startExternal(platform::EmulatorId::Eden, requested, library::kSwitch);
@@ -1497,12 +1521,68 @@ int App::runWindowed() {
         return true;
     };
 
+    actions.onStartNetplay = [&](bool hosting, std::string_view address, unsigned delay) {
+        actions.netplayError.clear();
+        if (!settings.options.allowNetworkAccess) {
+            actions.netplayError = "ENABLE ALLOW NETWORK ACCESS IN OPTIONS.";
+            return;
+        }
+        if (!dumpPath.empty()) {
+            actions.netplayError = "STOP THE VIDEO DUMP FIRST.";
+            return;
+        }
+        if (auto error = emu::Netplay::eligibility(session); !error.empty()) {
+            actions.netplayError = std::move(error);
+            return;
+        }
+        const auto rom = loadedRom;
+        const auto second = sufamiCartB;
+        if (!loadGame(rom, second, false)) {
+            actions.netplayError = "COULD NOT RELOAD THE GAME.";
+            return;
+        }
+        // Both players begin at the same power-on boundary. Autoloaded states, cheats and
+        // interactive inputs are excluded from the initial emulation frames.
+        session.applyCheats({});
+        for (int i = 0; i < 3; ++i) session.runNetplayFrame({}, true);
+        soundBuffer.clear();
+        classicMenus = true;
+        life.transition(AppState::PausedGUI, "netplay setup");
+        showGui();
+        gui.openWindow(gui::WindowId::NetPlay);
+        actions.netplayError = hosting ? netplay.host(emu::Netplay::kPort, delay)
+                                       : netplay.join(address, delay);
+        if (!netplay.active()) inGame.cheatsChanged();
+    };
+    actions.onStopNetplay = [&] {
+        actions.netplayError.clear();
+        netplay.stop();
+        inGame.cheatsChanged();
+        applyPortDevices();
+    };
+    inGame.runNetplay = [&] {
+        input.poll();
+        const auto buttons = std::bit_cast<std::uint16_t>(
+            input.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK));
+        const bool advanced = netplay.tick(buttons, true);
+        if (!netplay.active()) {
+            inGame.osd().show(netplay.status());
+            inGame.cheatsChanged();
+            applyPortDevices();
+        }
+        return advanced;
+    };
+
     actions.onResume = resumeGame;
     actions.onQuit = [&] {
         life.transition(AppState::Shutdown, "quit from GUI");
         running = false;
     };
     actions.onReset = [&] {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return;
+        }
         if (session.movieMode() != emu::MovieMode::Inactive) {
             gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
             return;
@@ -1589,6 +1669,7 @@ int App::runWindowed() {
     };
     actions.onSettingsChanged = [&] {
         downloads.setAllowed(settings.options.allowNetworkAccess);
+        if (!settings.options.allowNetworkAccess && netplay.active()) actions.stopNetplay();
         inGame.settingsChanged();
         if (settings.options.disableScreenSaver == SDL_ScreenSaverEnabled()) applyScreenSaver();
         if (settings.video.vsync != appliedVsync ||
@@ -1628,6 +1709,10 @@ int App::runWindowed() {
     actions.onMovieAction = [&](gui::MovieAction action, int slot, emu::MovieStart start,
                                 bool effects) {
         std::string error;
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return false;
+        }
         if (!dumpPath.empty() && action != gui::MovieAction::Stop) {
             gui.showMessage("STOP THE VIDEO DUMP FIRST.");
             return false;
@@ -1692,6 +1777,10 @@ int App::runWindowed() {
         return session.inputLabel(port, button);
     };
     actions.setCoreOptionFn = [&](const std::string& key, const std::string& value) {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return;
+        }
         if (session.movieMode() != emu::MovieMode::Inactive) {
             gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
             return;
@@ -1702,6 +1791,10 @@ int App::runWindowed() {
         session.setOptionOverride(key, value);
     };
     actions.onReloadGame = [&] {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return;
+        }
         if (!session.loaded() || loadedRom.empty()) return;
         if (session.movieMode() != emu::MovieMode::Inactive) {
             gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
@@ -2184,7 +2277,8 @@ int App::runWindowed() {
         SDL_Event event;
         // While minimized, block instead of spinning; swaps may not wait for VSync.
         if (minimized &&
-            (launcher.active() ? SDL_WaitEventTimeout(&event, 50) : SDL_WaitEvent(&event))) {
+            (launcher.active() || netplay.active() ? SDL_WaitEventTimeout(&event, 50)
+                                                   : SDL_WaitEvent(&event))) {
             SDL_PushEvent(&event);
         }
 
@@ -2375,7 +2469,18 @@ int App::runWindowed() {
         if (library) library->setPlaying(life.state() == AppState::Running);
         if (library) library->update();
         if (library && (minimized || !libraryVisible())) library->hidden();
-        if (!running || minimized) continue;
+        if (!running) continue;
+        if (minimized) {
+            if (netplay.active()) {
+                netplay.tick(0, false);
+                if (!netplay.active()) {
+                    inGame.cheatsChanged();
+                    applyPortDevices();
+                    inGame.osd().show(netplay.status());
+                }
+            }
+            continue;
+        }
         if (libraryVisible() != pacedForLibrary) configurePacing();
 
         // Typed characters reach the GUI as text input while it is up.
@@ -2391,6 +2496,18 @@ int App::runWindowed() {
         int drawableWidth = 0;
         int drawableHeight = 0;
         SDL_GetWindowSizeInPixels(sdl.window, &drawableWidth, &drawableHeight);
+        if (netplay.active() && (life.guiVisible() || backgroundPaused)) {
+            const bool hadPeer = netplay.connected();
+            netplay.tick(0, false);
+            if (!hadPeer && netplay.connected() && life.guiVisible()) {
+                resumeGame();
+                inGame.osd().show("NETPLAY CONNECTED.");
+            } else if (!netplay.active()) {
+                inGame.cheatsChanged();
+                applyPortDevices();
+                if (!life.guiVisible()) inGame.osd().show(netplay.status());
+            }
+        }
         const auto [frameWidth, frameHeight] = session.frameSize();
         // R modes keep the system's aspect; S modes explicitly stretch the game.
         const bool stretch =
@@ -2649,6 +2766,7 @@ int App::runWindowed() {
 
     if (cursorHidden) SDL_ShowCursor();
     if (!dumpPath.empty()) finishDump({});
+    if (netplay.active()) netplay.stop();
     inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
     playTime.stop();
     edenTime.stop();

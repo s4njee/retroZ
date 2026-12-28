@@ -21,15 +21,15 @@ namespace {
 // DISC SYSTEM windows. GUI OPTIONS (10) is 12 rows taller than ZSNES's 150, for retroZ's THEME
 // choice. BIOS (23) starts at row 20 to fit the GameCube's IPL files. DEVICES (17) is retroZ's own
 // window, 250x188 rather than ZSNES's 200x120, to list Dolphin's twelve Wii devices.
-constexpr std::array<int, kWindowCount> kPosX{0,  6, 65, 33, 42, 5, 34, 6,  64, 8, 5,  33, 56, 64,
+constexpr std::array<int, kWindowCount> kPosX{0,  6, 65, 33, 42, 5, 34, 6,  8, 8, 5,  33, 56, 64,
                                               56, 5, 3,  3,  48, 6, 28, 53, 6,  6, 28, 28, 6};
 constexpr std::array<int, kWindowCount> kPosY{0,  20, 70, 20, 20, 20, 20, 20, 30,
                                               30, 20, 20, 60, 30, 60, 20, 20, 20,
                                               60, 20, 30, 20, 20, 20, 40, 50, 20};
-constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188, 244, 128,
+constexpr std::array<int, kWindowCount> kSizeX{0,   244, 126, 205, 180, 245, 188, 244, 236,
                                                240, 245, 190, 144, 128, 144, 246, 250, 250,
                                                160, 244, 200, 150, 244, 244, 200, 200, 244};
-constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191, 40,
+constexpr std::array<int, kWindowCount> kSizeY{0,   190, 68,  192, 190, 190, 188, 191, 92,
                                                170, 162, 190, 42,  40,  42,  190, 190, 188,
                                                100, 190, 168, 180, 190, 188, 150, 114, 188};
 
@@ -99,6 +99,8 @@ void Gui::open(const video::Frame* game, bool gameLoaded,
                std::optional<video::ScaleMode> backdropMode) {
     gameLoaded_ = gameLoaded;
     menuBar_.setGameLoaded(gameLoaded);
+    menuBar_.menu(MenuId::NetPlay).items[0].state =
+        host_.netplayAvailable() ? ItemState::Normal : ItemState::Disabled;
     // DISC (retroZ): only for a game whose core can change discs.
     menuBar_.menu(MenuId::Game).items[7].state =
         gameLoaded && host_.discCount() > 0 ? ItemState::Normal : ItemState::Disabled;
@@ -338,6 +340,12 @@ bool Gui::isOpen(WindowId id) const {
 }
 
 void Gui::openWindow(WindowId id) {
+    if (host_.netplayActive() &&
+        (id == WindowId::Cheat || id == WindowId::CheatSearch || id == WindowId::Speed ||
+         id == WindowId::CoreOptions || id == WindowId::Disc || id == WindowId::Movie)) {
+        showMessage("DISCONNECT NETPLAY TO USE THIS WINDOW.");
+        return;
+    }
     if (!screens_[index(id)]) return; // not in retroZ yet
     // CheckMenuItemHelp: close the menu, then open the window or bring it to the front.
     previousMenu_ = menu_;
@@ -490,7 +498,9 @@ void Gui::tryMenuItem() {
                 openWindow(WindowId::CheatSearch);
         }
         break;
-    case MenuId::NetPlay: break; // greyed out, as in ZSNES 1.51
+    case MenuId::NetPlay:
+        if (host_.netplayAvailable()) openWindow(WindowId::NetPlay);
+        break;
     case MenuId::Misc: {
         static constexpr std::array<WindowId, 7> kWindows{
             WindowId::GameKeys, WindowId::GuiOptions, WindowId::Movie, WindowId::Combo,

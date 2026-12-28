@@ -54,6 +54,7 @@ public:
     // One shown frame while the game runs: reads hotkeys through `held`, then emulates as many
     // frames as the speed asks (none while paused). `nowNs` is a monotonic clock for the FPS
     // counter, `now` the wall clock for savestate timestamps.
+    std::function<bool()> runNetplay;
     void frame(const std::function<bool(const input::Binding&)>& held, std::uint64_t nowNs,
                std::int64_t now);
     // Whether the game's sound is dropped (paused, fast or slow).

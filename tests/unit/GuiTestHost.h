@@ -32,6 +32,21 @@ struct FakeHost final : gui::GuiHost {
         superGameBoyGame = superGameBoyGame == path ? std::filesystem::path{} : path;
     }
     std::vector<std::string> urls;
+    bool supportsNetplay = false;
+    bool playingNetplay = false;
+    bool hostedNetplay = false;
+    std::string netplayAddress;
+    unsigned netplayDelay = 0;
+    bool netplayAvailable() const override { return supportsNetplay; }
+    bool netplayActive() const override { return playingNetplay; }
+    void startNetplay(bool host, std::string_view address, unsigned delay) override {
+        playingNetplay = true;
+        hostedNetplay = host;
+        netplayAddress = address;
+        netplayDelay = delay;
+    }
+    void stopNetplay() override { playingNetplay = false; }
+    std::string_view netplayStatus() const override { return "NETPLAY TEST"; }
     std::filesystem::path shaderDir;
     std::vector<std::filesystem::path> shaderLoads;
     std::vector<video::ShaderParameter> shaderParams;

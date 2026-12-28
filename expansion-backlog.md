@@ -445,24 +445,32 @@ Native Windows Vulkan and physical GPU performance still need device testing.
 
 ## X14 — Netplay
 
-Lifts the netplay non-goal. NETPLAY → INTERNET is in the menu and greyed out, as it was in
-ZSNES 1.51's SDL builds; earlier versions had a working window to model this on.
+Lifts the netplay non-goal. NETPLAY → INTERNET opens the connection window from the
+classic menus.
 
 **SX14.1** As a developer, I want to know which netplay design fits before building it.
-- [ ] A spike compares speaking RetroArch's netplay protocol (so retroZ players can join
+- [x] A spike compares speaking RetroArch's netplay protocol (so retroZ players can join
       RetroArch hosts) with a small rollback protocol of retroZ's own. Record the result here.
 - [ ] Measure savestate size and save/load time for each bundled 2D core: rollback needs
       states well under a frame's time. Cores that fail get "NETPLAY ISN'T AVAILABLE FOR
       THIS CORE."
 
 **SX14.2** As a player, I want to play a two-player game with a friend online.
-- [ ] The INTERNET window in ZSNES's style: HOST, JOIN, an address field and a status line.
+- [x] The INTERNET window in ZSNES's style: HOST, JOIN, an address field and a status line.
       Direct connections first; a relay or lobby is a later story.
-- [ ] Both sides must have the same game (checksum) and core version; a mismatch says which.
-- [ ] Input delay is adjustable; rollback hides the rest. Savestate loading, rewind, cheats
+- [x] Both sides must have the same game (checksum) and core version; a mismatch says which.
+- [x] Input delay is adjustable; rollback hides the rest. Savestate loading, rewind, cheats
       and slow motion are off during a session, with messages.
-- [ ] A loopback test in CI runs two sessions of `testcore` for 600 frames with injected
+- [x] A loopback test in CI runs two sessions of `testcore` for 600 frames with injected
       latency and loss, and compares their frame hashes.
+
+[Netplay design and state timings](docs/netplay.md) records the choice of a direct UDP
+protocol and the 22 measured fixtures. The FinalBurn Neo measurement still requires a
+complete player-owned set. macOS and native ARM64 Linux each ran two sessions for
+600 frames with packet loss and variable delay and matched the reference frame hash
+`fe160c702036aea5`. The menu controls also passed a GUI test. Neither side advanced
+when the game checksums differed. A
+two-machine Internet session and native Windows networking still need field testing.
 
 ## X15 — Distribution channels
 

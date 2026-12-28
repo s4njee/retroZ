@@ -9,6 +9,7 @@
 #include "gui/screens/InputScreen.h"
 #include "gui/screens/LoadScreen.h"
 #include "gui/screens/MovieScreen.h"
+#include "gui/screens/NetplayScreen.h"
 #include "gui/screens/SimpleScreens.h"
 #include "gui/screens/StateScreens.h"
 
@@ -26,6 +27,7 @@ std::unique_ptr<Screen> createScreen(WindowId id) {
     case WindowId::Video: return std::make_unique<VideoScreen>();
     case WindowId::Sound: return std::make_unique<SoundScreen>();
     case WindowId::GameKeys: return std::make_unique<MiscKeysScreen>();
+    case WindowId::NetPlay: return std::make_unique<NetplayScreen>();
     case WindowId::Movie: return std::make_unique<MovieScreen>();
     case WindowId::Paths: return std::make_unique<PathsScreen>();
     case WindowId::Saves: return std::make_unique<SavesScreen>();

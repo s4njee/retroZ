@@ -1098,3 +1098,31 @@ TEST_CASE("LOAD GAME can select a second Sufami cartridge and a Super Game Boy g
     CHECK(h.host.linked.front() == dir / "Turbo.st");
     CHECK_FALSE(h.g.isOpen(WindowId::Load));
 }
+
+TEST_CASE("NETPLAY menu opens direct Internet controls for hosting and joining") {
+    GuiHarness h;
+    h.host.supportsNetplay = true;
+    h.g.open(nullptr, true);
+    h.g.mouseMoved(162, 8);
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.isOpen(WindowId::NetPlay));
+    clickIn(h.g, WindowId::NetPlay, 118, 49);
+    clickIn(h.g, WindowId::NetPlay, 25, 68);
+    CHECK(h.host.playingNetplay);
+    CHECK(h.host.hostedNetplay);
+    CHECK(h.host.netplayDelay == 3);
+    h.g.openWindow(WindowId::Cheat);
+    CHECK_FALSE(h.g.isOpen(WindowId::Cheat));
+    clickIn(h.g, WindowId::NetPlay, 35, 68);
+    REQUIRE_FALSE(h.host.playingNetplay);
+    clickIn(h.g, WindowId::NetPlay, 17, 30);
+    for (int i = 0; i < 9; ++i) h.g.key(GuiKey::Backspace);
+    type(h.g, "example.local:46920");
+    h.g.key(GuiKey::Enter);
+    clickIn(h.g, WindowId::NetPlay, 75, 68);
+    CHECK(h.host.playingNetplay);
+    CHECK_FALSE(h.host.hostedNetplay);
+    CHECK(h.host.netplayAddress == "example.local:46920");
+}

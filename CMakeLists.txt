@@ -95,9 +95,11 @@ add_library(retroz_lib STATIC
     src/emu/Microphone.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
+    src/emu/Rollback.cpp
     src/emu/SaveState.cpp
     src/emu/Snapshot.cpp
     src/emu/Movie.cpp
+    src/emu/Netplay.cpp
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
@@ -128,6 +130,7 @@ add_library(retroz_lib STATIC
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
     src/gui/screens/MovieScreen.cpp
+    src/gui/screens/NetplayScreen.cpp
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
     src/gui/screens/StateScreens.cpp
@@ -157,6 +160,7 @@ add_library(retroz_lib STATIC
     src/platform/ExternalLauncher.cpp
     src/platform/Https.cpp
     src/platform/Signatures.cpp
+    src/platform/UdpPeer.cpp
     src/platform/Platform.cpp
     src/platform/Program.cpp
     src/platform/SharedSurface.cpp
@@ -196,7 +200,7 @@ if(APPLE)
     target_link_libraries(retroz_lib PRIVATE "-framework Foundation" "-framework Security")
 elseif(WIN32)
     target_sources(retroz_lib PRIVATE src/platform/HttpsWin.cpp)
-    target_link_libraries(retroz_lib PRIVATE winhttp bcrypt crypt32)
+    target_link_libraries(retroz_lib PRIVATE winhttp bcrypt crypt32 ws2_32)
 else()
     find_package(CURL 7.66 REQUIRED)
     target_sources(retroz_lib PRIVATE src/platform/HttpsCurl.cpp)

@@ -513,7 +513,7 @@ void Session::unload() {
 
 void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
     if (!loaded()) return;
-    const bool fixedTiming = movie_.mode() != MovieMode::Inactive || captureActive_;
+    const bool fixedTiming = movie_.mode() != MovieMode::Inactive || captureActive_ || netplayPads_;
     movie_.beginFrame();
     inCoreContext([&] {
         syncAudioState();
@@ -533,6 +533,7 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
             updateTiming({info.timing.fps, avInfo_.timing.sample_rate});
         }
     });
+    if (netplayReplay_) return;
     ++frameCount_;
     if (onFrame) onFrame();
     if (movie_.endFrame()) {
@@ -544,6 +545,16 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
                                           : "MOVIE COULD NOT BE SAVED.");
         }
     }
+}
+
+void Session::runNetplayFrame(const std::array<std::uint16_t, 2>& pads, bool replay) {
+    const Scoped inputs(netplayPads_, &pads);
+    const Scoped muted(netplayReplay_, replay);
+    runFrame();
+}
+
+std::optional<std::uint64_t> Session::contentChecksum() const {
+    return loaded() ? movieChecksum(content_, extraContents_) : std::nullopt;
 }
 
 // Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
@@ -575,7 +586,7 @@ void Session::setAudioActive(bool active) {
 }
 
 void Session::keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers) {
-    if (!loaded() || !keyboard_.callback) return;
+    if (!loaded() || !keyboard_.callback || netplayActive_) return;
     if (down) {
         if (key != RETROK_UNKNOWN) keysDown_.insert(key);
     } else if (keysDown_.erase(key) == 0) {
@@ -597,7 +608,7 @@ void Session::updateTiming(retro_system_timing timing) {
 }
 
 void Session::reset() {
-    if (loaded() && movieMode() == MovieMode::Inactive) {
+    if (loaded() && !netplayActive_ && movieMode() == MovieMode::Inactive) {
         inCoreContext([&] { core_->api().reset(); });
     }
 }
@@ -678,6 +689,7 @@ std::string Session::serializeState(std::vector<std::uint8_t>& out, StateUse use
 
 std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram,
                                       StateUse use) {
+    if (netplayActive_ && use != StateUse::Rollback) return "DISCONNECT NETPLAY FIRST.";
     const Scoped context(stateUse_, use);
     const Scoped throttle(throttle_, use == StateUse::Rewind ? Throttle{RETRO_THROTTLE_REWINDING, 0}
                                                              : throttle_);
@@ -827,7 +839,8 @@ std::string Session::frameHash() const {
 }
 
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
-    if (now - lastAutosave_ < interval || !sramWritable_ || movieMode() == MovieMode::Playing) return;
+    if (netplayActive_ || now - lastAutosave_ < interval || !sramWritable_ ||
+        movieMode() == MovieMode::Playing) return;
     lastAutosave_ = now;
     if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
@@ -1284,8 +1297,8 @@ std::optional<bool> Session::onServiceCall(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT):
         if (data) {
             *static_cast<retro_savestate_context*>(data) =
-                stateUse_ == StateUse::Rewind ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
-                                              : RETRO_SAVESTATE_CONTEXT_NORMAL;
+                stateUse_ != StateUse::Disk ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+                                            : RETRO_SAVESTATE_CONTEXT_NORMAL;
         }
         return true;
 
@@ -1354,17 +1367,24 @@ void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, 
 }
 
 std::size_t Session::onAudioBatch(const std::int16_t* data, std::size_t frames) {
-    audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
     if (audioCallback_.callback) audioDue_ -= static_cast<double>(frames);
+    if (netplayReplay_) return frames;
+    audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
     if (audioSink) audioSink(data, frames);
     return frames;
 }
 
 void Session::onInputPoll() {
-    if (input_ && movieMode() != MovieMode::Playing) input_->poll();
+    if (input_ && !netplayPads_ && movieMode() != MovieMode::Playing) input_->poll();
 }
 
 std::int16_t Session::onInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+    if (netplayPads_) {
+        if (port >= netplayPads_->size() || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+        const auto bits = (*netplayPads_)[port];
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return std::bit_cast<std::int16_t>(bits);
+        return id < 16 ? static_cast<std::int16_t>((bits >> id) & 1u) : 0;
+    }
     const Movie::Input key{port, device, index, id};
     if (const auto value = movie_.input(key)) return *value;
     if (movieMode() == MovieMode::Playing) return 0;

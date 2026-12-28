@@ -55,6 +55,8 @@ static uint8_t framebuffer[(MAX_WIDTH * 4 + PITCH_PADDING) * MAX_HEIGHT];
 static int16_t audio_buffer[AUDIO_FRAMES * 2];
 static uint8_t sram[SRAM_SIZE];
 
+static bool netplay_pixels;
+static uint32_t pad_history;
 static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
 static unsigned width = 256;
 static unsigned height = 224;
@@ -283,6 +285,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
         {"testcore_latency", "Latency; 0|128|1000"},
         {"testcore_fullpath", "Games by path; disabled|enabled"},
         {"testcore_microphone", "Microphone; disabled|enabled"},
+        {"testcore_netplay_pixels", "Netplay test pixels; disabled|enabled"},
         {NULL, NULL},
     };
     static const struct retro_system_content_info_override by_path[] = {
@@ -389,6 +392,11 @@ RETRO_API void retro_run(void) {
 
     input_poll_cb();
     mask = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+    if (netplay_pixels) {
+        const uint16_t other = (uint16_t)input_state_cb(1, RETRO_DEVICE_JOYPAD, 0,
+                                                         RETRO_DEVICE_ID_JOYPAD_MASK);
+        pad_history = pad_history * 31u + ((uint32_t)other << 16) + (uint16_t)mask;
+    }
 
     ++frame_counter;
     ++system_ram[0];
@@ -408,7 +416,7 @@ RETRO_API void retro_run(void) {
     run_microphone();
     if (!audio_on_demand) make_audio(AUDIO_FRAMES);
 
-    if (frame_counter % 8 == 0) {
+    if (!netplay_pixels && frame_counter % 8 == 0) {
         video_cb(NULL, width, height, 0); /* dupe */
         return;
     }
@@ -427,21 +435,27 @@ RETRO_API void retro_run(void) {
     write_pixel(framebuffer, 2, 0, 0, 255);
     write_pixel(framebuffer, 3, 255, 255, 255);
     write_pixel(framebuffer, 4, 0, 0, 0);
+    if (netplay_pixels) {
+        write_pixel(framebuffer, 5, (uint8_t)pad_history, (uint8_t)(pad_history >> 8),
+                    (uint8_t)(pad_history >> 16));
+        write_pixel(framebuffer, 6, (uint8_t)(pad_history >> 24), 0, 0);
+    }
     video_cb(framebuffer, width, height, pitch);
 }
 
-RETRO_API size_t retro_serialize_size(void) { return 8; }
+RETRO_API size_t retro_serialize_size(void) { return netplay_pixels ? 12 : 8; }
 
 RETRO_API bool retro_serialize(void* data, size_t size) {
-    if (size < 8) return false;
+    if (size < retro_serialize_size()) return false;
     if (services_on) services.save_context = savestate_context();
     memcpy(data, &frame_counter, 4);
     memcpy((uint8_t*)data + 4, &audio_phase, 4);
+    if (netplay_pixels) memcpy((uint8_t*)data + 8, &pad_history, 4);
     return true;
 }
 
 RETRO_API bool retro_unserialize(const void* data, size_t size) {
-    if (size < 8) return false;
+    if (size < retro_serialize_size()) return false;
     if (services_on) {
         struct retro_throttle_state throttle = {99, -1.0f};
         services.load_context = savestate_context();
@@ -450,6 +464,7 @@ RETRO_API bool retro_unserialize(const void* data, size_t size) {
     }
     memcpy(&frame_counter, data, 4);
     memcpy(&audio_phase, (const uint8_t*)data + 4, 4);
+    if (netplay_pixels) memcpy(&pad_history, (const uint8_t*)data + 8, 4);
     return true;
 }
 
@@ -522,6 +537,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
         services.vfs_read = size > 0;
     }
     if (!video_cb || !data || size == 0) return false;
+    netplay_pixels = option_is("testcore_netplay_pixels", "enabled");
+    pad_history = 0;
     services_on = option_is("testcore_services", "enabled");
     if (services_on) start_services();
     start_microphone();
@@ -538,7 +555,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
     discs.get_image_label = get_image_label;
     tray_open = false;
     disc_index = 0;
-    environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &discs);
+    if (!netplay_pixels) environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &discs);
 
     seed = 0;
     for (i = 0; i < size; ++i) seed = seed * 31u + data[i];

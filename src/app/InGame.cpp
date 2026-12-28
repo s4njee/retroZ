@@ -126,6 +126,7 @@ fs::path InGame::cheatFile() const {
 }
 
 void InGame::cheatsChanged() {
+    if (session_.netplayActive()) return;
     if (session_.movieMode() != emu::MovieMode::Inactive) return;
     const auto system = system_ ? std::optional(system_->id) : std::nullopt;
     session_.applyCheats(emu::coreCodes(cheats_, emu::corePartsSeparately(system)));
@@ -146,6 +147,7 @@ bool InGame::saveCheatFile() {
 }
 
 bool InGame::loadCheatFile() {
+    if (session_.netplayActive()) return false;
     const auto memory = cheatMemory();
     auto loaded = cheatFile().empty() ? std::nullopt : emu::loadCheats(cheatFile(), &memory);
     if (!loaded) return false;
@@ -183,8 +185,24 @@ void InGame::configureRewind() {
 
 void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::uint64_t nowNs,
                    std::int64_t now) {
-    if (pickerOpen_) return;
+    if (pickerOpen_ && !session_.netplayActive()) return;
     hotkeys_.update(settings_.hotkeys, settings_.hotkeyEnable, held);
+    if (session_.netplayActive()) {
+        const auto pressed = [&](Hotkey key) { return hotkeys_.pressed(key); };
+        if (pressed(Hotkey::LoadState) || pressed(Hotkey::SaveState) || pressed(Hotkey::PickState) ||
+            pressed(Hotkey::Rewind) || pressed(Hotkey::QuickReset) || pressed(Hotkey::Pause) ||
+            pressed(Hotkey::FrameAdvance) || pressed(Hotkey::FastForward) ||
+            pressed(Hotkey::SlowDown) || pressed(Hotkey::SpeedUp) || pressed(Hotkey::SpeedDown) ||
+            pressed(Hotkey::DiscEject) || pressed(Hotkey::DiscNext) || pressed(Hotkey::DiscPrevious))
+            osd_.show("THAT CONTROL IS DISABLED DURING NETPLAY.");
+        if (pressed(Hotkey::Snapshot)) takeSnapshot();
+        if (pressed(Hotkey::QuickExit) && actions_.quit) actions_.quit();
+        plan_ = {};
+        muted_ = false;
+        if (runNetplay && runNetplay()) ++fpsCount_;
+        osd_.frameDrawn();
+        return;
+    }
     handleHotkeys(now);
     if (pickerOpen_) {
         muted_ = true;
@@ -358,6 +376,10 @@ void InGame::selectSlot(int slot) {
 }
 
 void InGame::setTrayOpen(bool open) {
+    if (session_.netplayActive()) {
+        osd_.show("DISCONNECT NETPLAY FIRST.");
+        return;
+    }
     if (session_.movieMode() != emu::MovieMode::Inactive) {
         osd_.show("STOP THE CURRENT MOVIE FIRST.");
         return;
@@ -370,6 +392,10 @@ void InGame::setTrayOpen(bool open) {
 }
 
 void InGame::insertDisc(unsigned index) {
+    if (session_.netplayActive()) {
+        osd_.show("DISCONNECT NETPLAY FIRST.");
+        return;
+    }
     if (session_.movieMode() != emu::MovieMode::Inactive) {
         osd_.show("STOP THE CURRENT MOVIE FIRST.");
         return;
@@ -382,11 +408,19 @@ void InGame::insertDisc(unsigned index) {
 }
 
 void InGame::saveState(std::int64_t now) {
+    if (session_.netplayActive()) {
+        osd_.show("DISCONNECT NETPLAY FIRST.");
+        return;
+    }
     osd_.show(
         slots_.saveCurrent(session_, session_.frame(), now, settings_.saves.autoIncrementSlot));
 }
 
 void InGame::loadState() {
+    if (session_.netplayActive()) {
+        osd_.show("DISCONNECT NETPLAY FIRST.");
+        return;
+    }
     if (session_.movieMode() != emu::MovieMode::Inactive) {
         osd_.show("STOP THE CURRENT MOVIE FIRST.");
         return;

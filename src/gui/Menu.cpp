@@ -145,7 +145,7 @@ MenuBar::MenuBar() {
                  {3, 1, 2},
                  {{"ADD CODE    ", N}, {"BROWSE      ", N}, {"SEARCH      ", N}}};
 
-    // The SDL/Windows builds show one row; netplay is always greyed out in 1.51.
+    // GUI hosts with netplay enable this row when the menu opens.
     menus_[4] = {MenuId::NetPlay, 140, 10, 142, 145, 48, 0, {2}, {{"INTERNET    ", D}}};
 
     menus_[5] = {MenuId::Misc,

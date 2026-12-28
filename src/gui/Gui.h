@@ -121,6 +121,11 @@ public:
     virtual bool movieAction(MovieAction, int, emu::MovieStart, bool) { return false; }
     virtual std::string movieChapter(emu::MovieChapter) { return {}; }
     virtual void movieCounter(bool) {}
+    virtual bool netplayAvailable() const { return false; }
+    virtual bool netplayActive() const { return false; }
+    virtual void startNetplay(bool, std::string_view, unsigned) {}
+    virtual void stopNetplay() {}
+    virtual std::string_view netplayStatus() const { return {}; }
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
     // Loads the game again, for options the core reads only then, and goes on where it was.

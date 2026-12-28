@@ -48,6 +48,7 @@ struct AudioBufferStatus {
 enum class StateUse {
     Disk,   // may be loaded by another run, or on another computer
     Rewind, // stays in memory, for this run of the core only
+    Rollback, // same instance, with netplay frame timing
 };
 
 // One running game: a core, its content, and everything the core talks to.
@@ -87,6 +88,10 @@ public:
     // normal, and wherever runs must be repeatable.
     void runFrame(std::optional<std::int64_t> elapsedUsec = std::nullopt);
     void reset();
+    void runNetplayFrame(const std::array<std::uint16_t, 2>& pads, bool replay);
+    std::optional<std::uint64_t> contentChecksum() const;
+    bool netplayActive() const { return netplayActive_; }
+    void setNetplayActive(bool active) { netplayActive_ = active; }
 
     // --- Output ---------------------------------------------------------------------------
     // The last frame, turned upright (SET_ROTATION). For a hardware-rendered core it is read back
@@ -242,6 +247,9 @@ private:
     bool captureActive_ = false;
     bool movieOptionsUpdated_ = false;
     SessionDirs dirs_;
+    bool netplayActive_ = false;
+    bool netplayReplay_ = false;
+    const std::array<std::uint16_t, 2>* netplayPads_ = nullptr;
     bool sramWritable_ = true;
     bool autoPatch_ = false;
     struct Throttle {
