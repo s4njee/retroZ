@@ -344,8 +344,10 @@ Decided by the user:
 
 For the project:
 
-3. **H.264 patents.** FFmpeg's license doesn't cover them. Whether retroZ may ship a decoder in its
-   downloads needs an answer before release. Keeping it in `retroz-video` means it can be left out
-   of a package.
+3. **H.264 distribution.** The tagged package scripts currently leave out the optional FFmpeg
+   `retroz-video` library. The library shows stills when the decoder is absent. Developers can
+   build and install the optional library from source. System decoders remain an option for a
+   later release. Review any release proposal that includes a decoder in the package.
+   [FFmpeg licensing guidance](https://ffmpeg.org/legal.html)
 4. **Windows:** the spike skipped it, so SX16.8 has to find out whether `retroz-video` builds and plays
    well there. The library is 2.4 MB on macOS and 3.0 to 3.5 MB on Linux.

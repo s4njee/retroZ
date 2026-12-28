@@ -40,6 +40,8 @@ jobs:
           flatpak-builder --user --install --force-clean --disable-rofiles-fuse \
             --state-dir=build/flatpak/state --repo=build/flatpak/repo \
             build/flatpak/extension packaging/flatpak/io.github.s4njee.retroz.Cores.yml
+          python3 tools/audit-package.py build/flatpak/app/files --core-free
+          python3 tools/audit-package.py build/flatpak/extension/files
       - name: Boot a game from the core extension and open the GUI
         run: |
           python3 tools/make-test-roms.py build/flatpak/roms

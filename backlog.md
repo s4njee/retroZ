@@ -130,35 +130,38 @@ Nothing here is code-heavy, and all of it can block a release late. plan.md §8 
 a licensing review "before the first public release" since the start.
 
 **SR3.1** As a packager, I want to know the bundle's licenses are compatible.
-- [ ] An answer, recorded in plan.md §8, to its open question: GPL-3.0 cores (Mesen, SwanStation,
-      melonDS DS) shipped in one download with GPL-2.0-only ZSNES-derived code.
-- [ ] If the answer is no: GPL-2.0-compatible defaults where they exist, and the rest offered as
-      separate downloads.
-- [ ] The non-commercial cores are bundled or not, by the decision above. If bundled, the
-      download page says the package may not be sold.
+- [x] [plan.md §8](plan.md#8-licensing) records the current core-free policy for tagged downloads.
+      The buildbot offers separate downloads. A release that combines the GPL-2.0-only frontend
+      with GPL-3.0-only cores needs a compatibility review.
+- [x] Tagged packages omit Snes9x, Genesis Plus GX and PicoDrive. The README records the
+      non-commercial terms for development downloads that bundle them.
+- [ ] The owner confirms the licensing policy for publishing development bundles and the
+      core distribution plan for 1.0.
 
 **SR3.2** As a packager, I want to be able to give anyone the source of every binary I ship.
-- [ ] For each bundled core, the package records the commit it was built from, with a link.
-      Linux's cores come from a fixed buildbot release; macOS's are nightlies, where today only
-      the date and hash are recorded.
-- [ ] The same for librashader, SDL3 and, if it ships, FFmpeg with its exact build options.
-- [ ] CI fails a package in which a bundled binary has no license file and source link.
+- [x] The ARM64 Linux source builds record commit-pinned source archives and license files.
+- [ ] Reconcile the original binary-to-source revisions for the stable buildbot archives
+      and Apple Silicon nightlies before bundling their binaries in a tagged release.
+- [x] AppImage, macOS and Windows staging records the exact SDL3 checkout and sources and
+      licenses for optional runtimes. Local packages with FFmpeg include its build recipe.
+- [x] The AppImage, macOS app and Windows ZIP builds fail on missing source or license records
+      for their included core binaries, SDL3 and optional runtimes, or on an unexpected library.
 
 **SR3.3** As a player, I want videos in the library without retroZ shipping a patented codec.
-- [ ] Decide between three options and record it in the library plan: leave `retroz-video` out
-      (pictures only); decode with the system (VideoToolbox, Media Foundation, and the
-      distribution's FFmpeg on Linux); or ship the decoder. The second is recommended.
-- [ ] Whatever ships is described in the license notes.
+- [x] Tagged downloads use still images. The library and packaging notes describe the optional
+      `retroz-video` library for local builds and the pending decision on shipping a decoder.
 
 **SR3.4** As a packager, I want every asset's origin on file.
-- [ ] `assets/xxplorer/PROVENANCE.md` and the Xcalibur Inter font's license are checked for
-      redistribution under the GPL, including the font's name if it is a modified Inter.
-- [ ] The console glyphs are original drawings, not trademarked logos; this is noted with them.
-- [ ] The README's and website's screenshots show homebrew or the generated test ROMs, not
-      Chrono Trigger and GoldenEye.
-- [ ] A search confirms nobody else ships emulation software called retroZ.
-- [ ] A CI check that no package contains a BIOS file or a game other than the generated test
-      ROMs.
+- [x] Xcalibur Inter's name, source revision and OFL terms are recorded in
+      [asset provenance](assets/xxplorer/PROVENANCE.md), along with the original console glyphs.
+- [ ] Confirm redistribution permission for the copied xxplorer tokens and design-system icons.
+- [x] The README screenshots use generated fixtures, including `loop.sfc` running through
+      Snes9x. Reuse these sources when building the R12 website.
+- [x] Public web and GitHub searches found a similarly named [Z80 hardware project](https://boardrepo.com/formix/retroz)
+      and a [productivity app](https://github.com/native-productions/retroz), with no matching
+      emulator or emulator frontend in the reviewed results.
+- [x] The package audits reject game images, BIOS folders and archived games. The generated ROMs
+      run in smoke tests from outside the staged payload.
 
 ## R4 — Windows download
 

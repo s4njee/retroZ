@@ -27,12 +27,32 @@ try {
     $sdlDll = Join-Path $build 'SDL3.dll'
     if (Test-Path $sdlDll) { Copy-Item $sdlDll $payload }
     Copy-Item LICENSE $payload
-    Copy-Item (Join-Path $build '_deps/sdl3-src/LICENSE.txt') (Join-Path $payload 'SDL3-LICENSE.txt')
+    $sdlSource = Join-Path $build '_deps/sdl3-src'
+    Copy-Item (Join-Path $sdlSource 'LICENSE.txt') (Join-Path $payload 'SDL3-LICENSE.txt')
+    $notices = @{
+        'miniz-LICENSE.txt' = 'third_party/miniz/LICENSE'
+        'libchdr-LICENSE.txt' = 'third_party/libchdr/LICENSE.txt'
+        'lzma-LICENSE.txt' = 'third_party/libchdr/deps/lzma/LICENSE'
+        'zlib-LICENSE.txt' = 'third_party/libchdr/deps/zlib/LICENSE'
+        'zstd-LICENSE.txt' = 'third_party/libchdr/deps/zstd/LICENSE'
+        'pugixml-LICENSE.txt' = 'third_party/pugixml/LICENSE.md'
+        'snes_ntsc-LICENSE.txt' = 'third_party/snes-ntsc/COPYING.LGPL-2.1'
+        'stb-LICENSE.txt' = 'third_party/stb/LICENSE'
+        'IBM-Plex-Sans-OFL.txt' = 'assets/fonts/plex-sans/LICENSE.txt'
+        'Inter-OFL.txt' = 'assets/fonts/xcalibur-inter/LICENSE.txt'
+        'ZSNES-PROVENANCE.md' = 'assets/zsnes/PROVENANCE.md'
+    }
+    foreach ($notice in $notices.GetEnumerator()) {
+        Copy-Item $notice.Value (Join-Path $payload $notice.Key)
+    }
     Copy-Item (Join-Path $catalog 'core-catalog.ini') $payload
     Copy-Item (Join-Path $catalog 'core-catalog.sig') $payload
     Copy-Item -Recurse $licenses $payload
     if (!$Small) { Copy-Item -Recurse $cores $payload }
     Copy-Item (Join-Path $cores 'fbneo-arcade.txt') $payload
+    $auditArgs = @('--layout', 'windows', '--sdl-source', $sdlSource)
+    if ($Small) { $auditArgs += '--core-free' }
+    python tools/audit-package.py $payload @auditArgs
     $exe = Join-Path $payload 'retroz.exe'
     if ($Sign) {
         if (!$env:WINDOWS_SIGNING_PFX -or !$env:WINDOWS_SIGNING_PASSWORD) {

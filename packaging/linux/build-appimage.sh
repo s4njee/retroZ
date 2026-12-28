@@ -22,6 +22,7 @@ case "$arch" in
     *) echo "Unsupported AppImage architecture: $arch" >&2; exit 2 ;;
 esac
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
+RUNTIME_SOURCE="https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
 
 if [[ $# -ne 4 ]]; then
     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
@@ -88,6 +89,7 @@ ln -s usr/bin/retroz "$APPDIR/AppRun"
 
 LICENSES="$APPDIR/usr/share/licenses/retroz"
 install -Dm644 "$SOURCE_DIR/LICENSE" "$LICENSES/LICENSE"
+install -Dm644 "$SOURCE_DIR/third_party/appimage-runtime/LICENSE" "$LICENSES/third-party/AppImage-runtime.txt"
 install -Dm644 "$SOURCE_DIR/assets/zsnes/PROVENANCE.md" "$LICENSES/ZSNES-PROVENANCE.md"
 install -Dm644 "$SOURCE_DIR/third_party/miniz/LICENSE" "$LICENSES/third-party/miniz.txt"
 install -Dm644 "$SOURCE_DIR/third_party/libchdr/LICENSE.txt" "$LICENSES/third-party/libchdr.txt"
@@ -115,9 +117,13 @@ if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
         "$LICENSES/third-party/FFmpeg-LGPL-2.1.txt"
     install -Dm644 "$SOURCE_DIR/third_party/ffmpeg/README.md" \
         "$LICENSES/third-party/FFmpeg-source.md"
+    install -Dm644 "$SOURCE_DIR/tools/build-video-runtime.sh" "$LICENSES/third-party/FFmpeg-build.sh"
 fi
 install -d "$LICENSES/cores"
 install -m644 "$CORE_LICENSES_DIR"/* "$LICENSES/cores/"
+audit_args=(--layout linux --sdl-source "$(dirname "$SDL_LICENSE")" --appimage-source "$RUNTIME_SOURCE")
+if [[ "${SKIP_BUNDLED_CORES:-0}" == 1 ]]; then audit_args+=(--core-free); fi
+python3 "$SOURCE_DIR/tools/audit-package.py" "$APPDIR" "${audit_args[@]}"
 
 # --- squashfs + runtime ---------------------------------------------------------------------
 mksquashfs "$APPDIR" "$WORK/image.squashfs" -root-owned -noappend -no-progress -quiet \

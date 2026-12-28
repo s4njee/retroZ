@@ -151,14 +151,14 @@ def load_lock(path):
     return {}
 
 
-def write_licenses(origin, cores, cache, licenses_dir):
+def write_licenses(origin, cores, cache, licenses_dir, source_key=None):
     licenses_dir.mkdir(parents=True, exist_ok=True)
     lines = [
         "# Bundled libretro cores",
         "",
-        "These cores are separate programs that retroZ loads at run time. Each is distributed",
-        "under its own license, included here as <core>.txt. Source code for each core is",
-        "available from its repository:",
+        "retroZ loads these cores at run time. Each core's license is included as <core>.txt.",
+        "The source column links to the pinned source archive when this package built the core,",
+        "or to the upstream repository for a binary from the buildbot.",
         "",
         "| Core | License | Source |",
         "| --- | --- | --- |",
@@ -173,7 +173,8 @@ def write_licenses(origin, cores, cache, licenses_dir):
             download(info["url"], cached, info["sha256"])
             texts.append(cached.read_bytes())
         (licenses_dir / f"{core['name']}.txt").write_bytes(b"\n\n".join(texts))
-        lines.append(f"| {core['name']} | {core['license']} | {core['source']} |")
+        source = core[source_key]["url"] if source_key else core["source"]
+        lines.append(f"| {core['name']} | {core['license']} | {source} |")
     lines += ["", *origin, ""]
     (licenses_dir / "CORES.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -317,7 +318,7 @@ def build_arm_cores(args, cores, filenames):
     if args.licenses:
         origins = ["Built natively from the source archives pinned for Linux ARM64:", ""]
         origins += [f"- `{core['name']}`: {core['linux_arm64_source']['url']}" for core in cores]
-        write_licenses(origins, cores, args.cache, args.licenses)
+        write_licenses(origins, cores, args.cache, args.licenses, "linux_arm64_source")
 
 
 def get_version(path):

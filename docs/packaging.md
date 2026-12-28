@@ -330,3 +330,18 @@ GPLv3 or additional redistribution terms. Dynamic loading by itself does not res
 whether a particular distribution combines the works. Bundling those cores remains
 a separate release decision that requires a licensing review. Players can supply
 compatible cores through the configured **CORES** directory. [GNU GPL FAQ on plug-ins](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins) · [GNU GPL FAQ on GPL version compatibility](https://www.gnu.org/licenses/gpl-faq.html#v2v3Compatibility)
+
+The three main package entry points audit their staged payload before archiving it. The
+audit rejects game images, BIOS directories, archives and unexpected shared libraries. The
+Flatpak workflow also checks both payloads for games and BIOS files. Generated smoke-test
+ROMs live outside the installed payload.
+
+`SOURCES.md` beside the platform's license files records the retroZ and SDL3 revisions. It
+points to the bundled licenses and source notices for optional runtimes, and to the
+commit-pinned source archives for cores built on ARM64 Linux. The stable buildbot archives
+and Apple Silicon nightlies still need upstream binary-to-source revision records if they
+are to be bundled in a tagged release. Buildbot hashes verify the binaries as downloaded.
+
+Tagged packages use the library's still-image mode. A local package with `retroz-video`
+includes the FFmpeg source and license notice and the `FFmpeg-build.sh` build recipe.
+The [library plan](library-plan.md#8-open-questions) records the codec policy.

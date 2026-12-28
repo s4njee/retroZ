@@ -45,13 +45,16 @@ icon="$repo/assets/retroz-icon.png"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$iconset"
 install -m 755 "$binary" "$contents/MacOS/retroz"
 install -m 644 "$repo/LICENSE" "$contents/Resources/LICENSE.txt"
+install -m 644 "$repo/assets/zsnes/PROVENANCE.md" "$contents/Resources/ZSNES-PROVENANCE.md"
 install -m 644 "$sdl_license" "$contents/Resources/SDL-LICENSE.txt"
+install -m 644 "$repo/third_party/miniz/LICENSE" "$contents/Resources/miniz-LICENSE.txt"
 install -m 644 "$repo/third_party/libchdr/LICENSE.txt" "$contents/Resources/libchdr-LICENSE.txt"
 for dep in lzma zlib zstd; do
     install -m 644 "$repo/third_party/libchdr/deps/$dep/LICENSE" \
         "$contents/Resources/$dep-LICENSE.txt"
 done
 install -m 644 "$repo/third_party/pugixml/LICENSE.md" "$contents/Resources/pugixml-LICENSE.txt"
+install -m 644 "$repo/third_party/snes-ntsc/COPYING.LGPL-2.1" "$contents/Resources/snes_ntsc-LICENSE.txt"
 install -m 644 "$repo/third_party/stb/LICENSE" "$contents/Resources/stb-LICENSE.txt"
 install -m 644 "$repo/assets/fonts/plex-sans/LICENSE.txt" "$contents/Resources/IBM-Plex-Sans-OFL.txt"
 install -m 644 "$repo/assets/fonts/xcalibur-inter/LICENSE.txt" "$contents/Resources/Inter-OFL.txt"
@@ -73,6 +76,7 @@ if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
     codesign "${sign_args[@]}" "$contents/Frameworks/libretroz-video.dylib"
     install -m 644 "$repo/third_party/ffmpeg/COPYING.LGPL-2.1" "$contents/Resources/FFmpeg-LGPL-2.1.txt"
     install -m 644 "$repo/third_party/ffmpeg/README.md" "$contents/Resources/FFmpeg-source.md"
+    install -m 644 "$repo/tools/build-video-runtime.sh" "$contents/Resources/FFmpeg-build.sh"
 fi
 if [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
     mkdir -p "$contents/PlugIns/cores"
@@ -94,6 +98,9 @@ fi
 if [[ -f "${RETROZ_ARCADE_LIST:-}" ]]; then
     install -m 644 "$RETROZ_ARCADE_LIST" "$contents/Resources/"
 fi
+audit_args=(--layout macos --sdl-source "$(dirname "$sdl_license")")
+if [[ "${SKIP_BUNDLED_CORES:-0}" == 1 ]]; then audit_args+=(--core-free); fi
+python3 "$repo/tools/audit-package.py" "$bundle" "${audit_args[@]}"
 version=$("$binary" --version | awk 'NR == 1 {print $2}')
 minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')
 python3 - "$contents/Info.plist" "$version" "$minimum" <<'PY'

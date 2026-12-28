@@ -11,7 +11,7 @@
 [![Download](https://img.shields.io/badge/download-Linux%20and%20macOS-2c3c8c)](https://github.com/s4njee/retroZ/releases/tag/continuous)
 [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-<img src="docs/screenshots/gui-game-menu.png" width="768" alt="The ZSNES GAME menu over Chrono Trigger, paused">
+<img src="tests/golden/library_details.png" width="768" alt="The retroZ library with generated sample games">
 
 </div>
 
@@ -43,19 +43,13 @@ retroZ opens to the library. Browse games by console, add favourites, and show p
 
 ## Screenshots
 
-These were captured from the running app: the Linux AppImage with its bundled Snes9x core playing Chrono Trigger, and melonDS DS playing GoldenEye 007.
+The library image above uses generated fixtures. The Classic menus below are drawn over
+`loop.sfc`, an original test ROM from [the test ROM generator](tools/make-test-roms.py),
+running through Snes9x.
 
-| | |
+| Classic menus | Shader preset control |
 |---|---|
-| <img src="docs/screenshots/load-game.png" width="400" alt="LOAD GAME window"><br>**LOAD GAME.** In Classic menus, type a filename to jump to the first match. | <img src="docs/screenshots/title.png" width="400" alt="Chrono Trigger title screen"><br>**In game.** The game fills a 4:3 viewport. Esc opens the pause menu. |
-| <img src="docs/screenshots/gui-config-menu.png" width="400" alt="CONFIG menu"><br>**CONFIG menu.** Every ZSNES menu, plus retroZ's CORE OPTS and BIOS. Mouse, keyboard letters and the gamepad all work. | <img src="docs/screenshots/video-modes.png" width="400" alt="VIDEO CONFIG modes tab"><br>**VIDEO → MODES.** Native 1×–6× windows and two fullscreen modes, with ZSNES's legend. |
-| <img src="docs/screenshots/video-filters.png" width="400" alt="VIDEO CONFIG filters tab"><br>**VIDEO → FILTERS.** 2xSaI, Super Eagle, Super 2xSaI, HQ2x–4x, NTSC, scanlines, grayscale, bilinear. | <img src="docs/screenshots/ntsc.png" width="400" alt="NTSC filter in game"><br>**NTSC filter.** Shay Green's snes_ntsc, as in ZSNES, running as a GLSL shader. |
-| <img src="docs/screenshots/input.png" width="400" alt="INPUT DEVICE window"><br>**INPUT.** Five players, keyboard or gamepad, turbo and diagonal keys, per-game bindings. | <img src="docs/screenshots/core-options.png" width="400" alt="CORE OPTIONS window"><br>**CORE OPTIONS.** The core's own settings, with descriptions, in ZSNES style. |
-| <img src="docs/screenshots/cheat-search.png" width="400" alt="CHEAT SEARCH window"><br>**CHEAT SEARCH.** ZSNES's exact and comparative RAM search; results become cheats. | <img src="docs/screenshots/slot-picker.png" width="400" alt="Savestate slot picker"><br>**F3 slot picker.** 100 savestate slots with thumbnails, drawn in ZSNES's 8×8 game font. |
-| <img src="docs/screenshots/reset-confirm.png" width="400" alt="RESET GAME confirmation"><br>**Dialogs.** RESET, state confirmation and the rest behave like ZSNES, keyboard shortcuts included. | <img src="docs/screenshots/about.png" width="400" alt="ABOUT window"><br>**ABOUT.** Shows the version, the running core and its license. |
-| <img src="docs/screenshots/ds-game.png" width="267" alt="GoldenEye 007 on the Nintendo DS, both screens"><br>**Nintendo DS.** Both screens, stacked; click the bottom one with the mouse to touch it. | <img src="docs/screenshots/ds-gui.png" width="400" alt="The GAME menu over a paused DS game"><br>**The GUI over a DS game.** The same menus, over both screens. |
-
-<p align="center"><img src="docs/screenshots/state-saved.png" width="384" alt="STATE 0 SAVED message"><br><em>On-screen messages use ZSNES's font, position and timing: F2 shows "STATE 0 SAVED."</em></p>
+| <img src="docs/screenshots/classic-test-rom.png" width="384" alt="Classic GAME menu over the generated SNES test cartridge"> | <img src="tests/golden/window_video_shader.png" width="384" alt="The shader preset tab in the Classic menus"> |
 
 ## Features
 
@@ -146,6 +140,9 @@ Systems that share a file type are told apart by the disc itself, inside a `.chd
 Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside their cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
 
 ### Bundled cores and licenses
+
+Development bundles that include Snes9x, Genesis Plus GX and PicoDrive are for non-commercial
+use under those cores' terms. Tagged packages use the [core distribution policy](docs/packaging.md#core-distribution-decision).
 
 The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them. The macOS app has the same cores from libretro's nightly builds, since there are no stable ones for Apple Silicon; `Contents/Resources/core-licenses/CORES.md` in the app names the builds it has.
 
@@ -251,7 +248,7 @@ A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build 
 
 ```bash
 retroz                       # opens the library
-retroz "Chrono Trigger.sfc"  # boots straight into the game
+retroz loop.sfc  # opens the test cartridge directly
 ```
 
 1. **Add your games.** Choose **Add folder…** and pick the folder you keep them in. retroZ sorts them by console and leaves the files where they are. A folder for each console, such as `roms/snes`, needs no guessing. Pictures, videos and names that Skyscraper saved next to the games are used, and if you have [Skyscraper installed](docs/config.md#skyscraper), **Settings… → Get pictures and videos…** runs it for you. You can also drop a ROM onto the window.
@@ -307,8 +304,6 @@ retroz [options] [rom]
 Rewind, slow motion, frame advance, snapshots, the FPS counter, the clock, volume, gamma and disc control can all be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS. Every shortcut and its message is listed in [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md); default bindings for each system are in [docs/input.md](docs/input.md).
 
 ## Video filters and display
-
-<img src="docs/screenshots/filters.png" alt="The same frame of Chrono Trigger with no filter, 2xSaI, HQ4x, NTSC and 50% scanlines">
 
 All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) that run on the native game image before it is scaled to the window:
 
@@ -702,4 +697,4 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 
 retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
 
-retroZ does not include or download any games. Screenshots show Chrono Trigger (© 1995 Square) and GoldenEye 007 (© 2010 Activision) for illustration.
+The screenshots use generated game and artwork fixtures. Add your own games and BIOS files to play.

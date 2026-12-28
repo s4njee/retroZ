@@ -845,9 +845,12 @@ anyone can download is ordered in [backlog.md](backlog.md).
 - **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
 - **Distribution channels:** the tagged Flathub, AUR, Homebrew and winget packages
   contain retroZ without libretro core binaries. The tagged release uses the same
-  policy. Any proposal to bundle GPLv3 cores with the GPLv2-only ZSNES-derived frontend,
-  or to redistribute other cores with additional terms, needs a separate licensing
-  review. See [distribution channels](docs/packaging.md#distribution-channels).
+  policy. Use this policy for Mesen, SwanStation and melonDS DS, as well as the
+  non-commercial Snes9x, Genesis Plus GX and PicoDrive. The buildbot supplies independent
+  downloads, which players may install under each core's terms. A distribution that combines
+  GPL-2.0-only and GPL-3.0-only code needs a compatibility review before release. The
+  release owner still needs to review any development download that bundles those cores.
+  [Distribution channels](docs/packaging.md#distribution-channels) · [GPLv3 rationale, §13](https://www.gnu.org/licences/gpl3-final-rationale.pdf#page=18)
 - **Never shipped:** BIOS files and ROMs.
 
 ---
