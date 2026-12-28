@@ -172,12 +172,21 @@ systems with the bundled cores.
 ## X4 — PC Engine / TurboGrafx-16
 
 **SX4.1** As a player, I want to play HuCards and CD games.
-- [ ] `.pce` and `.sgx` through Beetle PCE (or Beetle PCE Fast where speed matters; decide by
+- [x] `.pce` and `.sgx` through Beetle PCE (or Beetle PCE Fast where speed matters; decide by
       measuring on the reference machine).
-- [ ] CD games need `syscard3.pce` in the BIOS folder. PC Engine CD discs have no reliable
+- [x] CD games need `syscard3.pce` in the BIOS folder. PC Engine CD discs have no reliable
       header, so they are the fallback when SX2.1 finds a data track no other check claims,
       and they appear in its chooser.
-- [ ] Two- and six-button pads, and the five-player multitap on retroZ's five players.
+- [x] Two- and six-button pads, and the five-player multitap on retroZ's five players.
+
+On an M1 Max, the median of three 1,800-frame headless runs was 1.61 ms of CPU time per
+HuCard frame in Beetle PCE, 0.26 ms in Beetle PCE Fast, and 2.77 ms per SuperGrafx frame
+in Beetle PCE. Beetle PCE supports both cartridge formats within the 16.7 ms frame
+budget and is the bundled default.
+
+The generated fixtures check SuperGrafx's distinct work RAM, CUE, CHD and single-track ISO
+loading, both pad modes across five ports, savestates and battery RAM. They use an original test
+boot ROM for CD tests. The Linux package pins Beetle PCE at `9a301c0`.
 
 ## X5 — More handhelds and classics
 

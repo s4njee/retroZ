@@ -107,6 +107,11 @@ std::string_view setKeysName(Control control) {
     return {};
 }
 
+bool usesPcEnginePad(const Gui& gui) {
+    const auto system = gui.gameInfo().systemId;
+    return system == systems::SystemId::PCE || system == systems::SystemId::PCECD;
+}
+
 std::string_view descriptor(Gui& gui, unsigned player, Control control) {
     if (isStickControl(control)) {
         const bool vertical =
@@ -116,6 +121,19 @@ std::string_view descriptor(Gui& gui, unsigned player, Control control) {
                                                : RETRO_DEVICE_ID_ANALOG_X);
     }
     const int button = input::retroButtonForControl(control);
+    if (usesPcEnginePad(gui)) {
+        switch (button) {
+        case RETRO_DEVICE_ID_JOYPAD_A: return "I";
+        case RETRO_DEVICE_ID_JOYPAD_B: return "II";
+        case RETRO_DEVICE_ID_JOYPAD_Y: return "III";
+        case RETRO_DEVICE_ID_JOYPAD_X: return "IV";
+        case RETRO_DEVICE_ID_JOYPAD_L: return "V";
+        case RETRO_DEVICE_ID_JOYPAD_R: return "VI";
+        case RETRO_DEVICE_ID_JOYPAD_START: return "RUN";
+        case RETRO_DEVICE_ID_JOYPAD_L2: return "MODE";
+        default: break;
+        }
+    }
     if (const auto system = gui.gameInfo().systemId) {
         if (*system == systems::SystemId::MasterSystem || *system == systems::SystemId::GameGear) {
             switch (button) {
@@ -255,14 +273,16 @@ void InputScreen::draw(Gui& gui, Painter& p) {
     p.textYellow(6, 83, "CURRENT:");
     p.textYellow(6, 94, "KEYS:");
     const auto port = static_cast<unsigned>(tab_);
+    const bool pcEngine = usesPcEnginePad(gui);
+    const std::size_t faceLabelWidth = pcEngine ? 3 : 1;
     constexpr std::array<std::string_view, 6> kDirections{"    UP", "  DOWN", "  LEFT",
                                                           " RIGHT", " START", "SELECT"};
     constexpr std::array<std::string_view, 6> kFaceButtons{"A", "B", "X", "Y", "L", "R"};
     for (std::size_t i = 0; i < kDirections.size(); ++i) {
         const int y = 104 + 10 * static_cast<int>(i);
         drawBindingLabel(gui, p, port, kBoxes[i].control, 6, y, kDirections[i], 6);
-        drawBindingLabel(gui, p, port, kBoxes[i + kDirections.size()].control, 76, y,
-                         kFaceButtons[i], 1);
+        drawBindingLabel(gui, p, port, kBoxes[i + kDirections.size()].control, pcEngine ? 64 : 76,
+                         y, kFaceButtons[i], faceLabelWidth);
     }
     if (more_) {
         p.textYellow(116, 94, "BUTTONS:");
@@ -285,7 +305,8 @@ void InputScreen::draw(Gui& gui, Painter& p) {
         constexpr std::array<std::string_view, 6> kTurboButtons{"X", "Y", "L", "A", "B", "R"};
         for (std::size_t i = 0; i < kTurboButtons.size(); ++i) {
             const KeyBox& box = kBoxes[i + kPadBoxes];
-            drawBindingLabel(gui, p, port, box.control, box.x - 9, box.y + 2, kTurboButtons[i], 1);
+            drawBindingLabel(gui, p, port, box.control, box.x - (pcEngine ? 21 : 9), box.y + 2,
+                             kTurboButtons[i], faceLabelWidth);
         }
         p.textYellow(113, 134, "DIAGONALS:");
         p.text(153, 144, "UL");

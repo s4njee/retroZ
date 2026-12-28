@@ -247,15 +247,18 @@ TEST_CASE("a .chd opens in the system its disc is for") {
     CHECK(segaCd.choices.empty());
     CHECK(segaCd.cdRegion == systems::SegaCdRegion::Japan);
 
-    // Nothing on the disc says: PlayStation is a guess, and the player gets to choose.
-    for (const Bytes& unknown : {makeCdChd(makeIso(DiscKind::Unknown), "cdzl"), Bytes(1000)}) {
-        const auto found = check(unknown);
-        CHECK(found.system->id == PSX);
-        REQUIRE(found.choices.size() == 3);
-        CHECK(found.choices[0]->id == PSX);
-        CHECK(found.choices[1]->id == PSP);
-        CHECK(found.choices[2]->id == SegaCD);
-    }
+    // Guess PC Engine CD only for readable data. A broken CHD keeps PlayStation first.
+    const auto unclaimed = check(makeCdChd(makeIso(DiscKind::Unknown), "cdzl"));
+    CHECK(unclaimed.system->id == PCECD);
+    REQUIRE(unclaimed.choices.size() == 4);
+    CHECK(unclaimed.choices[0]->id == PCECD);
+    CHECK(unclaimed.choices[1]->id == PSX);
+    CHECK(unclaimed.choices[2]->id == PSP);
+    CHECK(unclaimed.choices[3]->id == SegaCD);
+    const auto broken = check(Bytes(1000));
+    CHECK(broken.system->id == PSX);
+    REQUIRE(broken.choices.size() == 4);
+    CHECK(broken.choices.back()->id == PCECD);
 }
 
 TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that could play it") {
@@ -264,19 +267,37 @@ TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that 
     write(dir / "Disc.m3u", retroz::test::bytes("Disc.iso\n"));
     retroz::emu::ContentSelection selection;
     REQUIRE(retroz::emu::detectContent(dir / "Disc.iso", selection).empty());
-    CHECK(selection.choices.size() == 5); // PlayStation, GameCube, Wii, PSP, Sega CD
+    CHECK(selection.system->id == systems::SystemId::PCECD);
+    CHECK(selection.choices.size() == 6);
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
-    CHECK(selection.choices.size() == 4); // PSP games don't come in playlists
+    CHECK(selection.system->id == systems::SystemId::PSX);
+    CHECK(selection.choices.size() == 4); // PSP and the bundled Beetle PCE don't take playlists
     write(dir / "Disc.iso", makeIso(DiscKind::PlayStation));
     REQUIRE(retroz::emu::detectContent(dir / "Disc.m3u", selection).empty());
     CHECK(selection.choices.empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
 
-    // Both PlayStation and Sega CD can open a playlist of .chd images.
+    // PlayStation and Sega CD can open a playlist of CHD images.
     write(dir / "Disc.chd", Bytes(1000));
     write(dir / "Chd.m3u", retroz::test::bytes("Disc.chd\n"));
     REQUIRE(retroz::emu::detectContent(dir / "Chd.m3u", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
     REQUIRE(selection.choices.size() == 2);
     CHECK(selection.choices[1]->id == systems::SystemId::SegaCD);
+}
+
+TEST_CASE("an unclaimed cue offers PC Engine CD before PlayStation and Sega CD") {
+    using enum systems::SystemId;
+    TempDir dir;
+    write(dir / "Disc.bin", makeIso(DiscKind::Unknown));
+    write(dir / "Disc.cue", retroz::test::bytes("FILE \"Disc.bin\" BINARY\n"
+                                                "TRACK 01 MODE1/2048\nINDEX 01 00:00:00\n"));
+    retroz::emu::ContentSelection selection;
+    REQUIRE(retroz::emu::detectContent(dir / "Disc.cue", selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == PCECD);
+    REQUIRE(selection.choices.size() == 3);
+    CHECK(selection.choices[0]->id == PCECD);
+    CHECK(selection.choices[1]->id == PSX);
+    CHECK(selection.choices[2]->id == SegaCD);
 }

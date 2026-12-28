@@ -35,6 +35,8 @@ Layout layoutFor(std::optional<SystemId> system) {
         return {{{0xff0000, 0x1000000}, {0x06000000, 0x06040000}}, 0xff0000, wordSwap};
     case SystemId::MasterSystem:
     case SystemId::GameGear: return {{{0xc000, 0xe000}}, 0xc000, 0, 0x2000};
+    case SystemId::PCE:
+    case SystemId::PCECD: return {{{0x1f0000, 0x1f8000}}, 0x1f0000};
     case SystemId::PSP: return {{}, 0x08000000};
     case SystemId::SNES: return {{{0x7E0000, 0x800000}}, 0x7E0000};
     // Internal RAM (not its mirrors) and the cartridge's work RAM.

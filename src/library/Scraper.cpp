@@ -85,12 +85,14 @@ std::optional<std::pair<std::size_t, std::string_view>> counted(std::string_view
 } // namespace
 
 std::string_view skyscraperPlatform(std::string_view console) {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kOther{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kOther{
         {{"gamecube", "gc"},
          {"genesis", "megadrive"},
          {"sms", "mastersystem"},
          {"gg", "gamegear"},
-         {"32x", "sega32x"}}};
+         {"32x", "sega32x"},
+         {"pce", "pcengine"},
+         {"pcecd", "pcenginecd"}}};
     const auto it = std::ranges::find(kOther, console, [](const auto& p) { return p.first; });
     return it == kOther.end() ? console : it->second;
 }

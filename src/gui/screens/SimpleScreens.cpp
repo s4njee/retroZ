@@ -377,6 +377,7 @@ std::string_view biosSystemLabel(systems::SystemId id) {
     case MasterSystem: return "SMS";
     case GameGear: return "GG";
     case SegaCD: return "SCD";
+    case PCECD: return "PCE";
     default: return {};
     }
 }

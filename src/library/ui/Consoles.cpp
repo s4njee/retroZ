@@ -10,10 +10,12 @@
 namespace retroz::library::ui {
 
 std::span<const Console> consoles() {
-    static constexpr std::array<Console, 18> kConsoles = {{
+    static constexpr std::array<Console, 20> kConsoles = {{
         {"nes", "NES", Icon::Nes, 1983, false},
         {"sms", "Master System", Icon::MasterSystem, 1985, false},
+        {"pce", "PC Engine / TurboGrafx-16", Icon::PcEngine, 1987, false},
         {"genesis", "Genesis / Mega Drive", Icon::Genesis, 1988, false},
+        {"pcecd", "PC Engine CD", Icon::PcEngineCd, 1988, false},
         {"snes", "Super Nintendo", Icon::Snes, 1990, false},
         {"segacd", "Sega CD", Icon::SegaCd, 1991, false},
         {"psx", "PlayStation", Icon::PlayStation, 1994, false},

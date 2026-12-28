@@ -212,7 +212,7 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     CHECK(systems::identifyFile(path, "iso").system->id == PSP);
     put32le(iso, root + 2, 0xFFFFFFFFu);
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::identifyFile(path, "iso").system->id == PSX);
+    CHECK(systems::identifyFile(path, "iso").system->id == PCECD);
 }
 
 TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") {

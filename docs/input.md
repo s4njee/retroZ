@@ -32,6 +32,19 @@ changes in DEVICES apply to the system. On 32X, **CORE DEFAULT** follows PicoDri
 Master System and Game Gear use Z / X (gamepad South / East) for buttons 1 / 2.
 Enter or Start pauses the Master System and presses Start on the Game Gear.
 
+## PC Engine and TurboGrafx-16
+
+| PC Engine button | Keyboard (player 1) | Gamepad by position |
+|---|---|---|
+| I / II | X / Z | East / South |
+| III / IV / V / VI | A / S / D / C | West / North / Left shoulder / Right shoulder |
+| Run / Select | Enter / Right Shift | Start / Back |
+| Switch pad mode | Q (L2 under INPUT → MORE KEYS) | Left trigger |
+
+In CONFIG → CORE OPTS, set **Default Joypad Type** for each player to **2 Buttons** or
+**6 Buttons**. **Multitap 5-port Controller** is enabled by default. Enable **Show Advanced
+Input/Turbo Settings** to change it, then use INPUT's five player tabs to bind the players.
+
 ## Nintendo DS
 
 **Touchscreen.** In game, the mouse over the bottom screen is the stylus: hold the left button

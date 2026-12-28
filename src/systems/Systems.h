@@ -29,7 +29,9 @@ enum class SystemId {
     MasterSystem,
     GameGear,
     SegaCD,
-    Sega32X
+    Sega32X,
+    PCE,
+    PCECD
 };
 
 bool usesSega16BitPad(SystemId id);

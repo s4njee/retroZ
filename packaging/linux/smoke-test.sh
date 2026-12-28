@@ -22,18 +22,24 @@ python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
 "$APPIMAGE" --version
 
 status=0
-if "$APPIMAGE" --headless --frames 1 "$WORK/roms/sega-cd.cue" >"$WORK/bios.log" 2>&1 ||
-    ! grep -Fq "bios_CD_U.bin (USA)" "$WORK/bios.log"; then
-    echo "FAIL Sega CD BIOS check" >&2
-    cat "$WORK/bios.log" >&2
-    status=1
-fi
+for boot in 'sega-cd.cue:bios_CD_U.bin (USA)' 'pce-cd.cue:syscard3.pce (CD)'; do
+    rom=${boot%%:*}
+    if "$APPIMAGE" --headless --frames 1 "$WORK/roms/$rom" >"$WORK/bios.log" 2>&1 ||
+        ! grep -Fq "${boot#*:}" "$WORK/bios.log"; then
+        echo "FAIL $rom BIOS check" >&2
+        cat "$WORK/bios.log" >&2
+        status=1
+    fi
+done
 mkdir -p "$XDG_DATA_HOME/retroZ/retroZ/system"
-cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$XDG_DATA_HOME/retroZ/retroZ/system/"
-for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x sega-cd.cue; do
+cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$WORK/roms/pce-cd-system/syscard3.pce" \
+    "$XDG_DATA_HOME/retroZ/retroZ/system/"
+for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x \
+    sega-cd.cue loop.pce loop.sgx pce-cd.cue; do
     case "$rom" in
         loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
         loop.32x) core=picodrive ;;
+        loop.pce|loop.sgx|pce-cd.cue) core=mednafen_pce ;;
         *) core='[a-z0-9_]+' ;;
     esac
     log="$WORK/${rom}.log"

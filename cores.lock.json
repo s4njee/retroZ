@@ -120,6 +120,18 @@
       "files": {
         "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa"
       }
+    },
+    {
+      "name": "mednafen_pce",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-pce-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-pce-libretro/9a301c0773c53702a882bbaa42ee9cbc6d523787/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "61b2df2421c6a6dcc0f3497a7967fe20cf0efe47be73709fa60492c6461d5b71"
+      }
     }
   ]
 }

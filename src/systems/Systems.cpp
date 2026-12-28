@@ -68,6 +68,12 @@ const std::vector<System>& table() {
          {"cue", "chd", "iso", "bin", "m3u"},
          {"genesis_plus_gx"}},
         {SystemId::Sega32X, "Sega 32X", "32x", {"32x", "bin"}, {"picodrive"}},
+        {SystemId::PCE, "PC Engine / TurboGrafx-16", "pce", {"pce", "sgx"}, {"mednafen_pce"}},
+        {SystemId::PCECD,
+         "PC Engine CD / TurboGrafx-CD",
+         "pcecd",
+         {"cue", "chd", "iso"},
+         {"mednafen_pce"}},
     };
     return systems;
 }
@@ -384,18 +390,26 @@ Identified identify(std::string_view extension, const ReadAt& read) {
     if (extension == "bin" || candidates.size() < 2)
         return {systemFor(extension, header), {}, region};
     const System* found = recognize(candidates, extension, header);
-    if (extension != "iso" && extension != "chd") {
+    if (extension != "iso" && extension != "chd" && extension != "cue") {
         return {found ? found : candidates.front(), {}, region};
     }
     // A PSP disc may show itself only by the files in its root directory.
-    if (!found || found->id == SystemId::PSX) {
+    const auto psp = std::ranges::find(candidates, SystemId::PSP, &System::id);
+    if (psp != candidates.end() && (!found || found->id == SystemId::PSX)) {
         if (const auto root = isoRoot(header)) {
             std::vector<std::uint8_t> directory(root->size);
             directory.resize(read(root->offset, directory));
-            if (pspIsoDirectory(directory)) found = forId(SystemId::PSP);
+            if (pspIsoDirectory(directory)) found = *psp;
         }
     }
     if (found) return {found, {}, region};
+    // PC Engine CDs don't have a reliable signature. Guess PC Engine only when we read
+    // a data sector. A missing cue track keeps its old PlayStation default.
+    if (extension == "cue" && header.empty()) return {candidates.front(), {}, region};
+    const auto pce = std::ranges::find(candidates, SystemId::PCECD, &System::id);
+    if (header.size() >= kDiscSector && pce != candidates.end()) {
+        std::rotate(candidates.begin(), pce, pce + 1);
+    }
     const System* first = candidates.front();
     return {first, std::move(candidates), region};
 }
@@ -564,7 +578,8 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
         return "NON-COMMERCIAL";
     if (libraryName == "bsnes") return "GPLV3";
     if (libraryName == "Mesen") return "GPLV3";
-    if (libraryName == "FCEUmm" || libraryName == "Gambatte") return "GPLV2";
+    if (libraryName == "FCEUmm" || libraryName == "Gambatte" || libraryName == "Beetle PCE")
+        return "GPLV2";
     if (libraryName == "SameBoy") return "MIT";
     if (libraryName == "mGBA") return "MPLV2";
     if (libraryName == "melonDS DS") return "GPLV3";

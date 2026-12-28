@@ -1018,7 +1018,7 @@ TEST_CASE("DISC SYSTEM loads a disc as the system the player picks") {
     h.g.openWindow(WindowId::Load);
     const std::filesystem::path disc = "/games/Disc.chd";
     const auto choices = retroz::systems::identifyFile("missing.chd", "chd").choices;
-    REQUIRE(choices.size() == 3);
+    REQUIRE(choices.size() == 4);
 
     // The keyboard. A game that doesn't load leaves the Load window open.
     h.host.loadResult = false;
@@ -1026,10 +1026,12 @@ TEST_CASE("DISC SYSTEM loads a disc as the system the player picks") {
     REQUIRE(h.g.isOpen(WindowId::DiscSystem));
     h.g.key(GuiKey::Up);
     h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
     h.g.key(GuiKey::Down); // stays on the last
     h.g.key(GuiKey::Enter);
     REQUIRE(h.host.discLoads.size() == 1);
-    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::SegaCD});
+    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::PCECD});
     CHECK(h.g.windows() == std::vector{WindowId::Load});
     CHECK(h.settings.recent.games[0].empty());
 

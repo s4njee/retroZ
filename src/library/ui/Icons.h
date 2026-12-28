@@ -40,6 +40,8 @@ enum class Icon : std::uint8_t {
     GameGear,
     SegaCd,
     Sega32x,
+    PcEngine,
+    PcEngineCd,
     Cartridge, // any other
     Count
 };

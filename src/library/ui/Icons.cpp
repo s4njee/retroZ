@@ -56,6 +56,10 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     "M12 3a9 9 0 0 1 0 18a9 9 0 0 1 0-18M12 9.5a2.5 2.5 0 0 1 0 5a2.5 2.5 0 0 1 0-5",
     // 32X: the unit that sits in the cartridge slot
     "M8 4h8v5H8zM4 9h16v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM9 17v3h6v-3",
+    // PC Engine: a HuCard and the console slot
+    "M5 12H3v7h18v-7h-2M7 15h10M8 4h8v8H8zM10.5 7h3",
+    // PC Engine CD: a disc with the drive below it
+    "M5 15l-2 3v3h18v-3l-2-3M12 3a6 6 0 0 1 0 12a6 6 0 0 1 0-12M12 8v2M16 18h2",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

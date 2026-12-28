@@ -20,7 +20,7 @@ namespace {
 // optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
 // without one). Firmware dumps differ from console to console, so any firmware.bin counts as
 // found; so does any IPL, since there are several revisions of each.
-constexpr std::array<BiosFile, 21> kManifest{{
+constexpr std::array<BiosFile, 22> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -42,6 +42,7 @@ constexpr std::array<BiosFile, 21> kManifest{{
     {SystemId::SegaCD, "bios_CD_U.bin", "USA", "854b9150240a198070150e4566ae1290", true},
     {SystemId::SegaCD, "bios_CD_E.bin", "EUROPE", "e66fa1dc5820d254611fdcdba0662372", true},
     {SystemId::SegaCD, "bios_CD_J.bin", "JAPAN", "278a9397d192149e84e820ac621a8edd", true},
+    {SystemId::PCECD, "syscard3.pce", "CD", "38179df8f4ac870017db21ebcbf53114", true},
 }};
 
 bool requiredFor(const BiosFile& bios, SystemId system, std::optional<SegaCdRegion> cdRegion) {
@@ -68,10 +69,13 @@ std::string upper(std::string_view s) {
     return out;
 }
 
+bool exactBiosName(SystemId system) {
+    return system == SystemId::SegaCD || system == SystemId::PCECD;
+}
+
 fs::path installedBios(const fs::path& dir, const BiosFile& bios) {
-    // Genesis Plus GX opens these names verbatim. On a case-sensitive filesystem an
-    // incorrectly capitalized filename would pass the generic check and fail at launch.
-    if (bios.system != SystemId::SegaCD) return findBiosFile(dir, bios.file);
+    // Genesis Plus GX and Beetle PCE open these names verbatim.
+    if (!exactBiosName(bios.system)) return findBiosFile(dir, bios.file);
     std::error_code ec;
     auto path = dir / bios.file;
     return fs::is_regular_file(path, ec) ? path : fs::path{};
@@ -161,7 +165,7 @@ std::string missingBiosMessage(const fs::path& dir, SystemId system,
     for (const auto& bios : kManifest) {
         if (!requiredFor(bios, system, cdRegion)) continue;
         if (!names.empty()) names += ", ";
-        names += (system == SystemId::SegaCD ? std::string(bios.file) : upper(bios.file)) + " (" +
+        names += (exactBiosName(system) ? std::string(bios.file) : upper(bios.file)) + " (" +
                  std::string(bios.region) + ")";
         ++count;
     }

@@ -233,6 +233,9 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         subsystem = *found;
     }
     const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+        // Beetle PCE's pinned build ignores the extension with a data buffer and then
+        // treats SuperGrafx cartridges as ordinary HuCards.
+        if (ext == "sgx" && info.name == "Beetle PCE") return true;
         return overriddenFullpath(contentOverrides_, ext).value_or(info.needFullpath);
     };
     error = special ? openSubsystemContent(subsystem, contentPaths)

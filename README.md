@@ -5,7 +5,7 @@
 # retroZ
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X behind the blue ZSNES GUI. Switch games open separately in Eden.
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine and PC Engine CD behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -116,10 +116,12 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Game Gear | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
 | Sega CD / Mega-CD | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
 | Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
+| PC Engine / TurboGrafx-16, SuperGrafx | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
+| PC Engine CD / TurboGrafx-CD | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
 
-Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If a disc image doesn't show which system it is for, retroZ asks, and remembers the answer for that file ([changing it](docs/config.md#games)).
+Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If retroZ can read the data track but can't identify the disc, it offers PC Engine CD first in the system chooser and remembers your answer ([changing it](docs/config.md#games)).
 
-Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside a Sega CD or PlayStation cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
+Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside their cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
 
 ### Bundled cores and licenses
 
@@ -130,6 +132,7 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | snes9x | Snes9x license (non-commercial) | [libretro/snes9x](https://github.com/libretro/snes9x) |
 | genesis_plus_gx | Genesis Plus GX license (non-commercial) | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
 | picodrive | PicoDrive license (non-commercial) | [libretro/picodrive](https://github.com/libretro/picodrive) |
+| mednafen_pce | GPL-2.0 | [libretro/beetle-pce-libretro](https://github.com/libretro/beetle-pce-libretro) |
 | mesen | GPL-3.0 | [libretro/Mesen](https://github.com/libretro/Mesen) |
 | gambatte | GPL-2.0 | [libretro/gambatte-libretro](https://github.com/libretro/gambatte-libretro) |
 | mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |
@@ -150,7 +153,7 @@ So a core you install yourself always wins over a bundled one. `--core NAME|PATH
 
 ### Linux (AppImage)
 
-One file, with the six cores above built in. It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch/CachyOS (CI runs it on each of them), and needs no installation and no `libfuse2`.
+One file with bundled cores. It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch/CachyOS (CI runs it on each of them), and needs no installation and no `libfuse2`.
 
 ```bash
 curl -LO https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage

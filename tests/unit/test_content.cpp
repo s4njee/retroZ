@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +122,47 @@ TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
     CHECK(content.corePath == game);
     CHECK(content.data.empty());
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
+}
+
+TEST_CASE("PC Engine CD retains the chooser for an unclaimed CHD in an archive") {
+    using enum retroz::systems::SystemId;
+    TempDir dir;
+    const auto iso = retroz::test::makeIso(retroz::test::DiscKind::Unknown);
+    const auto chd = retroz::test::makeCdChd(iso, "cdzl");
+    const auto zip = dir / "disc.zip";
+    REQUIRE(
+        retroz::file::writeAtomic(zip, makeZip({{"game.chd", {chd.begin(), chd.end()}}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == PCECD);
+    REQUIRE(selection.choices.size() == 4);
+    CHECK(selection.choices.front()->id == PCECD);
+}
+
+TEST_CASE("a bare PC Engine CD ISO gets a cue with the track's sector format") {
+    TempDir dir;
+    const auto rom = dir / "disc with spaces.iso";
+    emu::Content opened;
+    for (const std::uint8_t mode : {std::uint8_t{1}, std::uint8_t{2}}) {
+        std::vector<std::uint8_t> raw(2352 * 20);
+        std::fill_n(raw.begin() + 1, 10, std::uint8_t{0xFF});
+        raw[15] = mode;
+        REQUIRE(retroz::file::writeAtomic(rom, raw).empty());
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(rom, selection).empty());
+        REQUIRE(emu::openContent(
+                    rom, [](std::string_view ext) { return ext == "cue"; }, true, dir.path(),
+                    opened, &selection)
+                    .empty());
+        REQUIRE(opened.extension == "cue");
+        const auto cue = retroz::file::readAll(opened.corePath);
+        REQUIRE(cue);
+        const std::string text(cue->begin(), cue->end());
+        CHECK(text.find(std::format("MODE{}/2352", mode)) != std::string::npos);
+        CHECK(text.find("disc with spaces.iso\"") != std::string::npos);
+    }
+    emu::releaseContent(opened);
 }
 
 TEST_CASE("plain files are read into memory") {

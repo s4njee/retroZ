@@ -18,6 +18,7 @@ mkdir -p "$data/system"
 codesign --verify --deep --strict "$app"
 python3 "$source_dir/tools/make-test-roms.py" "$work/roms" >/dev/null
 if [[ -d "$work/roms/sega-cd-system" ]]; then cp "$work/roms/sega-cd-system/"* "$data/system/"; fi
+cp "$work/roms/pce-cd-system/syscard3.pce" "$data/system/"
 retroz="$app/Contents/MacOS/retroz"
 "$retroz" --version
 
@@ -30,7 +31,8 @@ fail() {
 log="$work/log"
 for test in snes9x:loop.sfc mesen:loop.nes gambatte:loop.gb mgba:loop.gba melondsds:loop.nds \
     genesis_plus_gx:loop.md genesis_plus_gx:loop.sms genesis_plus_gx:loop.gg \
-    genesis_plus_gx:sega-cd.cue picodrive:loop.32x; do
+    genesis_plus_gx:sega-cd.cue picodrive:loop.32x \
+    mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue; do
     core="$app/Contents/PlugIns/cores/${test%%:*}_libretro.dylib"
     rom=${test#*:}
     if [[ ! -f "$core" ]]; then

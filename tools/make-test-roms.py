@@ -6,8 +6,8 @@ Usage:
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
 loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
-loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD and 32X.
-The Sega CD image pairs with an original test boot ROM under sega-cd-system/.
+loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD, 32X, PC Engine,
+and SuperGrafx. The CD images pair with original test boot ROMs in their own system folders.
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
 they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
@@ -305,6 +305,55 @@ def switch():
     return bytes(rom)
 
 
+def pc_engine(cd=False):
+    """HuC6280 program that records two pad scans, a RAM bank, and a battery byte."""
+    rom = bytearray(8 * 1024)
+    code = bytearray.fromhex("78 D8 D4 A2 FF 9A")  # SEI, CLD, CSH, LDX #$FF, TXS
+    code += bytes.fromhex("A9 FF 53 01 A9 F8 53 02")  # MPR0 = I/O, MPR1 = work RAM
+
+    def store(address, value):
+        code.extend(bytes((0xA9, value, 0x8D)) + struct.pack("<H", address))
+
+    # Write a color for the backdrop without enabling sprites or tile layers.
+    for palette in (0, 0x100):
+        store(0x0402, palette & 0xFF)
+        store(0x0403, palette >> 8)
+        store(0x0404, 0xC0 if cd else 0x38)
+        store(0x0405, 0)
+    code += bytes.fromhex("A9 F9 53 04")  # MPR2: a distinct second WRAM bank on SuperGrafx
+    store(0x4000, 0x67)
+    code += bytes.fromhex("A9 F7 53 04")  # MPR2 = battery RAM
+    if cd:
+        store(0x1807, 0x80)  # enable CD backup RAM
+    code += bytes.fromhex("AD 08 40 C9 A5 F0 05")  # preserve a previously saved marker
+    store(0x4008, 0x5A)
+    code += bytes.fromhex("AD 08 40 8D 42 20")  # copy the battery byte to WRAM
+    code += bytes.fromhex("AD 00 10 29 80 8D 40 20")  # bit 7 is clear with a CD unit
+    store(0x2041, 0x43 if cd else 0x48)
+
+    loop = 0xE000 + len(code)
+    # CLR resets the multitap counter; lowering it while SEL stays high switches banks
+    # on a six-button pad. Record all five slots, first III–VI and then I, II, Select, Run.
+    for bank in (0x2015, 0x2010):
+        store(0x1000, 3)
+        store(0x1000, 1)
+        for port in range(5):
+            store(0x1000, 0)
+            code += bytes.fromhex("AD 00 10 29 0F 8D") + struct.pack("<H", bank + port)
+            store(0x1000, 1)
+    code += bytes.fromhex("EE 20 20")  # INC $2020, exercised by save/restore
+    code += bytes((0x4C,)) + struct.pack("<H", loop)
+    rom[:len(code)] = code
+    struct.pack_into("<H", rom, 0x1FFE, 0xE000)
+    return bytes(rom)
+
+
+def pc_engine_cd():
+    disc = bytearray(32 * 2048)
+    disc[:15] = b"retroZ CD probe"
+    return bytes(disc)
+
+
 def main():
     timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
     if len(sys.argv) != 2 and not timing_switch:
@@ -316,7 +365,8 @@ def main():
                        ("loop.gba", gba()), ("loop.nds", nds()),
                        ("loop.md", sega16()), ("loop.sms", sega8(False)),
                        ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),
-                       ("sega-cd.iso", sega_cd()),
+                       ("sega-cd.iso", sega_cd()), ("loop.pce", pc_engine()),
+                       ("loop.sgx", pc_engine()), ("pce-cd.iso", pc_engine_cd()),
                        ("loop.dol", gamecube(timing_switch)), ("wii-loop.elf", wii(timing_switch)),
                        ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
@@ -325,6 +375,12 @@ def main():
     (test_bios / "bios_CD_U.bin").write_bytes(sega16(b"SEGA MEGA CD", battery=False))
     (out / "sega-cd.cue").write_text(
         'FILE "sega-cd.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n',
+        encoding="ascii")
+    pce_bios = out / "pce-cd-system"
+    pce_bios.mkdir(exist_ok=True)
+    (pce_bios / "syscard3.pce").write_bytes(pc_engine(cd=True))
+    (out / "pce-cd.cue").write_text(
+        'FILE "pce-cd.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n',
         encoding="ascii")
 
 

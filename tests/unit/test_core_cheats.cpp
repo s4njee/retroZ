@@ -15,6 +15,7 @@
 //
 // The DS has no Game Genie; its ROM's code runs from RAM. PlayStation and N64 need a BIOS or
 // boot code that can't be written here; docs/cheats.md has their manual checklist.
+#include "DiscFixture.h"
 #include "TestUtil.h"
 #include "emu/CheatCodes.h"
 #include "emu/Cheats.h"
@@ -530,6 +531,109 @@ TEST_CASE("bundled cores: Sega test ROMs exercise cheats, states, rewind and bat
                 CHECK(read(0x40) == 0xa5);
                 session.unload();
             }
+        }
+    }
+}
+
+TEST_CASE("bundled cores: PC Engine media, five pads and battery RAM") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_PCE_TEST_ROMS");
+    if (!cores || !*cores || !roms || !*roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_PCE_TEST_ROMS to run with Beetle PCE");
+        return;
+    }
+    const auto core = findCore(cores, "mednafen_pce");
+    REQUIRE_FALSE(core.empty());
+    const fs::path fixtures = roms;
+
+    struct Pads final : emu::InputSource {
+        static constexpr unsigned button(unsigned id) { return 1u << id; }
+        std::array<unsigned, 5> pressed{
+            button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_Y),
+            button(RETRO_DEVICE_ID_JOYPAD_B) | button(RETRO_DEVICE_ID_JOYPAD_X),
+            button(RETRO_DEVICE_ID_JOYPAD_START) | button(RETRO_DEVICE_ID_JOYPAD_L),
+            button(RETRO_DEVICE_ID_JOYPAD_SELECT) | button(RETRO_DEVICE_ID_JOYPAD_R),
+            button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) |
+                button(RETRO_DEVICE_ID_JOYPAD_Y) | button(RETRO_DEVICE_ID_JOYPAD_R),
+        };
+        void poll() override {}
+        std::int16_t state(unsigned port, unsigned device, unsigned index,
+                           unsigned id) const override {
+            if (port >= pressed.size() || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+            if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<std::int16_t>(pressed[port]);
+            return id < 16 && (pressed[port] & button(id)) != 0 ? 1 : 0;
+        }
+    } pads;
+
+    struct Game {
+        const char* name;
+        SystemId system;
+    };
+    constexpr Game games[]{
+        {"loop.pce", SystemId::PCE},     {"loop.sgx", SystemId::PCE},
+        {"pce-cd.cue", SystemId::PCECD}, {"pce-cd.iso", SystemId::PCECD},
+        {"pce-cd.chd", SystemId::PCECD},
+    };
+    for (const auto& game : games) {
+        SUBCASE(game.name) {
+            TempDir tmp;
+            CAPTURE(game.name);
+            auto path = fixtures / game.name;
+            if (path.extension() == ".chd") {
+                const auto sectors = retroz::file::readAll(fixtures / "pce-cd.iso");
+                REQUIRE(sectors);
+                const auto image = retroz::test::makeChd(
+                    retroz::test::frameSectors(*sectors, 0, 2448 - 2048),
+                    {"cdzl",
+                     2448,
+                     4 * 2448,
+                     {"TRACK:1 TYPE:MODE1 SUBTYPE:NONE FRAMES:32 PREGAP:0 PGTYPE:MODE1 "
+                      "PGSUB:RW POSTGAP:0"}});
+                path = tmp / game.name;
+                REQUIRE(retroz::file::writeAtomic(path, image).empty());
+            }
+            emu::ContentSelection selection;
+            REQUIRE(emu::detectContent(path, selection).empty());
+            REQUIRE(selection.system);
+            CHECK(selection.system->id == game.system);
+            emu::Session session{{tmp / "save", fixtures / "pce-cd-system", tmp / "work"}};
+            session.setOptionOverride("pce_multitap", "enabled");
+            for (const int player : {1, 3, 5}) {
+                session.setOptionOverride(std::format("pce_default_joypad_type_p{}", player),
+                                          "6 Buttons");
+            }
+            session.setInput(&pads);
+            REQUIRE(session.load(core, path, &selection).empty());
+            CHECK(session.devicePorts() == 5);
+            run(session, 3);
+
+            const auto ram = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+            REQUIRE(ram.size() > 0x42);
+            CHECK(ram[0x40] == (game.system == SystemId::PCECD ? 0 : 0x80));
+            CHECK(ram[0x41] == (game.system == SystemId::PCECD ? 0x43 : 0x48));
+            CHECK(ram[0x42] == 0x5A);
+            if (path.extension() == ".sgx") {
+                REQUIRE(ram.size() > 0x2000);
+                CHECK(ram[0x2000] == 0x67);
+            }
+            constexpr std::array<std::uint8_t, 5> basic{14, 13, 7, 11, 12};
+            constexpr std::array<std::uint8_t, 5> extra{14, 13, 11, 11, 6};
+            CHECK(std::ranges::equal(ram.subspan(0x10, basic.size()), basic));
+            CHECK(std::ranges::equal(ram.subspan(0x15, extra.size()), extra));
+
+            std::vector<std::uint8_t> state;
+            REQUIRE(session.serializeState(state).empty());
+            ram[0x20] = 0;
+            const auto battery = session.memory(RETRO_MEMORY_SAVE_RAM);
+            REQUIRE(battery.size() > 8);
+            battery[8] = 0xA5;
+            REQUIRE(session.unserializeState(state, true).empty());
+            CHECK(battery[8] == 0xA5);
+            REQUIRE(session.saveSram().empty());
+            session.unload();
+            REQUIRE(session.load(core, path, &selection).empty());
+            run(session, 3);
+            CHECK(session.memory(RETRO_MEMORY_SYSTEM_RAM)[0x42] == 0xA5);
         }
     }
 }
