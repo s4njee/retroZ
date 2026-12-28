@@ -49,7 +49,7 @@ Left to do:
       program has run.
 - [ ] Pin the core in `cores.lock.json` once libretro has a stable build of it, and bundle it
       with MoltenVK and libusb.
-- [ ] Try it on Linux and Windows. retroZ has Vulkan only on macOS ([X13](#x13--vulkan-rendering)).
+- [ ] Try it on Linux and Windows. X13 verified Vulkan core readback on Linux; Dolphin and Cemu still need their own platform runs.
 
 ## What every new system needs
 
@@ -426,12 +426,19 @@ plan.md §6 and risk 1 (macOS dropping OpenGL) both point here, and the Dolphin 
 first stories for `RETRO_HW_CONTEXT_VULKAN`. This epic is what remains after Dolphin's.
 
 **SX13.1** As a player, I want accurate N64 graphics and a future-proof macOS build.
-- [ ] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on
+- [x] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on
       macOS), chosen at startup, with OpenGL kept as the fallback.
-- [ ] ParaLLEl-RDP for the N64 in Mupen64Plus-Next, offered as a CORE OPTS choice.
-- [ ] librashader's Vulkan runtime for shader presets, so `.slangp` presets work on both.
-- [ ] The golden images and the Mesa GL tests gain a Vulkan run on lavapipe in CI.
-- [ ] `docs/hw-render.md` describes both paths.
+- [x] ParaLLEl-RDP for the N64 in Mupen64Plus-Next, offered as a CORE OPTS choice.
+- [x] librashader's Vulkan runtime for shader presets, so `.slangp` presets work on both.
+- [x] The golden images and the Mesa GL tests gain a Vulkan run on lavapipe in CI.
+- [x] `docs/hw-render.md` describes both paths.
+
+Apple Silicon passed 17 CTest tests with MoltenVK and the pinned OpenGL/Vulkan
+librashader runtime. Native Linux ARM64 passed the OpenGL and Vulkan suites on Mesa
+llvmpipe/lavapipe, including the existing GUI and library golden images. Both platforms
+ran the original N64 program for 120 frames through ParaLLEl-RDP and produced
+`d57113ba479e9a5f`. The Linux run used the ARM64 core built from the pinned source.
+Native Windows Vulkan and physical GPU performance still need device testing.
 
 ## X14 — Netplay
 

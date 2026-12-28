@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the optional GPL-compatible MPL-2.0 librashader OpenGL shared library for Linux or
+# Build the optional GPL-compatible MPL-2.0 librashader shared library for Linux or
 # macOS. On Linux, run it on your oldest deployment distribution when packaging. The regular retroZ build
 # does not use this script or need Rust.
 set -euo pipefail
@@ -28,7 +28,7 @@ if [[ $(uname -s) == Darwin ]]; then
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.3}
 fi
 cargo build --manifest-path "$src/Cargo.toml" --locked --release -p librashader-capi \
-    --no-default-features --features runtime-opengl
+    --no-default-features --features runtime-opengl,runtime-vulkan
 install -m755 "$CARGO_TARGET_DIR/release/liblibrashader_capi.$extension" \
     "$output/librashader.$extension"
 # Cargo names a macOS library after the folder it was built in.

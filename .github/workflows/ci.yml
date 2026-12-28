@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y $LINUX_SDL_DEPS xvfb mesa-utils libgl1-mesa-dri
+          sudo apt-get install -y $LINUX_SDL_DEPS xvfb mesa-utils libgl1-mesa-dri mesa-vulkan-drivers
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -142,6 +142,17 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/tests/retroz_gl_tests
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 60 --verbose
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 120 --verbose --hash --save-dir $B/smoke-saves --core $B/tests/cores/retroz_testcore.so tests/data/sample.rztest
+
+      - name: Vulkan renderer and golden images (Xvfb + Mesa lavapipe)
+        if: matrix.smoke
+        run: |
+          B=./build/${{ matrix.preset }}
+          export SDL_VIDEODRIVER=x11
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          xvfb-run -a -s "-screen 0 1920x1200x24" "$B/tests/retroz_vulkan_tests"
+          xvfb-run -a "$B/retroz" --renderer vulkan --frames 60 --verbose |& tee "$B/vulkan-smoke.log"
+          grep -F 'Presentation: Vulkan' "$B/vulkan-smoke.log"
 
       - name: Upload binary
         uses: actions/upload-artifact@v4

@@ -118,6 +118,7 @@ void visit(S& s, V&& v) {
     v.boolean("video", "keep_4_3", vi.keep43);
     v.boolean("video", "integer_scale", vi.integerScale);
     v.boolean("video", "arcade_portrait_window", vi.arcadePortraitWindow);
+    v.boolean("video", "vulkan_presenter", vi.vulkanPresenter);
     v.enumeration("video", "filter", vi.effects.filter, 0, static_cast<int>(video::Filter::Ntsc));
     v.enumeration("video", "scanlines", vi.effects.scanlines, 0,
                   static_cast<int>(video::Scanlines::Half));

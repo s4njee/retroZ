@@ -21,6 +21,7 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 | `bilinear` | `0` | `1` enables bilinear final scaling. NTSC uses nearest-neighbor final scaling |
 | `gamma` | `0` | `0`–`15`. Rebind the gamma shortcuts in MISC → MISC KEYS |
 | `shader_preset` | empty | Global path to a RetroArch `.slangp` file. Set it in VIDEO → SHADER |
+| `vulkan_presenter` | `0` | Start with the Vulkan window renderer and fall back to OpenGL if it cannot initialize. |
 
 `[gui] filtered_gui` defaults to `1`. Set it to `0` or clear FILTERED GUI to keep the pause menu's pixels sharp with game filters enabled. In-game messages, snapshots and state thumbnails use their original pixels.
 

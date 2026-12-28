@@ -178,6 +178,8 @@ add_library(retroz_lib STATIC
     src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
     src/video/VulkanCore.cpp
+    src/video/VulkanPost.cpp
+    src/video/VulkanPresenter.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"

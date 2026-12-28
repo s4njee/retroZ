@@ -18,6 +18,7 @@
 #include "libretro/CoreOptions.h"
 #include "platform/ExternalLauncher.h"
 #include "platform/Platform.h"
+#include "platform/SharedSurface.h"
 #include "systems/Bios.h"
 #include "systems/DiscImage.h"
 #include "systems/Systems.h"
@@ -29,6 +30,8 @@
 #include "video/Presenter.h"
 #include "video/ShaderPreset.h"
 #include "video/Viewport.h"
+#include "video/VulkanPresenter.h"
+#include "video/VulkanPost.h"
 
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
@@ -96,6 +99,7 @@ const std::string& externalPath(platform::EmulatorId id, const config::Settings:
 struct SdlSession {
     bool sdlInitialized = false;
     SDL_Window* window = nullptr;
+    SDL_Window* auxiliaryGl = nullptr;
     SDL_GLContext glContext = nullptr;
 
     SdlSession() = default;
@@ -104,6 +108,7 @@ struct SdlSession {
 
     ~SdlSession() {
         if (glContext) SDL_GL_DestroyContext(glContext);
+        if (auxiliaryGl) SDL_DestroyWindow(auxiliaryGl);
         if (window) SDL_DestroyWindow(window);
         if (sdlInitialized) SDL_Quit();
     }
@@ -837,6 +842,8 @@ int App::runWindowed() {
 
     // --- SDL -------------------------------------------------------------------------------
     SdlSession sdl;
+    std::unique_ptr<video::VulkanPresenter> vulkan;
+    std::unique_ptr<video::VulkanPost> vulkanPost;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         showError(options_, std::string("Could not initialize SDL: ") + SDL_GetError());
         return 1;
@@ -866,10 +873,34 @@ int App::runWindowed() {
         startWidth = 1280;
         startHeight = 800;
     }
-    sdl.window =
-        SDL_CreateWindow(kAppName, startWidth, startHeight,
-                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-                             (startMode.scale == 0 ? SDL_WINDOW_FULLSCREEN : 0));
+    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                  (startMode.scale == 0 ? SDL_WINDOW_FULLSCREEN : 0);
+    if (options_.vulkanPresenter.value_or(settings.video.vulkanPresenter)) {
+        if (platform::currentOs() == platform::Os::MacOS && !SDL_GetHint(SDL_HINT_VULKAN_LIBRARY)) {
+            for (const auto& candidate : platform::vulkanLibraries()) {
+                std::error_code ec;
+                if (!fs::is_regular_file(candidate, ec)) continue;
+                SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, platform::pathToUtf8(candidate).c_str());
+                break;
+            }
+        }
+        sdl.window = SDL_CreateWindow(kAppName, startWidth, startHeight, flags | SDL_WINDOW_VULKAN);
+        if (sdl.window) vulkan = std::make_unique<video::VulkanPresenter>(sdl.window);
+        if (vulkan && vulkan->ok())
+            vulkanPost = std::make_unique<video::VulkanPost>(vulkan->renderer());
+        if (!vulkanPost || !vulkanPost->ok()) {
+            log::warn("Vulkan presentation is unavailable: {}. Starting with OpenGL.", SDL_GetError());
+            vulkanPost.reset();
+            vulkan.reset();
+            if (sdl.window) SDL_DestroyWindow(sdl.window);
+            sdl.window = nullptr;
+        } else {
+            log::info("Presentation: Vulkan");
+        }
+    }
+    if (!sdl.window) {
+        sdl.window = SDL_CreateWindow(kAppName, startWidth, startHeight, flags | SDL_WINDOW_OPENGL);
+    }
     if (!sdl.window) {
         showError(options_, std::string("Could not create window: ") + SDL_GetError());
         return 1;
@@ -883,45 +914,45 @@ int App::runWindowed() {
                    (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0,
                    settings.video.integerScale);
     }
-    sdl.glContext = SDL_GL_CreateContext(sdl.window);
-    if (!sdl.glContext) {
-        showError(options_,
-                  std::string("Could not create an OpenGL 3.3 core context: ") + SDL_GetError());
-        return 1;
+    if (vulkan) {
+        sdl.auxiliaryGl = SDL_CreateWindow(kAppName, 32, 32, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     }
-    const int glVersion = gladLoadGL([](const char* name) {
-        return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
-    });
-    if (glVersion == 0) {
-        showError(options_, "Could not load OpenGL functions");
-        return 1;
+    auto* glWindow = vulkan ? sdl.auxiliaryGl : sdl.window;
+    if (glWindow) sdl.glContext = SDL_GL_CreateContext(glWindow);
+    int glVersion = 0;
+    if (sdl.glContext) {
+        glVersion = gladLoadGL([](const char* name) {
+            return reinterpret_cast<GLADapiproc>(SDL_GL_GetProcAddress(name));
+        });
     }
-    log::info("OpenGL {} ({}, {})", glString(GL_VERSION), glString(GL_RENDERER),
-              glString(GL_VENDOR));
-    // Without a driver, Windows hands out OpenGL 1.1 when asked for 3.3; nothing would draw.
-    if (GLAD_VERSION_MAJOR(glVersion) * 10 + GLAD_VERSION_MINOR(glVersion) < 33) {
-        showError(options_,
-                  std::format("retroZ needs OpenGL 3.3, but this system offers {}.{}. "
-                              "Install or update the graphics driver.",
-                              GLAD_VERSION_MAJOR(glVersion), GLAD_VERSION_MINOR(glVersion)));
+    // Without a driver, Windows can return OpenGL 1.1 despite the requested version.
+    const bool glReady = GLAD_VERSION_MAJOR(glVersion) * 10 + GLAD_VERSION_MINOR(glVersion) >= 33;
+    if (glReady) {
+        log::info("OpenGL {} ({}, {})", glString(GL_VERSION), glString(GL_RENDERER),
+                  glString(GL_VENDOR));
+    } else if (vulkan) {
+        log::info("OpenGL 3.3 unavailable. Vulkan presentation will run software-rendering cores.");
+    } else {
+        showError(options_, std::format("retroZ needs OpenGL 3.3. Could not start an OpenGL context: {}",
+                                        SDL_GetError()));
         return 1;
     }
 
     // --- Subsystems ------------------------------------------------------------------------
-    video::Presenter presenter;       // the game
-    video::Presenter guiPresenter;    // the ZSNES GUI
-    video::Presenter osdPresenter;    // messages, FPS, clock and the slot picker over the game
-    video::Presenter chromePresenter; // a high-resolution GUI theme, over the GUI backdrop, or
-                                      // the library
-    if (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok() || !chromePresenter.ok()) {
+    video::Presenter presenter(!vulkan);       // the game
+    video::Presenter guiPresenter(!vulkan);    // the ZSNES GUI
+    video::Presenter osdPresenter(!vulkan);    // messages, FPS, clock and the slot picker
+    video::Presenter chromePresenter(!vulkan); // high-resolution themes and the library
+    if (!vulkan && (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok() ||
+                    !chromePresenter.ok())) {
         showError(options_, "Could not set up the video renderer");
         return 1;
     }
-    video::FilterPipeline filters;
-    video::ShaderPreset shader(dataDir_);
+    video::FilterPipeline filters(!vulkan);
+    video::ShaderPreset shader(dataDir_, vulkanPost.get());
     // Hardware-rendering cores (PSX, N64) draw in a GL context of their own (video/HwRenderer).
     // Declared before the session, so the session unloads its core first.
-    video::HwRenderer hw(sdl.window, sdl.glContext);
+    video::HwRenderer hw(glReady ? glWindow : nullptr, glReady ? sdl.glContext : nullptr);
     audio::AudioOutput audio;
     input::InputManager input;
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
@@ -985,10 +1016,10 @@ int App::runWindowed() {
         const bool match =
             settings.video.vsync && !vsyncWrong && shouldSyncToVsync(displayHz, coreFps);
         const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;
-        const bool adaptive = settings.video.vsync && fullscreen && settings.video.adaptiveSync &&
+        const bool adaptive = !vulkan && settings.video.vsync && fullscreen && settings.video.adaptiveSync &&
                               (match || displayHz >= coreFps) && SDL_GL_SetSwapInterval(-1);
-        vsync = match && (adaptive || SDL_GL_SetSwapInterval(1));
-        if (!vsync && !adaptive && !SDL_GL_SetSwapInterval(0)) {
+        vsync = match && (vulkan ? vulkan->vsync(true) : adaptive || SDL_GL_SetSwapInterval(1));
+        if (!vsync && !adaptive && !(vulkan ? vulkan->vsync(false) : SDL_GL_SetSwapInterval(0))) {
             log::warn("Could not set swap interval: {}", SDL_GetError());
         }
         syncMode = adaptive ? (vsync ? "adaptive VSync" : "adaptive VSync + timer")
@@ -1065,6 +1096,7 @@ int App::runWindowed() {
     };
 
     std::uint64_t backdropShaderRevision = 0;
+    std::uint64_t guiPhase = 0;
 
     // Shows the GUI over the current game (or the plain backdrop), as ZSNES's StartGUI did.
     auto showGui = [&] {
@@ -1114,6 +1146,7 @@ int App::runWindowed() {
     std::vector<std::int16_t> dumpAudio;
     std::optional<video::Presenter> dumpPresenter;
     std::optional<video::FilterPipeline> dumpFilters;
+    std::optional<video::VulkanPost> dumpPost;
     std::optional<video::ShaderPreset> dumpShader;
     std::function<std::string()> prepareDumpEffects;
     const auto stopDump = [&] {
@@ -1126,6 +1159,7 @@ int App::runWindowed() {
         dumpPath.clear();
         dumpAudio.clear();
         dumpShader.reset();
+        dumpPost.reset();
         dumpFilters.reset();
         dumpPresenter.reset();
         dumpFromMovie = false;
@@ -1640,6 +1674,7 @@ int App::runWindowed() {
                 }
             } else {
                 dumpShader.reset();
+                dumpPost.reset();
                 dumpFilters.reset();
                 dumpPresenter.reset();
             }
@@ -1954,13 +1989,18 @@ int App::runWindowed() {
         }
     };
     prepareDumpEffects = [&]() -> std::string {
-        dumpPresenter.emplace();
-        if (!dumpPresenter->ok()) return "COULD NOT START VIDEO FILTERS FOR DUMPING.";
+        if (vulkan) {
+            dumpPost.emplace(vulkan->renderer());
+            if (!dumpPost->ok()) return "COULD NOT START VIDEO FILTERS FOR DUMPING.";
+        } else {
+            dumpPresenter.emplace();
+            if (!dumpPresenter->ok()) return "COULD NOT START VIDEO FILTERS FOR DUMPING.";
+        }
         if (settings.video.shaderPreset.empty()) {
-            dumpFilters.emplace();
+            if (!vulkan) dumpFilters.emplace();
             return {};
         }
-        dumpShader.emplace(dataDir_);
+        dumpShader.emplace(dataDir_, dumpPost ? &*dumpPost : nullptr);
         const auto path = platform::pathFromUtf8(settings.video.shaderPreset);
         const auto tuned = video::shaderOverridePath(tunedDir, path);
         std::error_code ec;
@@ -1986,28 +2026,38 @@ int App::runWindowed() {
         const video::Frame* picture = &session.frame();
         if (picture->pixels.empty()) return;
         video::Frame filtered;
-        if (dumpPresenter) {
+        if (dumpPresenter || dumpPost) {
             const auto rotation = arcadeRotation();
-            dumpPresenter->upload(rotation ? session.unrotatedFrame() : *picture);
-            auto texture = dumpPresenter->texture();
-            if (dumpShader) {
-                std::string error;
-                texture = dumpShader->render(texture, texture.width, texture.height,
-                                             static_cast<std::size_t>(session.frameCount()),
-                                             static_cast<float>(timing.fps), false, error);
-                if (!error.empty()) {
-                    finishDump(std::move(error));
-                    return;
+            const auto& source = rotation ? session.unrotatedFrame() : *picture;
+            const auto frame = static_cast<std::size_t>(session.frameCount());
+            std::string error;
+            if (dumpPost) {
+                if (dumpShader) {
+                    filtered = dumpShader->render(source, static_cast<int>(source.width),
+                                                  static_cast<int>(source.height), frame,
+                                                  static_cast<float>(timing.fps), false, error);
+                } else if (settings.video.effects == video::FilterOptions{}) {
+                    filtered = source;
+                } else {
+                    filtered = dumpPost->filter(source, settings.video.effects, frame - 1);
                 }
             } else {
-                const auto result = dumpFilters->apply(texture, settings.video.effects);
-                if (result.failed) {
-                    finishDump("The video filter failed");
-                    return;
+                dumpPresenter->upload(source);
+                auto texture = dumpPresenter->texture();
+                if (dumpShader) {
+                    texture = dumpShader->render(texture, texture.width, texture.height, frame,
+                                                 static_cast<float>(timing.fps), false, error);
+                } else {
+                    const auto result = dumpFilters->apply(texture, settings.video.effects);
+                    if (result.failed) error = "The video filter failed";
+                    texture = result.image;
                 }
-                texture = result.image;
+                if (error.empty()) filtered = video::Presenter::read(texture);
             }
-            filtered = video::Presenter::read(texture);
+            if (!error.empty()) {
+                finishDump(std::move(error));
+                return;
+            }
             if (filtered.pixels.empty()) {
                 finishDump("Could not read the filtered video frame");
                 return;
@@ -2103,6 +2153,12 @@ int App::runWindowed() {
         }
     };
     bool filterWarning = false;
+    const auto warnFilter = [&] {
+        if (!filterWarning) {
+            log::warn("Video filter unavailable; using nearest-neighbor scaling");
+            filterWarning = true;
+        }
+    };
     const auto drawFiltered = [&](const video::Presenter& layer, int width, int height,
                                   const video::Rect& viewport, unsigned rotation = 0) {
         // A hardware-rendered frame is in the HwRenderer's texture, not the presenter's.
@@ -2133,6 +2189,8 @@ int App::runWindowed() {
         }
 
         while (SDL_PollEvent(&event)) {
+            if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST &&
+                event.window.windowID != SDL_GetWindowID(sdl.window)) continue;
             if (launcher.active()) {
                 // Keep window lifecycle and controller connections current, but do not send
                 // gameplay or menu input to retroZ while the external emulator is running.
@@ -2388,8 +2446,46 @@ int App::runWindowed() {
             if (!error.empty()) showShaderError(error);
             return image;
         };
+        const auto renderVulkanShader = [&](const video::Frame& source, const video::Rect& rect,
+                                             bool paused) -> const video::Frame& {
+            std::string error;
+            const bool turned = (arcadeRotation() & 1u) != 0;
+            const auto& image =
+                shader.render(source, turned ? rect.height : rect.width,
+                              turned ? rect.width : rect.height,
+                              static_cast<std::size_t>(session.frameCount()),
+                              static_cast<float>(session.avInfo().timing.fps), paused, error);
+            if (!error.empty()) showShaderError(error);
+            return image;
+        };
         const auto drawGame = [&](bool paused) {
             gameRect = gameViewport();
+            if (vulkan) {
+                const auto layer = video::VulkanPresenter::Layer::Game;
+                const auto rotation = arcadeRotation();
+                const auto& source = rotation ? session.unrotatedFrame() : session.frame();
+                const auto* image = &source;
+                video::Frame filtered;
+                bool linear = settings.video.bilinear;
+                if (shader.active()) {
+                    const auto& result = renderVulkanShader(source, gameRect, paused);
+                    if (!result.pixels.empty()) image = &result;
+                    linear = false;
+                } else if (settings.video.effects != video::FilterOptions{}) {
+                    filtered = vulkanPost->filter(source, settings.video.effects,
+                                                  session.frameCount() - 1);
+                    if (filtered.pixels.empty()) {
+                        warnFilter();
+                        linear = false;
+                    } else {
+                        image = &filtered;
+                        linear = linear && settings.video.effects.filter != video::Filter::Ntsc;
+                    }
+                }
+                if (vulkan->upload(layer, *image))
+                    vulkan->draw(layer, gameRect, false, linear, rotation);
+                return;
+            }
             if (!settings.video.shaderPreset.empty()) {
                 auto image =
                     shader.active() ? renderShader(gameRect, paused) : video::TextureView{};
@@ -2401,13 +2497,14 @@ int App::runWindowed() {
             }
         };
         bool newGameFrame = false;
+        if (vulkan) vulkan->clear();
         if (libraryVisible()) {
             // The pause menu lies over the game, and the library covers everything.
             if (library->view().pauseMenu())
                 drawGame(true);
-            else
+            else if (!vulkan)
                 presenter.draw(drawableWidth, drawableHeight, {});
-            library->draw(sdl.window, chromePresenter, drawableWidth, drawableHeight);
+            library->draw(sdl.window, chromePresenter, drawableWidth, drawableHeight, vulkan.get());
             guiClockNs = SDL_GetTicksNS();
         } else if (life.guiVisible()) {
             const std::uint64_t now = SDL_GetTicksNS();
@@ -2415,10 +2512,18 @@ int App::runWindowed() {
             guiClockNs += ticks * 1'000'000'000 / 36;
             gui.advanceTicks(static_cast<unsigned>(ticks));
             gui.setChromeSize(hiResGui ? guiViewport.width : 0, hiResGui ? guiViewport.height : 0);
-            const auto backdrop = settings.gui.filteredGui && session.loaded() && shader.active()
-                                      ? renderShader(gameViewport(), true)
-                                      : video::TextureView{};
-            if (backdrop.valid() && backdrop.revision != backdropShaderRevision) {
+            std::uint64_t backdropRevision = 0;
+            if (settings.gui.filteredGui && session.loaded() && shader.active()) {
+                if (vulkan) {
+                    const auto& source = arcadeRotation() ? session.unrotatedFrame() : session.frame();
+                    if (!renderVulkanShader(source, gameViewport(), true).pixels.empty())
+                        backdropRevision = shader.outputRevision();
+                } else {
+                    const auto backdrop = renderShader(gameViewport(), true);
+                    if (backdrop.valid()) backdropRevision = backdrop.revision;
+                }
+            }
+            if (backdropRevision != 0 && backdropRevision != backdropShaderRevision) {
                 const auto filtered = shader.readOutput();
                 if (const auto rotation = arcadeRotation(); rotation != 0) {
                     video::Frame upright;
@@ -2427,21 +2532,36 @@ int App::runWindowed() {
                 } else {
                     gui.updateBackdrop(&filtered);
                 }
-                backdropShaderRevision = backdrop.revision;
-            } else if (!backdrop.valid() && backdropShaderRevision != 0) {
+                backdropShaderRevision = backdropRevision;
+            } else if (backdropRevision == 0 && backdropShaderRevision != 0) {
                 gui.updateBackdrop(session.loaded() ? &session.frame() : nullptr);
                 backdropShaderRevision = 0;
             }
             gui.render();
-            guiPresenter.upload(gui.frame());
-            if (settings.gui.filteredGui && settings.video.shaderPreset.empty()) {
-                drawFiltered(guiPresenter, drawableWidth, drawableHeight, guiViewport);
+            const bool filterGui = settings.gui.filteredGui && settings.video.shaderPreset.empty();
+            if (vulkan) {
+                const auto layer = video::VulkanPresenter::Layer::Gui;
+                video::Frame processed;
+                if (filterGui && settings.video.effects != video::FilterOptions{}) {
+                    processed = vulkanPost->filter(gui.frame(), settings.video.effects, guiPhase++);
+                    if (processed.pixels.empty()) warnFilter();
+                }
+                vulkan->upload(layer, processed.pixels.empty() ? gui.frame() : processed);
+                vulkan->draw(layer, guiViewport, false, filterGui && settings.video.bilinear);
             } else {
-                guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
+                guiPresenter.upload(gui.frame());
+                if (filterGui) drawFiltered(guiPresenter, drawableWidth, drawableHeight, guiViewport);
+                else guiPresenter.draw(drawableWidth, drawableHeight, guiViewport);
             }
             if (hiResGui) {
-                if (gui.takeChromeChanged()) chromePresenter.upload(gui.chrome());
-                chromePresenter.overlay(drawableHeight, guiViewport);
+                if (vulkan) {
+                    const auto chrome = video::VulkanPresenter::Layer::Chrome;
+                    if (gui.takeChromeChanged()) vulkan->upload(chrome, gui.chrome());
+                    vulkan->draw(chrome, guiViewport, true);
+                } else {
+                    if (gui.takeChromeChanged()) chromePresenter.upload(gui.chrome());
+                    chromePresenter.overlay(drawableHeight, guiViewport);
+                }
             }
         } else {
             guiClockNs = SDL_GetTicksNS();
@@ -2457,7 +2577,7 @@ int App::runWindowed() {
                 // Set the swap interval with the frontend's GL context current.
                 if (session.avInfo().timing.fps != pacedCoreFps) configurePacing();
                 newGameFrame = session.takeFrameUpdated();
-                if (newGameFrame && !session.hardwareFrame()) {
+                if (!vulkan && newGameFrame && !session.hardwareFrame()) {
                     presenter.upload(arcadeRotation() ? session.unrotatedFrame() : session.frame());
                 }
                 audio.update();
@@ -2469,8 +2589,14 @@ int App::runWindowed() {
             if (session.loaded()) {
                 const std::tm local = platform::localTime(std::time(nullptr));
                 if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {
-                    osdPresenter.upload(osdFrame);
-                    osdPresenter.overlay(drawableHeight, guiViewport);
+                    if (vulkan) {
+                        const auto layer = video::VulkanPresenter::Layer::Osd;
+                        vulkan->upload(layer, osdFrame);
+                        vulkan->draw(layer, guiViewport, true);
+                    } else {
+                        osdPresenter.upload(osdFrame);
+                        osdPresenter.overlay(drawableHeight, guiViewport);
+                    }
                 }
             }
         }
@@ -2485,7 +2611,7 @@ int App::runWindowed() {
                 nextFrameNs = now; // fell far behind (e.g. a stall); don't try to catch up
             }
         }
-        const bool swapped = SDL_GL_SwapWindow(sdl.window);
+        const bool swapped = vulkan ? vulkan->present() : SDL_GL_SwapWindow(sdl.window);
         if (vsync && swapped && swapWatch.tooFast(SDL_GetTicksNS(), presentHz)) {
             log::warn("VSync doesn't wait for this display; pacing with the timer");
             vsyncWrong = true;

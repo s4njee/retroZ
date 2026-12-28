@@ -56,6 +56,14 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
             opt.headless = true;
         } else if (arg == "--game-mode") {
             opt.gameMode = true;
+        } else if (arg == "--renderer") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            if (*value != "vulkan" && *value != "opengl") {
+                result.error = "--renderer expects vulkan or opengl";
+                return result;
+            }
+            opt.vulkanPresenter = *value == "vulkan";
         } else if (arg == "--hash") {
             opt.printHash = true;
         } else if (arg == "--frames") {
@@ -106,6 +114,7 @@ std::string usageText(std::string_view programName) {
         "      --frames N        Run N frames, then exit\n"
         "      --headless        Run without a window or sound (needs a ROM and --frames)\n"
         "      --game-mode       Start fullscreen with integer scaling (for Steam Game Mode)\n"
+        "      --renderer NAME   Select the vulkan or opengl display backend\n"
         "      --hash            Print hashes of the last frame and the audio on exit\n"
         "  --                    Treat every following argument as a file\n",
         programName);

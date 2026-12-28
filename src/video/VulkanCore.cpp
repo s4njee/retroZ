@@ -26,7 +26,6 @@ constexpr std::uint32_t kFrames = 3;
 constexpr std::uint64_t kForever = ~std::uint64_t{0};
 
 PFN_vkGetInstanceProcAddr loadVulkan() {
-    if (!platform::SharedSurface::available()) return nullptr;
     for (const auto& path : platform::vulkanLibraries()) {
         const auto name = platform::pathToUtf8(path);
         SDL_SharedObject* library = SDL_LoadObject(name.c_str()); // kept until retroZ quits
@@ -57,11 +56,11 @@ struct VulkanCore::Impl {
 #define RETROZ_VK_INSTANCE(X)                                                                      \
     X(vkDestroyInstance)                                                                           \
     X(vkEnumeratePhysicalDevices)                                                                  \
+    X(vkGetPhysicalDeviceMemoryProperties) \
     X(vkGetPhysicalDeviceProperties)                                                               \
     X(vkEnumerateDeviceExtensionProperties)                                                        \
     X(vkCreateDevice)                                                                              \
     X(vkGetDeviceProcAddr)                                                                         \
-    X(vkCreateHeadlessSurfaceEXT)                                                                  \
     X(vkDestroySurfaceKHR)
 #define RETROZ_VK_DEVICE(X)                                                                        \
     X(vkDestroyDevice)                                                                             \
@@ -71,6 +70,8 @@ struct VulkanCore::Impl {
     X(vkGetImageMemoryRequirements)                                                                \
     X(vkAllocateMemory)                                                                            \
     X(vkFreeMemory)                                                                                \
+    X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) \
+    X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory) X(vkCmdCopyImageToBuffer) \
     X(vkBindImageMemory)                                                                           \
     X(vkCreateCommandPool)                                                                         \
     X(vkDestroyCommandPool)                                                                        \
@@ -83,8 +84,7 @@ struct VulkanCore::Impl {
     X(vkDestroyFence)                                                                              \
     X(vkResetFences)                                                                               \
     X(vkWaitForFences)                                                                             \
-    X(vkQueueSubmit)                                                                               \
-    X(vkExportMetalObjectsEXT)
+    X(vkQueueSubmit)
 #define RETROZ_VK_MEMBER(name) PFN_##name name = nullptr;
     RETROZ_VK_INSTANCE(RETROZ_VK_MEMBER)
     RETROZ_VK_DEVICE(RETROZ_VK_MEMBER)
@@ -95,6 +95,9 @@ struct VulkanCore::Impl {
         std::unique_ptr<platform::SharedSurface> surface;
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkBuffer staging = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        void* pixels = nullptr;
         VkCommandBuffer commands = VK_NULL_HANDLE;
         VkFence done = VK_NULL_HANDLE;
         bool pending = false; // sent to the GPU and not waited for yet
@@ -102,8 +105,11 @@ struct VulkanCore::Impl {
         // In retroZ's OpenGL context.
         unsigned texture = 0;
         bool attached = false;
+        bool uploaded = false;
     };
 
+    const bool shareSurface = platform::SharedSurface::available();
+    VkPhysicalDeviceMemoryProperties memory{};
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR windowless = VK_NULL_HANDLE; // the surface cores expect; nothing shows it
     retro_vulkan_context context{};
@@ -133,6 +139,8 @@ struct VulkanCore::Impl {
                       std::string& error);
     bool createSlots(std::string& error);
     bool fit(Slot& slot, unsigned width, unsigned height);
+    bool stage(Slot& slot, unsigned width, unsigned height);
+    std::uint32_t memoryType(std::uint32_t bits, VkMemoryPropertyFlags flags) const;
     void releaseImage(Slot& slot);
     void finish(Slot& slot);
     void record(const Slot& slot, unsigned width, unsigned height) const;
@@ -156,7 +164,8 @@ Fn instanceFunction(VkInstance instance, const char* name) {
 } // namespace
 
 // The core makes the instance through this, so retroZ can add what it needs itself.
-VkInstance VulkanCore::Impl::instanceWrapper(void*, const VkInstanceCreateInfo* info) {
+VkInstance VulkanCore::Impl::instanceWrapper(void* opaque, const VkInstanceCreateInfo* info) {
+    const auto& self = *static_cast<Impl*>(opaque);
     VkInstanceCreateInfo mine = *info;
     // Dolphin asks for Vulkan 1.0 and then needs functions from 1.1.
     VkApplicationInfo app{};
@@ -167,14 +176,14 @@ VkInstance VulkanCore::Impl::instanceWrapper(void*, const VkInstanceCreateInfo* 
     std::vector<const char*> extensions(
         info->ppEnabledExtensionNames, info->ppEnabledExtensionNames + info->enabledExtensionCount);
     addUnique(extensions, VK_KHR_SURFACE_EXTENSION_NAME);
-    addUnique(extensions, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME);
+    if (self.shareSurface) addUnique(extensions, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME);
     mine.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     mine.ppEnabledExtensionNames = extensions.data();
     // Lets picture() ask for the Metal queue.
     VkExportMetalObjectCreateInfoEXT exports{
         VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT, info->pNext,
         VK_EXPORT_METAL_OBJECT_TYPE_METAL_COMMAND_QUEUE_BIT_EXT};
-    mine.pNext = &exports;
+    if (self.shareSurface) mine.pNext = &exports;
     const auto create = instanceFunction<PFN_vkCreateInstance>(nullptr, "vkCreateInstance");
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult result = create ? create(&mine, nullptr, &instance) : VK_ERROR_UNKNOWN;
@@ -247,12 +256,19 @@ bool VulkanCore::Impl::createInstance(
     complete = complete && name != nullptr;
     RETROZ_VK_INSTANCE(RETROZ_VK_LOAD)
 #undef RETROZ_VK_LOAD
-    const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT,
-                                              nullptr, 0};
-    if (!complete ||
-        vkCreateHeadlessSurfaceEXT(instance, &info, nullptr, &windowless) != VK_SUCCESS) {
-        error = "this Vulkan is too old";
+    if (!complete) {
+        error = "this Vulkan loader is too old";
         return false;
+    }
+    if (shareSurface) {
+        const auto createSurface = instanceFunction<PFN_vkCreateHeadlessSurfaceEXT>(
+            instance, "vkCreateHeadlessSurfaceEXT");
+        const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT,
+                                                  nullptr, 0};
+        if (!createSurface || createSurface(instance, &info, nullptr, &windowless) != VK_SUCCESS) {
+            error = "MoltenVK could not create a headless surface";
+            return false;
+        }
     }
     return true;
 }
@@ -294,11 +310,20 @@ bool VulkanCore::Impl::createDevice(
     vkGetPhysicalDeviceProperties(context.gpu, &properties);
     deviceName = properties.deviceName;
 
-    VkExportMetalCommandQueueInfoEXT queue{VK_STRUCTURE_TYPE_EXPORT_METAL_COMMAND_QUEUE_INFO_EXT,
-                                           nullptr, context.queue, nullptr};
-    VkExportMetalObjectsInfoEXT objects{VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT, &queue};
-    vkExportMetalObjectsEXT(context.device, &objects);
-    metalQueue = static_cast<void*>(queue.mtlCommandQueue);
+    vkGetPhysicalDeviceMemoryProperties(context.gpu, &memory);
+    if (shareSurface) {
+        const auto exportObjects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(
+            vkGetDeviceProcAddr(context.device, "vkExportMetalObjectsEXT"));
+        if (!exportObjects) {
+            error = "MoltenVK cannot export Metal objects";
+            return false;
+        }
+        VkExportMetalCommandQueueInfoEXT queue{VK_STRUCTURE_TYPE_EXPORT_METAL_COMMAND_QUEUE_INFO_EXT,
+                                               nullptr, context.queue, nullptr};
+        VkExportMetalObjectsInfoEXT objects{VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT, &queue};
+        exportObjects(context.device, &objects);
+        metalQueue = static_cast<void*>(queue.mtlCommandQueue);
+    }
     return true;
 }
 
@@ -326,6 +351,13 @@ void VulkanCore::Impl::finish(Slot& slot) {
 }
 
 void VulkanCore::Impl::releaseImage(Slot& slot) {
+    if (slot.pixels) vkUnmapMemory(context.device, slot.stagingMemory);
+    if (slot.staging) vkDestroyBuffer(context.device, slot.staging, nullptr);
+    if (slot.stagingMemory) vkFreeMemory(context.device, slot.stagingMemory, nullptr);
+    slot.pixels = nullptr;
+    slot.staging = VK_NULL_HANDLE;
+    slot.stagingMemory = VK_NULL_HANDLE;
+    slot.uploaded = false;
     if (slot.image) vkDestroyImage(context.device, slot.image, nullptr);
     if (slot.memory) vkFreeMemory(context.device, slot.memory, nullptr);
     slot.image = VK_NULL_HANDLE;
@@ -336,20 +368,45 @@ void VulkanCore::Impl::releaseImage(Slot& slot) {
     slot.surface.reset();
 }
 
-// Gives the slot a surface of exactly this size, with a Vulkan image on it.
-bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
-    if (slot.surface && slot.surface->width() == width && slot.surface->height() == height) {
-        return true;
+std::uint32_t VulkanCore::Impl::memoryType(std::uint32_t bits, VkMemoryPropertyFlags flags) const {
+    for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+        if ((bits & (1u << i)) && (memory.memoryTypes[i].propertyFlags & flags) == flags) return i;
     }
+    return VK_MAX_MEMORY_TYPES;
+}
+
+bool VulkanCore::Impl::stage(Slot& slot, unsigned width, unsigned height) {
+    VkBufferCreateInfo buffer{};
+    buffer.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer.size = VkDeviceSize{width} * height * 4;
+    buffer.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (vkCreateBuffer(context.device, &buffer, nullptr, &slot.staging) != VK_SUCCESS) return false;
+    VkMemoryRequirements wanted{};
+    vkGetBufferMemoryRequirements(context.device, slot.staging, &wanted);
+    const auto type = memoryType(wanted.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, wanted.size,
+                                    type};
+    return type != VK_MAX_MEMORY_TYPES &&
+           vkAllocateMemory(context.device, &info, nullptr, &slot.stagingMemory) == VK_SUCCESS &&
+           vkBindBufferMemory(context.device, slot.staging, slot.stagingMemory, 0) == VK_SUCCESS &&
+           vkMapMemory(context.device, slot.stagingMemory, 0, buffer.size, 0, &slot.pixels) == VK_SUCCESS;
+}
+
+// Convert core images to BGRA in either an IOSurface or a host-visible staging buffer.
+bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
+    if (slot.image && slot.width == width && slot.height == height) return true;
     releaseImage(slot);
-    slot.surface = platform::SharedSurface::create(width, height);
-    if (!slot.surface) return false;
-    VkImportMetalIOSurfaceInfoEXT import{VK_STRUCTURE_TYPE_IMPORT_METAL_IO_SURFACE_INFO_EXT,
-                                         nullptr,
-                                         static_cast<IOSurfaceRef>(slot.surface->handle())};
+    VkImportMetalIOSurfaceInfoEXT import{};
+    if (shareSurface) {
+        slot.surface = platform::SharedSurface::create(width, height);
+        if (!slot.surface) return false;
+        import = {VK_STRUCTURE_TYPE_IMPORT_METAL_IO_SURFACE_INFO_EXT, nullptr,
+                  static_cast<IOSurfaceRef>(slot.surface->handle())};
+    }
     VkImageCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    info.pNext = &import;
+    info.pNext = shareSurface ? &import : nullptr;
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = VK_FORMAT_B8G8R8A8_UNORM;
     info.extent = {width, height, 1};
@@ -358,19 +415,23 @@ bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (!shareSurface) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (vkCreateImage(context.device, &info, nullptr, &slot.image) == VK_SUCCESS) {
         VkMemoryRequirements needs{};
         vkGetImageMemoryRequirements(context.device, slot.image, &needs);
         const VkMemoryDedicatedAllocateInfo dedicated{
             VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, nullptr, slot.image, VK_NULL_HANDLE};
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &dedicated,
-                                      needs.size, 0};
-        while (allocate.memoryTypeIndex < 31 &&
-               !(needs.memoryTypeBits & (1u << allocate.memoryTypeIndex))) {
-            ++allocate.memoryTypeIndex;
-        }
-        if (vkAllocateMemory(context.device, &allocate, nullptr, &slot.memory) == VK_SUCCESS &&
-            vkBindImageMemory(context.device, slot.image, slot.memory, 0) == VK_SUCCESS) {
+        const auto flags = shareSurface ? VkMemoryPropertyFlags{}
+                                        : VkMemoryPropertyFlags{VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT};
+        const auto type = memoryType(needs.memoryTypeBits, flags);
+        const VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                            shareSurface ? &dedicated : nullptr, needs.size, type};
+        if (type != VK_MAX_MEMORY_TYPES &&
+            vkAllocateMemory(context.device, &allocate, nullptr, &slot.memory) == VK_SUCCESS &&
+            vkBindImageMemory(context.device, slot.image, slot.memory, 0) == VK_SUCCESS &&
+            (shareSurface || stage(slot, width, height))) {
+            slot.width = width;
+            slot.height = height;
             return true;
         }
     }
@@ -421,11 +482,25 @@ void VulkanCore::Impl::record(const Slot& slot, unsigned width, unsigned height)
                                    VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                    range.baseMipLevel, range.baseArrayLayer),
                            barrier(slot.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                   VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-                                   VK_ACCESS_MEMORY_READ_BIT, 0, 0)};
+                                   shareSurface ? VK_IMAGE_LAYOUT_GENERAL
+                                                : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   VK_ACCESS_TRANSFER_WRITE_BIT,
+                                   shareSurface ? VK_ACCESS_MEMORY_READ_BIT : VK_ACCESS_TRANSFER_READ_BIT,
+                                   0, 0)};
     vkCmdPipelineBarrier(slot.commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr,
                          static_cast<std::uint32_t>(after.size()), after.data());
+    if (slot.staging) {
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {width, height, 1};
+        vkCmdCopyImageToBuffer(slot.commands, slot.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               slot.staging, 1, &copy);
+        const VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
+                                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
+        vkCmdPipelineBarrier(slot.commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 1, &host, 0, nullptr, 0, nullptr);
+    }
     vkEndCommandBuffer(slot.commands);
 }
 
@@ -598,8 +673,7 @@ void VulkanCore::frameReady(unsigned width, unsigned height) {
         log::error("Could not share a {}x{} Vulkan picture with OpenGL", width, height);
         return;
     }
-    slot.width = width;
-    slot.height = height;
+    slot.uploaded = false;
     self.record(slot, width, height);
 
     std::vector<VkCommandBuffer> commands = std::move(self.coreCommands);
@@ -642,7 +716,7 @@ VulkanCore::Picture VulkanCore::picture() {
     }
     if (self.newest < 0) return {};
     auto& slot = self.slots[static_cast<std::size_t>(self.newest)];
-    if (!slot.surface) return {};
+    if (!slot.image) return {};
     // OpenGL's work must come after the copy on the GPU, but needn't wait for it here.
     if (slot.pending) {
         if (self.metalQueue) {
@@ -652,7 +726,25 @@ VulkanCore::Picture VulkanCore::picture() {
         }
     }
     if (!slot.texture) glGenTextures(1, &slot.texture);
-    if (!slot.attached) {
+    if (slot.pixels && !slot.uploaded) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_RECTANGLE, slot.texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        if (slot.attached) {
+            glTexSubImage2D(GL_TEXTURE_RECTANGLE, 0, 0, 0, static_cast<GLsizei>(slot.width),
+                            static_cast<GLsizei>(slot.height), GL_BGRA,
+                            GL_UNSIGNED_INT_8_8_8_8_REV, slot.pixels);
+        } else {
+            glTexImage2D(GL_TEXTURE_RECTANGLE, 0, GL_RGBA8, static_cast<GLsizei>(slot.width),
+                         static_cast<GLsizei>(slot.height), 0, GL_BGRA,
+                         GL_UNSIGNED_INT_8_8_8_8_REV, slot.pixels);
+            slot.attached = true;
+        }
+        glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        slot.uploaded = true;
+    }
+    if (slot.surface && !slot.attached) {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_RECTANGLE, slot.texture);
         slot.attached = slot.surface->attachToTexture();

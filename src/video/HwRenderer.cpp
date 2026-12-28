@@ -92,6 +92,7 @@ HwRenderer::HwRenderer(SDL_Window* window, SDL_GLContext frontend)
 HwRenderer::~HwRenderer() { destroy(); }
 
 bool HwRenderer::supports(retro_hw_context_type type, unsigned major, unsigned minor) const {
+    if (!window_ || !frontend_) return false;
     const unsigned version = major * 10 + minor;
     if (type == RETRO_HW_CONTEXT_OPENGL_CORE) return version <= (macOS() ? 41u : 46u);
     // A compatibility profile can't share with macOS's core profile context.

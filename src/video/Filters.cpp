@@ -50,13 +50,15 @@ int darkness(Scanlines strength) {
 
 } // namespace
 
-FilterPipeline::FilterPipeline() {
+FilterPipeline::FilterPipeline(bool initialize) {
+    if (!initialize) return;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture_);
     glGenFramebuffers(1, &fbo_);
     glGenVertexArrays(1, &vao_);
 }
 
 FilterPipeline::~FilterPipeline() {
+    if (!fbo_) return;
     for (const auto& p : programs_) {
         if (p.id) glDeleteProgram(p.id);
     }

@@ -1,6 +1,7 @@
 # Hardware-rendered cores
 
-PlayStation, Nintendo 64, GameCube, Wii and Wii U cores draw with the graphics card (`RETRO_ENVIRONMENT_SET_HW_RENDER`), through OpenGL or, for Dolphin and Cemu on macOS, Vulkan. This is how retroZ runs them, implemented in `src/video/HwRenderer` and `src/emu/Session`.
+Hardware-rendering cores use OpenGL or Vulkan through libretro's `RETRO_ENVIRONMENT_SET_HW_RENDER`.
+retroZ can present either kind of core with its OpenGL or Vulkan window renderer.
 
 ## A context of their own
 
@@ -18,12 +19,21 @@ Only textures are shared. The core's context is current whenever retroZ calls in
 
 ## Vulkan cores
 
-On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/video/VulkanCore`). retroZ offers it for Dolphin, as **RENDERER** in CONFIG → VIDEO → 3D. Cemu's core has nothing else on macOS, so it needs MoltenVK. retroZ itself still draws with OpenGL, so the filters, shaders, GUI and snapshots work the same with either.
+Cores with a Vulkan renderer, including Mupen64Plus-Next, Dolphin and Cemu, use the
+libretro Vulkan negotiation interface. Choose **ParaLLEl-RDP** as the **RDP Plugin** in
+**CONFIG → CORE OPTS**, then reload the game when prompted. This choice requires a core
+build with ParaLLEl-RDP compiled in and a working Vulkan driver. The bundled Linux
+ARM64 source build includes it. GLideN64 remains Mupen64Plus-Next's default. Dolphin
+has a separate **RENDERER** setting in **CONFIG → VIDEO → 3D**.
 
-- **The library:** macOS has no Vulkan of its own. retroZ loads [MoltenVK](https://github.com/KhronosGroup/MoltenVK), which runs Vulkan on Metal, from its own `Frameworks` folder or from Homebrew (`brew install molten-vk`). It isn't bundled. Without it, the RENDERER setting isn't shown and OpenGL is used. With it, Vulkan is the default. retroZ first makes a Vulkan device of its own to see that it works; if not, OpenGL is used as well. This is settled before the core loads, since Dolphin crashes when it is loaded again after its graphics failed to start.
-- **The device:** the core makes its device through libretro's negotiation interface: version 2 (Dolphin) or version 1 (Cemu). A core that leaves the device to the frontend is refused. retroZ adds the extensions it needs and gives the core a `VK_EXT_headless_surface` surface, since Dolphin won't start without one.
+- **The library:** macOS has no Vulkan of its own. retroZ loads [MoltenVK](https://github.com/KhronosGroup/MoltenVK), which runs Vulkan on Metal, from its own `Frameworks` folder or from Homebrew (`brew install molten-vk`). It isn't bundled. Without it, the RENDERER setting isn't shown and OpenGL is used. With it, Vulkan is the default for Dolphin where supported. retroZ probes the available Vulkan graphics device before loading a core so a core with an OpenGL fallback can use it if needed.
+- **The device:** the core makes its device through libretro's negotiation interface: version 2 (Dolphin) or version 1 (Cemu). retroZ adds the extensions it needs. On macOS it supplies a `VK_EXT_headless_surface` surface for
+cores such as Dolphin. Linux and Windows pass a null surface for offscreen rendering.
 - **The core's own search:** Cemu's core loads `libMoltenVK.dylib` and libusb by name, which macOS looks up in the program's search path. `CMakeLists.txt` gives retroZ the folders of `platform::vulkanLibraries()`, so that both use the same MoltenVK.
-- **Presenting:** retroZ copies each image the core shows into an `IOSurface`, on the GPU. OpenGL sees the same memory as a rectangle texture. There are three of them in turn, one per libretro sync index.
+- **Presenting:** On macOS, retroZ copies the image into an `IOSurface` on the GPU and
+  OpenGL views it as a rectangle texture. Linux and Windows stage a BGRA copy through
+  host-visible Vulkan memory and upload it to a rectangle texture. Both paths use
+  three slots, one per libretro sync index.
 - **Order:** a Metal command queue and OpenGL don't wait for each other by themselves. After the copy retroZ waits until Metal has scheduled it, and from there the system makes OpenGL's reads of that surface wait for it. `tests/hw_render_gl.cpp` checks this with a core that keeps the GPU busy before each frame and numbers its pictures.
 - **Which way up:** Vulkan's pictures start at the top, whatever the core says in `bottom_left_origin` (Dolphin always sets it).
 - **A new size:** retroZ takes each picture at the size it has, and never resets the context while a game runs. A frontend may do that when the core's largest frame changes, but Dolphin then loses the console's graphics state and crashes. So with Vulkan, Dolphin's picture keeps its size until the game is loaded again, which the 3D tab's APPLY does in place.
@@ -38,7 +48,23 @@ On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/vi
 
 Simple homebrew scenes took about as long with either, so the difference comes from how a real game uses Dolphin. OpenGL on macOS also can't prepare shaders in the background.
 
-The rejected alternative was to draw retroZ's whole window with Vulkan. That needs a second version of the filters, the GUI and the shader presets ([expansion backlog, X13](../expansion-backlog.md#x13--vulkan-rendering)). `GL_EXT_memory_object`, the usual way to share images with OpenGL, isn't available on macOS; it is the likely way for Linux and Windows, which don't have this yet.
+## Vulkan window renderer
+
+Start with `retroz --renderer vulkan` or set `vulkan_presenter = 1` under `[video]` in
+`retroz.cfg`. The default is OpenGL. `--renderer opengl` overrides the saved setting.
+If Vulkan cannot initialize the window and postprocessor, retroZ starts with OpenGL.
+
+The Vulkan renderer presents the game, classic GUI, library, and overlays through the
+SDL Vulkan swapchain. Built-in filters run as Vulkan compute passes from the same
+shader sources as OpenGL. The Slang runtime executes its Vulkan passes on the same
+device. Filtered frames pass through CPU staging, so the backdrop, video dumps, and
+window presentation can use the same top-down pixels. The hidden OpenGL context is
+used by hardware cores through the existing frame bridge. Software cores can run
+when that context is unavailable.
+
+The Linux CI smoke job selects Mesa lavapipe and runs the filter, scaling, rotation,
+and GUI and library golden-image tests through Vulkan. The OpenGL tests run separately.
+On macOS, the same Vulkan tests can run with a local MoltenVK installation.
 
 ## Contexts and the window
 
@@ -48,6 +74,6 @@ The core's context belongs to the window, not to a display mode, so resizing and
 |---|---|---|
 | OpenGL core profile (`OPENGL_CORE`) | Up to 4.6 | 4.1 (all macOS offers) |
 | OpenGL compatibility (`OPENGL`) | Up to 4.6 | Not available: a compatibility context can't share with the core profile |
-| Vulkan (`VULKAN`) | Not yet | With MoltenVK installed |
+| Vulkan (`VULKAN`) | With a Vulkan loader and compatible driver | With MoltenVK installed |
 
 `--headless` has no GL context, so hardware-rendered cores can't run there; a core with a software fallback uses it.

@@ -39,7 +39,8 @@ void main() {
 
 } // namespace
 
-Presenter::Presenter() {
+Presenter::Presenter(bool initialize) {
+    if (!initialize) return;
     program_ = buildProgram("Presenter", kVertexShader, kFragmentShader);
     if (!program_) return;
 

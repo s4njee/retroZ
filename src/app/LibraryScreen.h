@@ -10,6 +10,7 @@
 #include "library/ui/View.h"
 #include "video/PlanarPresenter.h"
 #include "video/Presenter.h"
+#include "video/VulkanPresenter.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
@@ -55,7 +56,8 @@ public:
     // Call for every frame while it is shown: takes in what threads and dialogs came up with.
     void update();
     // Draws over what is in the window, which is black unless the pause menu is shown.
-    void draw(SDL_Window* window, video::Presenter& presenter, int width, int height);
+    void draw(SDL_Window* window, video::Presenter& presenter, int width, int height,
+              video::VulkanPresenter* vulkan = nullptr);
     // Uploads the whole picture next time (the presenter showed something else).
     void redraw() {
         uploaded_ = false;
@@ -75,7 +77,7 @@ private:
     void showItems();
     void openDialog(bool folder);
     void playVideos(SDL_Window* window);
-    void drawVideos(int height);
+    void drawVideos(int height, video::VulkanPresenter* vulkan);
     void getMedia(const library::ui::GetChoice& choice);
     void howToGetScraper();
     void updateGetting();
@@ -100,6 +102,7 @@ private:
     std::optional<video::PlanarPresenter> planar_;
     struct Image {
         video::PlanarImage image;
+        video::VulkanPresenter::Image vulkanImage;
         std::uint64_t revision = 0;
     };
     std::map<std::filesystem::path, Image> images_;

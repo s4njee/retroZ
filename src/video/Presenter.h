@@ -9,7 +9,7 @@ namespace retroz::video {
 // Uploads and draws the game, GUI or OSD. Requires a current desktop GL core context.
 class Presenter {
 public:
-    Presenter();
+    explicit Presenter(bool initialize = true);
     ~Presenter();
     Presenter(const Presenter&) = delete;
     Presenter& operator=(const Presenter&) = delete;

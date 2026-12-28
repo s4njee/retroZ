@@ -141,6 +141,19 @@ target_compile_definitions(retroz_gl_tests PRIVATE
 add_dependencies(retroz_gl_tests retroz_glcore retroz_preferredcore retroz_vkcore retroz_vkcore1
     retroz_testcore)
 retroz_set_warnings(retroz_gl_tests)
+add_executable(retroz_vulkan_tests video_vulkan.cpp unit/test_gui_golden.cpp
+    unit/test_library_golden.cpp)
+target_link_libraries(retroz_vulkan_tests PRIVATE retroz_lib retroz::doctest)
+target_include_directories(retroz_vulkan_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_compile_definitions(retroz_vulkan_tests PRIVATE RETROZ_VULKAN_GOLDENS
+    RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual/vulkan"
+    RETROZ_SLANG_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/slang"
+    RETROZ_STARTER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/presets")
+retroz_set_warnings(retroz_vulkan_tests)
+add_test(NAME video_vulkan COMMAND retroz_vulkan_tests)
+set_tests_properties(video_vulkan PROPERTIES SKIP_RETURN_CODE 77)
+
 add_test(NAME video_gl COMMAND retroz_gl_tests)
 set_tests_properties(video_gl PROPERTIES SKIP_RETURN_CODE 77)
 if(RETROZ_SANITIZE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
