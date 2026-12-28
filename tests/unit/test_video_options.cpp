@@ -4,7 +4,9 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <ostream> // doctest prints string_views through it; MSVC needs the full type
 #include <set>
+#include <string_view>
 
 using namespace retroz;
 
