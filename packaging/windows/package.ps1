@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$OutDir,
     [switch]$Small,
     [string]$AssetName,
-    [switch]$Sign
+    [switch]$Sign,
+    [switch]$Installer,
+    [switch]$SkipShaderRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,7 +21,8 @@ $payload = (New-Item -ItemType Directory (Join-Path $stage 'retroZ')).FullName
 Push-Location $repo
 try {
     python tools/fetch-cores.py --platform windows-x86_64 --out $cores --licenses $licenses --catalog $catalog
-    cmake --preset windows-release -B $build -DRETROZ_FETCH_SDL3=ON -DRETROZ_WARNINGS_AS_ERRORS=ON "-DRETROZ_CORE_CATALOG_KEY=$catalog/public.der"
+    cmake --preset windows-release -B $build -DRETROZ_FETCH_SDL3=ON -DRETROZ_WARNINGS_AS_ERRORS=ON `
+        -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DRETROZ_CORE_CATALOG_KEY=$catalog/public.der"
     cmake --build $build
     ctest --test-dir $build --output-on-failure
 
@@ -50,33 +53,60 @@ try {
     Copy-Item -Recurse $licenses $payload
     if (!$Small) { Copy-Item -Recurse $cores $payload }
     Copy-Item (Join-Path $cores 'fbneo-arcade.txt') $payload
+    New-Item -ItemType File (Join-Path $payload 'portable.txt') | Out-Null
+    Copy-Item -Recurse shaders/presets (Join-Path $payload 'shaders')
+    if (!$SkipShaderRuntime) {
+        $bash = Join-Path $env:ProgramFiles 'Git/bin/bash.exe'
+        & $bash tools/build-shader-runtime.sh $payload (Join-Path $out 'shader-build')
+        Copy-Item third_party/librashader/LICENSE.MPL-2.0 (Join-Path $payload 'librashader-MPL-2.0.txt')
+        Copy-Item third_party/librashader/README.md (Join-Path $payload 'librashader-source.md')
+    }
     $auditArgs = @('--layout', 'windows', '--sdl-source', $sdlSource)
     if ($Small) { $auditArgs += '--core-free' }
     python tools/audit-package.py $payload @auditArgs
     $exe = Join-Path $payload 'retroz.exe'
-    if ($Sign) {
-        if (!$env:WINDOWS_SIGNING_PFX -or !$env:WINDOWS_SIGNING_PASSWORD) {
-            throw 'The tag release requires Windows signing credentials.'
-        }
-        $pfx = Join-Path $stage 'signing.pfx'
-        try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX))
-            $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
-            $signtool = Get-ChildItem $sdk -Filter signtool.exe -Recurse |
-                Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending |
-                Select-Object -First 1
-            if (!$signtool) { throw 'Windows SDK signtool.exe is required.' }
-            & $signtool.FullName sign /f $pfx /p $env:WINDOWS_SIGNING_PASSWORD /fd SHA256 `
-                /tr https://timestamp.digicert.com /td SHA256 $exe
-            & $signtool.FullName verify /pa $exe
-        } finally {
-            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
-        }
+    $signScript = Join-Path $PSScriptRoot 'sign.ps1'
+    if ($Sign) { & $signScript $exe }
+    $versionText = & $exe --version
+    if ($versionText -match '^retroZ (\d+\.\d+\.\d+)') {
+        $version = $Matches[1]
+    } else {
+        throw "Invalid version: $versionText"
     }
-    & $exe --version
 
     $name = if ($AssetName) { $AssetName } elseif ($Small) { 'retroZ-windows-x86_64-small.zip' } else { 'retroZ-windows-x86_64.zip' }
-    Compress-Archive -Path $payload -DestinationPath (Join-Path $out $name) -Force
+    $archive = Join-Path $stage $name
+    Compress-Archive -Path $payload -DestinationPath $archive
+    $smoke = @{ Archive = $archive; TestCore = (Join-Path $build 'tests/cores/retroz_testcore.dll') }
+    if ($Small) { $smoke.Small = $true }
+    if (!$SkipShaderRuntime) { $smoke.Shaders = $true }
+    if ($Sign) { $smoke.Signed = $true }
+    & packaging/windows/smoke-test.ps1 @smoke
+    if ($Installer) {
+        $uninstall = Join-Path $stage 'uninstall-files.nsh'
+        $remove = @(Get-ChildItem $payload -Recurse -File | Where-Object Name -ne 'portable.txt' | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($payload, $_.FullName).Replace('$', '$$')
+            'Delete "$INSTDIR\' + $relative + '"'
+        })
+        $remove += Get-ChildItem $payload -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($payload, $_.FullName).Replace('$', '$$')
+            'RMDir "$INSTDIR\' + $relative + '"'
+        }
+        $remove | Set-Content $uninstall -Encoding utf8BOM
+
+        $setup = Join-Path $stage ([IO.Path]::GetFileNameWithoutExtension($name) + '-setup.exe')
+        $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
+        if (!(Test-Path $compiler)) { $compiler = (Get-Command makensis.exe -ErrorAction Stop).Source }
+        $definitions = @("/DVERSION=$version", "/DOUTPUT_FILE=$setup", "/DPAYLOAD_DIR=$payload", "/DUNINSTALL_FILES=$uninstall")
+        if ($Sign) {
+            $signCommand = '"' + (Join-Path $PSHOME 'pwsh.exe') + '" -NoProfile -NonInteractive -File "' + $signScript + '"'
+            $definitions += "/DSIGN_COMMAND=$signCommand"
+        }
+        & $compiler /WX @definitions (Join-Path $PSScriptRoot 'retroz.nsi')
+        if ($Sign) { & $signScript $setup }
+        Move-Item -Force $setup $out
+    }
+    Move-Item -Force $archive (Join-Path $out $name)
 } finally {
     Pop-Location
 }

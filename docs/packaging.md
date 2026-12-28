@@ -189,13 +189,23 @@ When the nightly changes, use a newer retroZ build with the new signed list.
 Linux and macOS build their full packages by default. Set `SKIP_BUNDLED_CORES=1` for a
 small package that still includes all the catalog and license files.
 
-### Windows x86-64 ZIP
+### Windows x86-64 ZIP and installer
 
-From an x64 MSVC developer shell with PowerShell 7, CMake, Ninja, Python, 7-Zip and
-OpenSSL on PATH, run `pwsh -File packaging/windows/package.ps1 out`. Add `-Small`
-for a download-only package. The full package includes the fixed Windows cores.
-The macOS package's hardened runtime uses `disable-library-validation` so it can
-load verified downloaded cores and cores installed by the player.
+From an x64 MSVC developer shell with PowerShell 7, CMake, Ninja, Python, 7-Zip,
+Git for Windows, Rust and OpenSSL, run `pwsh -File packaging/windows/package.ps1 out`.
+Add `-Small` for a download-only package, or `-SkipShaderRuntime` to build without Rust.
+The full development ZIP includes the fixed Windows cores. The package workflow tests
+the extracted ZIP and checks that the app and shader DLL load without a separate
+Visual C++ redistributable.
+
+The ZIP uses `portable.txt` to store settings, logs and saves in `retroz-data` beside
+`retroz.exe`. Keep that folder when updating a portable copy. The optional `-Installer`
+switch uses [NSIS 3.11](https://nsis.sourceforge.io/Download) to create a per-user setup
+that registers supported file types under **Open with** and uses the normal AppData folder.
+Its uninstaller removes installed files and the registrations and keeps player files.
+
+The Package workflow builds and tests both formats. A version tag uses `-Small -Sign`
+and requires the Windows signing secrets for the app, setup and uninstaller.
 
 ## CI and releases
 
@@ -207,14 +217,16 @@ load verified downloaded cores and cores installed by the player.
    with Xvfb and Mesa.
 3. **macOS app**: builds and tests as above on an Apple Silicon runner, and uploads the `.zip` and
    its `.sha256` as the `macos-app` artifact.
-4. **Publish** (pushes only, once all of these pass):
+4. **Windows package**: builds and tests the portable ZIP and per-user installer, with a
+   signed, core-free package on version tags.
+5. **Publish** (pushes only, once all of these pass):
    - on `main`, replaces the files of the `continuous` prerelease, so the latest development
      build is always at
      `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`
      and `retroZ-continuous-macos-arm64.zip` beside it;
    - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
 
-Pull requests run steps 1 to 3 only.
+Pull requests build and test the development packages without signing credentials.
 
 ## Videos (`retroz-video`)
 

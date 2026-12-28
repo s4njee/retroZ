@@ -715,9 +715,10 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.2 Windows (S)
 
 **S8.2.1** As a player on Windows, I want a portable download that just works.
-- [ ] Release `.zip` containing `retroz.exe`, the SDL3 DLL, `cores/` and `licenses/`.
-- [ ] Optional portable mode: a `portable.txt` file next to the exe keeps config and saves in the app directory.
-- [ ] An optional installer (Inno Setup or WiX) registers the ROM file types for "Open with retroZ".
+- [x] Windows builds stage the portable ZIP, with statically linked SDL3, licenses, and cores
+      in the development package. Tags use the core-free distribution policy in §8.
+- [x] `portable.txt` beside the executable selects the `retroz-data` folder for settings and saves.
+- [x] The NSIS installer registers game formats under **Open with** and includes an uninstaller.
 - [ ] Runs on a clean Windows 10 and 11 VM.
 
 ### E8.3 macOS (M)

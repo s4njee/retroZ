@@ -196,15 +196,27 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows signed release
-    if: github.ref_type == 'tag'
+    name: Windows package
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - uses: actions/cache@v4
+        with:
+          path: out/shader-build
+          key: windows-shaders-${{ hashFiles('tools/build-shader-runtime.sh') }}
+      - name: Install NSIS
+        run: choco install nsis --version 3.11.0 --no-progress -y
+      - name: Build and smoke-test the development ZIP
+        if: github.ref_type != 'tag'
+        run: |
+          $name = 'retroZ-continuous-windows-x86_64.zip'
+          $env:Path += ";$env:ProgramFiles/7-Zip;$env:ProgramFiles/Git/usr/bin"
+          & ./packaging/windows/package.ps1 -OutDir out -Installer -AssetName $name
       - name: Build and sign the tagged application
+        if: github.ref_type == 'tag'
         env:
           WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
@@ -212,14 +224,21 @@ jobs:
           $version = $env:GITHUB_REF_NAME.Substring(1)
           $name = "retroZ-$version-windows-x86_64.zip"
           $env:Path += ";$env:ProgramFiles/7-Zip;$env:ProgramFiles/Git/usr/bin"
-          & ./packaging/windows/package.ps1 -OutDir out -Small -Sign -AssetName $name
-          $digest = (Get-FileHash "out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$digest  $name" | Set-Content "out/$name.sha256" -Encoding ascii
+          & ./packaging/windows/package.ps1 -OutDir out -Small -Installer -Sign -AssetName $name
+      - name: Test the installer and generate checksums
+        run: |
+          $setup = Get-ChildItem out -Filter '*-setup.exe' -File
+          & ./packaging/windows/installer-smoke.ps1 -Installer $setup.FullName
+          Get-ChildItem out -File | Where-Object Extension -in '.zip','.exe' | ForEach-Object {
+            $digest = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
           path: |
             out/*.zip
+            out/*-setup.exe
             out/*.sha256
           if-no-files-found: error
 
@@ -269,8 +288,8 @@ jobs:
       ${{ !cancelled() && github.event_name == 'push' &&
       needs.appimage.result == 'success' && needs.appimage-arm64.result == 'success' &&
       needs.distros.result == 'success' && needs.macos.result == 'success' &&
-      (github.ref_type != 'tag' ||
-      (needs.windows.result == 'success' && needs.channels.result == 'success')) }}
+      needs.windows.result == 'success' &&
+      (github.ref_type != 'tag' || needs.channels.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -294,7 +313,6 @@ jobs:
           path: out
 
       - uses: actions/download-artifact@v4
-        if: github.ref_type == 'tag'
         with:
           name: windows-app
           path: out
@@ -317,7 +335,7 @@ jobs:
           export GNUPGHOME
           GNUPGHOME=$(mktemp -d)
           printf '%s' "$RELEASE_GPG_KEY" | base64 --decode | gpg --batch --import
-          sha256sum ./*.AppImage ./*.zip ./*.tar.gz > SHA256SUMS
+          sha256sum ./*.AppImage ./*.zip ./*-setup.exe ./*.tar.gz > SHA256SUMS
           sha256sum --check SHA256SUMS
           printf '%s\n' "$RELEASE_GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
             --passphrase-fd 0 --local-user "$RELEASE_GPG_FINGERPRINT" --armor --detach-sign SHA256SUMS

@@ -165,24 +165,25 @@ a licensing review "before the first public release" since the start.
 
 ## R4 — Windows download
 
-Windows is where most players are, and it has no package at all.
+Package builds a portable ZIP and a per-user installer. The Windows release gates need a
+hosted package run and clean consumer Windows machines.
 
 **SR4.1** As a player on Windows, I want to download retroZ and play.
-- [ ] plan.md's S8.2.1: a portable `.zip` with `retroz.exe`, cores and licenses, portable mode,
-      and a clean Windows 10 and 11 machine as the test.
-- [ ] A `windows-x86_64` entry in `cores.lock.json`, pinned like Linux's.
-- [ ] A `windows` job in `package.yml` that builds, tests, packs and then runs a smoke test on
-      the unpacked `.zip`, as the Linux and macOS jobs do; Publish waits for it.
-- [ ] The shader runtime builds and loads on Windows.
-- [ ] No "missing DLL" on a machine without Visual Studio: the C++ runtime is linked statically
-      or shipped.
-- [ ] Videos, if SR3.3 allows them ([library plan](docs/library-plan.md) §8, question 4).
+- [x] The development ZIP stages `retroz.exe`, pinned cores and licenses. Its `portable.txt`
+      marker keeps app data beside the executable. Tagged packages follow SR3.1.
+- [x] `cores.lock.json` pins the `windows-x86_64` buildbot archive and core binaries.
+- [x] Package runs the new Windows job for PRs and tags. The job tests the unpacked ZIP and
+      the installer, checks dependencies and generates checksums. Publish waits for the job.
+- [ ] Run the new hosted Windows package job and verify the packaged app and shader runtime.
+      The package selects static MSVC CRT linkage and the smoke test checks the import table.
+- [ ] Run the complete package on clean Windows 10 and 11 machines without Visual Studio.
+- [x] The tagged package uses still images under the [SR3.3 policy](docs/library-plan.md#8-open-questions).
 
 **SR4.2** As a player on Windows, I want no security warning.
-- [ ] The executable and the installer are signed in CI (needs the decision above). The signing
-      key never leaves the signing service or the CI secret store.
-- [ ] An installer (S8.2.1's optional item) that registers the game file types and adds an
-      uninstaller. The `.zip` stays for people who want it portable.
+- [x] The per-user NSIS installer registers game formats under **Open with**. It includes an
+      uninstaller that removes its own files and registrations. The portable ZIP remains available.
+- [ ] Verify signing of the executable, installer and uninstaller with the owner-provided
+      Windows signing credentials. The signing script uses a temporary PFX and removes it after use.
 
 ## R5 — macOS: signed, notarized, pinned
 

@@ -242,7 +242,11 @@ On an Intel Mac, [build from source](#building-from-source).
 
 ### Windows
 
-A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
+The Windows package workflow builds an x64 portable ZIP and a per-user installer. Extract the ZIP
+and run `retroz.exe`. The ZIP keeps your settings and saves in `retroz-data` beside the executable.
+The installer adds retroZ to **Open with** for common game formats and keeps settings in AppData.
+See the [Windows packaging guide](docs/packaging.md#windows-x86-64-zip-and-installer) for building a
+local package or using the separate core downloads.
 
 ## Getting started
 

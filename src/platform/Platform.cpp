@@ -123,6 +123,15 @@ std::vector<fs::path> coreSearchPaths(Os os, const fs::path& exeDir, const fs::p
 }
 
 fs::path userDataDir() {
+    if (currentOs() == Os::Windows) {
+        const auto base = executableDir();
+        std::error_code error;
+        if (!base.empty() && fs::is_regular_file(base / "portable.txt", error)) {
+            const auto data = base / "retroz-data";
+            fs::create_directories(data, error);
+            return data;
+        }
+    }
     char* raw = SDL_GetPrefPath(kOrgName, kAppName);
     if (!raw) return {};
     fs::path result = withoutTrailingSeparator(pathFromUtf8(raw));
