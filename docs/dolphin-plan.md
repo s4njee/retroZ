@@ -372,7 +372,7 @@ calls: subsystems and the microphone.
   audio mode ("Sync - per frame") pushes samples every frame like any other core. The callback
   mode is a core option, and when retroZ declines the callback the core falls back to pushing
   samples. Supporting it is left for if anyone needs it. *Since SX1.3 in
-  [backlog.md](../backlog.md) retroZ accepts both, so the option's "Async" mode now takes effect;
+  [expansion-backlog.md](../expansion-backlog.md) retroZ accepts both, so the option's "Async" mode now takes effect;
   it has not been tried with a real disc.*
 - [x] `GET_CORE_ASSETS_DIRECTORY`: the core's own directory (decision 6).
 - [x] Decision 6's fallback: when a core ships data beside itself that it reads from the system
@@ -383,7 +383,7 @@ calls: subsystems and the microphone.
   audio device's, from `audio::defaultDeviceSampleRate()`). Dolphin now mixes its audio at the
   device's rate.
 - [x] `GET_MICROPHONE_INTERFACE`: shared with the DS's microphone item (E10.2) and done in SX1.4
-  of [backlog.md](../backlog.md). Dolphin's own microphone options turn it on; not tried with a
+  of [expansion-backlog.md](../expansion-backlog.md). Dolphin's own microphone options turn it on; not tried with a
   real disc.
 - [x] `SET_SUBSYSTEM_INFO`: Dolphin's subsystems. retroZ doesn't offer subsystems and keeps
   declining it.

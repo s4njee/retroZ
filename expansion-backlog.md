@@ -1,0 +1,406 @@
+# retroZ — Expansion Backlog
+
+Where retroZ can grow once the current plans are finished: more systems, more platforms and
+the frontend features those need. Items are unscheduled; the table gives the suggested order.
+
+This file doesn't repeat work that is already planned elsewhere:
+
+| Already planned | Where |
+| --- | --- |
+| PlayStation and N64 verification, Windows and macOS packages, the v1.0 fidelity audit | [plan.md](plan.md) M7, M8, M9 |
+| Quality-of-life features: save safety, per-game settings, controller-only play, run-ahead, game-list conveniences, RetroAchievements, real Wii Remotes, GBA link | [docs/backlog.md](docs/backlog.md) Q3–Q8, Q10, Q11 |
+| The Win32 Classic theme and the themes' tests and docs | [docs/themes-plan.md](docs/themes-plan.md) E11.5, E11.6 |
+| Bundling Dolphin, its Wii input, states, cheats and Vulkan renderer | [docs/dolphin-plan.md](docs/dolphin-plan.md) |
+| Switch games through Eden | [plan-eden.md](plan-eden.md) |
+
+IDs, personas, sizing and the Definition of Done follow [plan.md §4](plan.md#4-conventions),
+with `X<n>` for epics and `SX<n>.<m>` for stories. Several epics lift a v1.0 non-goal from
+plan.md §1.2 (more systems, netplay); each one says so, and none of them should start before
+v1.0 ships.
+
+*Written 2026-12-26 against `shader-presets` at `afa34c6`.*
+
+| Epic | Feature | Size | Order | Needs |
+| --- | --- | --- | --- | --- |
+| [X1](#x1--libretro-api-coverage) | libretro API coverage | M | 1 | — |
+| [X2](#x2--disc-and-archive-detection) | Disc and archive detection (CHD, 7z) | S | 2 | — |
+| [X3](#x3--sega-8--and-16-bit-systems) | Sega 8- and 16-bit systems | M | 3 | X2 for Sega CD |
+| [X4](#x4--pc-engine--turbografx-16) | PC Engine / TurboGrafx-16 | S | 4 | X2 for CD games |
+| [X5](#x5--more-handhelds-and-classics) | More handhelds and classics | M | 5 | X1 (rotation) |
+| [X6](#x6--snes-add-ons) | SNES add-ons: Super Game Boy, Sufami Turbo, BS-X | M | 6 | X1 (subsystems) |
+| [X7](#x7--network-foundation-and-core-downloads) | Network foundation and core downloads | M | 7 | M8 |
+| [X8](#x8--arm-linux-flatpak-and-steam-deck) | ARM Linux, Flatpak and Steam Deck | M | 8 | M8, Q5 |
+| [X9](#x9--saturn-and-dreamcast) | Saturn and Dreamcast | L | 9 | X2, M7 verified |
+| [X10](#x10--arcade) | Arcade | M | 10 | X1 (rotation) |
+| [X11](#x11--movies-and-recording) | Movies and recording | M | 11 | — |
+| [X12](#x12--more-launched-emulators) | More launched emulators (PS2, 3DS, Eden on Windows) | M | 12 | M13 |
+| [X13](#x13--vulkan-rendering) | Vulkan rendering | L | 13 | M12 |
+| [X14](#x14--netplay) | Netplay | L | 14 | X7 |
+| [X15](#x15--distribution-channels) | Distribution channels | S | with M8 | M8 |
+
+---
+
+## Wii U, what is left
+
+Wii U games run through Cemu's core since 27 December 2026 ([README](README.md#wii-u-with-cemu)).
+Left to do:
+
+- [ ] Try real games: a `.wua`, a dumped folder and a `.wux` with its key. So far only a test
+      program has run.
+- [ ] Pin the core in `cores.lock.json` once libretro has a stable build of it, and bundle it
+      with MoltenVK and libusb.
+- [ ] Try it on Linux and Windows. retroZ has Vulkan only on macOS ([X13](#x13--vulkan-rendering)).
+
+## What every new system needs
+
+X3, X4, X5, X9 and X10 add systems. Each system is done when all of this holds, so the epics
+below list only what is particular to them.
+
+- [ ] An entry in `src/systems/Systems.cpp` (`SystemId`, extensions, cores in preference
+      order) and header detection where the extension is shared, with unit tests in
+      `test_systems.cpp`, including inside `.zip` files.
+- [ ] The default core is pinned in `cores.lock.json` with its license file, and its license
+      is in the README's table. A non-commercial license (Genesis Plus GX, PicoDrive, FBNeo)
+      is called out the way Snes9x's is.
+- [ ] BIOS files are in the manifest with MD5 sums, so CONFIG → BIOS shows them.
+- [ ] A default input profile, the system's button names in the INPUT window (golden image),
+      and a section in `docs/input.md`.
+- [ ] Cheats: a code recognizer in `CheatCodes`, CHEAT SEARCH regions from the core's memory
+      map, and a case in `test_core_cheats.cpp`, or the "ISN'T AVAILABLE FOR THIS CORE"
+      message where the core exposes no RAM.
+- [ ] Savestates, rewind and battery saves are checked with a ROM that
+      `tools/make-test-roms.py` generates; no commercial ROMs in the repo.
+- [ ] The AppImage's smoke test boots that ROM in the bundled core.
+- [ ] The README's system table and status line, and plan.md's vision line, name the system.
+
+---
+
+## X1 — libretro API coverage
+
+`Session` answers about 40 environment calls today. The ones below are unhandled, and each
+blocks a system or a feature in this backlog. This epic has no player-visible feature of its
+own; it makes more cores work unmodified.
+
+**SX1.1** As a player, I want games on rotated screens to appear upright.
+- [x] `RETRO_ENVIRONMENT_SET_ROTATION` turns the picture; the viewport, aspect correction,
+      filters, shader presets and snapshots follow. Tested with a `testcore` option that asks
+      for each rotation. *Frames are turned as they arrive (in `Session`, and in `HwRenderer`
+      for OpenGL cores), before the filters, so the scanline and CRT filters draw their lines
+      across the upright picture. X10 covers lines that follow a vertical monitor.*
+
+**SX1.2** As a player, I want to load games that need a second file.
+- [x] `RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO` is recorded, and `Session` can start a game with
+      `retro_load_game_special`. `testcore` gets a two-ROM subsystem to test it. *Each file's
+      own save memory is kept too. Nothing in the GUI or on the command line starts a
+      subsystem yet: that is X6.*
+
+**SX1.3** As a developer, I want cores that ask for frontend services to get them.
+- [x] `GET_VFS_INTERFACE` (v3), backed by `util/File`. *Not v4, so that Dolphin, which
+      asks for v4, keeps its own file access.*
+- [x] `SET_CONTENT_INFO_OVERRIDE` and `GET_GAME_INFO_EXT`, so a core can read a game from
+      inside an archive without retroZ unpacking it to a temporary file.
+- [x] `SET_FRAME_TIME_CALLBACK` and `SET_AUDIO_CALLBACK`, used by cores that pace themselves.
+      *The sound is asked for after each frame, not from a sound thread, so runs repeat exactly.*
+- [x] `SET_AUDIO_BUFFER_STATUS_CALLBACK` and `SET_MINIMUM_AUDIO_LATENCY` (up to 512 ms).
+- [x] `GET_THROTTLE_STATE` and `GET_SAVESTATE_CONTEXT`, so cores know about fast-forward,
+      rewind and (later) run-ahead and netplay states.
+- [x] `SET_KEYBOARD_CALLBACK`, with a GAME FOCUS hotkey that sends the whole keyboard to the
+      core and turns retroZ's own hotkeys off until it's pressed again. *Scroll Lock, in MISC
+      KEYS. The core gets key events only while it is on.*
+- [x] `GET_USERNAME` and `GET_LED_INTERFACE` (answered; no name is given, and LEDs are
+      ignored).
+
+**SX1.4** As a player, I want to blow into the microphone in DS games.
+- [x] `GET_MICROPHONE_INTERFACE` through SDL3 audio capture, off until a core opens it. This
+      closes the open microphone item in M10 (E10.2) and the one in the Dolphin plan. *The
+      device is open only while the core listens and the game runs. Tested with SDL's file
+      driver, not yet with a real microphone or a DS game.*
+- [x] macOS gets the microphone usage description in `Info.plist`.
+
+## X2 — Disc and archive detection
+
+Disc systems share `.cue`, `.chd` and `.iso`. retroZ tells PlayStation, PSP, GameCube and Wii
+ISOs apart by their headers, and since SX2.1 looks inside a `.chd` too. Every disc system added
+later (Sega CD, PC Engine CD, Saturn, Dreamcast) needs its own check there.
+
+**SX2.1** As a player, I want any disc image to open in the right system.
+- [x] `Content` reads the first data track of a `.chd` (libchdr, in `third_party/` with its
+      provenance) and of a `.cue`'s `.bin`, and passes it to the same header checks ISOs get.
+- [x] The PSP `.chd` exception leaves the README and `docs/ppsspp.md`.
+- [x] An image no check recognizes opens a ZSNES-style list of the disc systems to choose
+      from, and the choice is remembered for that file.
+- [x] The CHD reader is fuzzed alongside the patch parsers. *Checked with small discs packed
+      by independent encoders in eight of version 5's nine codecs (not Huffman), not yet with a
+      `.chd` made by chdman. Files older than version 5 (2012) go to the list.*
+
+**SX2.2** As a player, I want `.7z` files to load like `.zip` files do.
+- [x] `.7z` archives open in LOAD GAME and from the command line (LZMA SDK, public domain).
+      Solid archives are unpacked once, to memory, up to a size limit; above it a message
+      says to extract the file. *The limit is 1 GB for a block of files packed together. LZMA,
+      LZMA2 and uncompressed archives open; one with a password, or packed with PPMd, BZip2 or
+      Deflate, gets a message too. As in a `.zip`, a `.cue` can't find its `.bin` in there.*
+- [x] Soft-patches inside or next to a `.7z` work as they do for `.zip`.
+- [x] The archive reader is fuzzed. This also covers plan.md's S9.2.1 for archives. *It found
+      two ways a damaged `.zip` could go wrong: retroZ could freeze while opening it, or load a
+      game made of whatever was in memory.*
+
+## X3 — Sega 8- and 16-bit systems
+
+Lifts the "systems beyond the seven listed" non-goal. Genesis / Mega Drive, Master System,
+Game Gear and Sega CD through Genesis Plus GX; 32X through PicoDrive.
+
+**SX3.1** As a player, I want my Sega games in the same blue GUI.
+- [x] Five systems registered: `.md` `.gen` `.smd` (and `.bin`), `.sms`, `.gg`, `.32x`, and
+      Sega CD discs.
+- [x] `.bin` is ambiguous with bare PlayStation images. A Genesis ROM is recognized by `SEGA`
+      at `0x100`; a Master System or Game Gear ROM by `TMR SEGA` at `0x7FF0`; a Sega CD disc
+      by `SEGADISCSYSTEM` in its first sector. Cues, CHDs and playlists use the same disc check.
+- [x] Sega CD BIOS files (`bios_CD_U.bin`, `bios_CD_E.bin`, `bios_CD_J.bin`) in the manifest;
+      a missing one shows the same message a missing PlayStation BIOS does.
+- [x] Three- and six-button pads: the INPUT window shows A B C X Y Z START MODE, and the pad
+      type is a per-game setting (some games misbehave with six buttons).
+- [x] Cheat recognizers for Genesis Game Genie (`XXXX-XXXX`) and Pro Action Replay, and
+      Master System / Game Gear Game Genie and Pro Action Replay.
+- [x] Game Gear uses the handheld window sizing. The shader browser opens to the Starter
+      Pack's handheld folder on its first visit, with the LCD grid preset ready to select.
+
+Both default cores and their non-commercial licenses are pinned. The generated Sega tests
+exercise cheats, savestates, rewind and battery saves on all five systems. Sega CD uses an
+original test boot ROM with the generated disc. The AppImage smoke script runs all five
+systems with the bundled cores.
+
+## X4 — PC Engine / TurboGrafx-16
+
+**SX4.1** As a player, I want to play HuCards and CD games.
+- [ ] `.pce` and `.sgx` through Beetle PCE (or Beetle PCE Fast where speed matters; decide by
+      measuring on the reference machine).
+- [ ] CD games need `syscard3.pce` in the BIOS folder. PC Engine CD discs have no reliable
+      header, so they are the fallback when SX2.1 finds a data track no other check claims,
+      and they appear in its chooser.
+- [ ] Two- and six-button pads, and the five-player multitap on retroZ's five players.
+
+## X5 — More handhelds and classics
+
+Small systems that mostly need a registry entry each, grouped so the shared work (rotation,
+odd aspect ratios) is done once.
+
+**SX5.1** As a player, I want the small systems too.
+- [ ] Neo Geo Pocket and Color (`.ngp` `.ngc`, Beetle NeoPop).
+- [ ] WonderSwan and Color (`.ws` `.wsc`, Beetle Cygne). Games that are played sideways turn
+      the picture and the controls together (SX1.1).
+- [ ] Virtual Boy (`.vb`, Beetle VB), with the core's red/black and anaglyph modes left in
+      CORE OPTS.
+- [ ] Atari 2600 (`.a26`, Stella), Atari 7800 (`.a78`, ProSystem) and Atari Lynx (`.lnx`,
+      Handy, which also rotates).
+- [ ] The handhelds here join `System::handheld()`.
+
+## X6 — SNES add-ons
+
+ZSNES ran Sufami Turbo and BS-X games, and the `.st` and `.bs` extensions are already
+registered. Snes9x and bsnes load them, and Super Game Boy games, as libretro subsystems.
+
+**SX6.1** As a player, I want to play Sufami Turbo, BS-X and Super Game Boy games.
+- [ ] Sufami Turbo: opening a `.st` game loads it with the Sufami Turbo BIOS (`STBIOS.bin`)
+      through SX1.2. A second cartridge can be chosen from GAME → LOAD, as on the hardware.
+- [ ] BS-X: a `.bs` game loads with the BS-X BIOS when it needs one.
+- [ ] Super Game Boy: a `.gb` game can be opened in the SNES core with the SGB BIOS, for
+      borders and SGB palettes. Offered as a per-game setting (Q4), off by default so `.gb`
+      still boots instantly in Gambatte.
+- [ ] The three BIOS files are in CONFIG → BIOS. Saves for each cartridge go where that game's
+      saves would go if it were loaded alone.
+- [ ] Check in `divergences.md` how ZSNES 1.51 presented each of these and match it.
+
+## X7 — Network foundation and core downloads
+
+retroZ makes no network connections today. Three planned features need one (the cheat
+database download in SQ1.7, RetroAchievements in Q8, netplay in X14), and so does getting
+cores onto Windows and macOS without a 270 MB download. Build the client once.
+
+**SX7.1** As a developer, I want one audited way to make HTTPS requests.
+- [ ] An HTTPS client in `platform/` using each OS's TLS (WinHTTP, NSURLSession) and libcurl
+      on Linux, so no TLS library is bundled. Requests run off the main thread and can be
+      cancelled.
+- [ ] Nothing is fetched unless the player starts it. A single "ALLOW NETWORK ACCESS" setting,
+      off by default, gates every caller; documented in `docs/config.md`.
+- [ ] Unit tests run against a local server; CI needs no outside network.
+
+**SX7.2** As a player, I want to install and update cores from inside retroZ.
+- [ ] CONFIG gets a CORES window in ZSNES's style: each system, the core found for it, its
+      version and license, and INSTALL or UPDATE.
+- [ ] Downloads come from the libretro buildbot, pinned by SHA-256 in a signed core list that
+      ships with each retroZ release (an extension of `cores.lock.json` to Windows and macOS).
+      A file whose hash doesn't match is deleted and never loaded.
+- [ ] The core's license is shown before a non-commercial or GPLv3 core is installed, and
+      saved beside it.
+- [ ] On macOS, downloaded cores need the `disable-library-validation` entitlement. This
+      settles plan.md's open question 3; record the decision there.
+- [ ] Release builds can then ship small (no bundled cores) or full.
+
+## X8 — ARM Linux, Flatpak and Steam Deck
+
+**SX8.1** As a player with an ARM Linux machine, I want a download for it.
+- [ ] An aarch64 AppImage built in CI on an ARM runner, with an aarch64 entry in
+      `cores.lock.json` (or cores built from pinned source, S8.1.2, where the buildbot has
+      none).
+- [ ] Runs on Raspberry Pi 5 (OpenGL ES fallback if desktop GL 3.3 isn't there; decide after
+      measuring) and on Asahi Linux.
+- [ ] N64 and DS dynarecs are checked on arm64.
+
+**SX8.2** As a Steam Deck player, I want retroZ in Game Mode.
+- [ ] A Flatpak manifest (plan.md S8.4.1's stretch goal) with the cores as an extension, built
+      and tested in CI.
+- [ ] Under gamescope: fullscreen at 1280×800 with integer scaling by default, the Steam
+      overlay and on-screen keyboard work, and suspend and resume don't break audio.
+- [ ] With Q5 done, a first launch needs no keyboard or mouse from boot to a saved state.
+- [ ] A controller layout and artwork for adding retroZ as a non-Steam game.
+
+## X9 — Saturn and Dreamcast
+
+Both are hardware-rendered or heavy cores, so this waits until PlayStation and N64 are
+verified with real cores (M7).
+
+**SX9.1** As a player, I want to play Saturn games.
+- [ ] Beetle Saturn as the default (accurate, software-rendered, x86_64 only), with Kronos as
+      the alternative where it is too slow. Record measured speed in `docs/perf.md`.
+- [ ] Discs are recognized by `SEGA SEGASATURN` in the first sector (SX2.1).
+- [ ] BIOS files in the manifest; multi-disc games use the existing GAME → DISC window.
+- [ ] The 3D Control Pad's analog stick and triggers use retroZ's analog settings.
+- [ ] The internal backup RAM and the backup cartridge are kept per game.
+
+**SX9.2** As a player, I want to play Dreamcast games.
+- [ ] Flycast (GPL-2.0) through the existing OpenGL context; `.gdi`, `.cdi` and `.chd`,
+      recognized by `SEGA SEGAKATANA`.
+- [ ] `dc_boot.bin` and `dc_flash.bin` are optional (Flycast has a replacement BIOS), shown
+      in CONFIG → BIOS like the DS files.
+- [ ] VMU saves per game; the VMU screen is left to the core's own on-screen display.
+- [ ] Analog triggers and rumble. Arcade boards (Naomi, Atomiswave) stay out; see X10.
+- [ ] States are large, as Dolphin's are; they use the compression planned in the Dolphin
+      plan.
+
+## X10 — Arcade
+
+**SX10.1** As a player, I want to play arcade games.
+- [ ] FinalBurn Neo as the core. Arcade games are `.zip` romsets named by the core, so they
+      can't be sniffed: a `.zip` is an arcade game when it holds no file another system
+      claims and its name is in the core's game list (a text list generated from the pinned
+      core at build time).
+- [ ] The zip goes to the core unopened, as it already does for cores that take archives.
+- [ ] A missing parent set or BIOS set (`neogeo.zip`) is reported by name from the core's log
+      message instead of a bare "COULD NOT LOAD".
+- [ ] Vertical games turn the picture (SX1.1), with a setting to turn the window instead for
+      a rotated monitor.
+- [ ] Scanline filters and CRT presets run down the picture in vertical games, as on the
+      cabinet's turned monitor, which means turning the picture after the filters.
+- [ ] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
+- [ ] FBNeo's license is non-commercial; treat it as Snes9x's is.
+- [ ] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
+      file and play".
+
+## X11 — Movies and recording
+
+ZSNES recorded input movies (`.zmv`) and dumped video. MISC → MOVIE OPT is in the menu and
+says it "isn't available yet" (`docs/zsnes-reference/divergences.md`).
+
+**SX11.1** As a player, I want to record my play and watch it back.
+- [ ] MOVIE OPT opens ZSNES's movie window: RECORD, PLAY, STOP, the slot letters and the
+      "start from" choices (power-on, reset, now). Golden image against ZSNES's.
+- [ ] A movie stores the core's name and version, the game's checksum, the starting state
+      and each frame's input for every player. Playback refuses a different game and warns
+      on a different core version.
+- [ ] retroZ uses its own container. Reading real `.zmv` files is not a goal: they depend on
+      ZSNES's own emulation timing.
+- [ ] Playback is deterministic on the 2D cores: a test records 600 frames in `testcore` and
+      in each bundled 2D core, replays them, and compares the final frame hash.
+- [ ] ZSNES's movie hotkeys and messages, with the wording taken from its source.
+- [ ] The MOVIE OPT row leaves `divergences.md`.
+
+**SX11.2** As a player, I want a video file of my play.
+- [ ] DUMP in the movie window writes the game's native frames and audio to a file, from live
+      play or from a movie, at exact speed even when the machine is slower.
+- [ ] Format: decide between a lossless AVI retroZ writes itself (no dependency) and piping
+      to an `ffmpeg` the player has installed. Don't bundle codecs.
+- [ ] The dump can include the video filter or shader preset, or not.
+
+## X12 — More launched emulators
+
+Eden runs outside retroZ: `src/platform/Eden.cpp` finds it, hands the file over and waits.
+Other systems have no usable libretro core but a good standalone emulator, and can use the
+same seam.
+
+**SX12.1** As a developer, I want the Eden launcher to be a general one.
+- [ ] `platform/Eden` becomes a table-driven external launcher: for each emulator, how to
+      find it, its arguments, its file types and its install message. Eden's tests keep
+      passing against the new code with the fake executable.
+
+**SX12.2** As a player, I want PlayStation 2 and 3DS games to open from LOAD GAME.
+- [ ] PCSX2 for PlayStation 2 discs (recognized through SX2.1) and Azahar for 3DS (`.3ds`
+      `.cci` `.cxi`). Before building either, check whether a maintained libretro core
+      exists at the time; in-window play is better than a launcher when it's available.
+- [ ] Each is found if installed (PATH, Flatpak, the usual app folders); retroZ installs
+      nothing and touches none of their data.
+- [ ] retroZ's game keeps its state while the other emulator runs, as with Eden.
+
+**SX12.3** As a player on Windows, I want Switch games to launch too.
+- [ ] `tools/install-eden.py` and the launcher work on Windows (plan-eden.md lists this as a
+      future decision), with the smoke test's homebrew NRO.
+
+## X13 — Vulkan rendering
+
+plan.md §6 and risk 1 (macOS dropping OpenGL) both point here, and the Dolphin plan has the
+first stories for `RETRO_HW_CONTEXT_VULKAN`. This epic is what remains after Dolphin's.
+
+**SX13.1** As a player, I want accurate N64 graphics and a future-proof macOS build.
+- [ ] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on
+      macOS), chosen at startup, with OpenGL kept as the fallback.
+- [ ] ParaLLEl-RDP for the N64 in Mupen64Plus-Next, offered as a CORE OPTS choice.
+- [ ] librashader's Vulkan runtime for shader presets, so `.slangp` presets work on both.
+- [ ] The golden images and the Mesa GL tests gain a Vulkan run on lavapipe in CI.
+- [ ] `docs/hw-render.md` describes both paths.
+
+## X14 — Netplay
+
+Lifts the netplay non-goal. NETPLAY → INTERNET is in the menu and greyed out, as it was in
+ZSNES 1.51's SDL builds; earlier versions had a working window to model this on.
+
+**SX14.1** As a developer, I want to know which netplay design fits before building it.
+- [ ] A spike compares speaking RetroArch's netplay protocol (so retroZ players can join
+      RetroArch hosts) with a small rollback protocol of retroZ's own. Record the result here.
+- [ ] Measure savestate size and save/load time for each bundled 2D core: rollback needs
+      states well under a frame's time. Cores that fail get "NETPLAY ISN'T AVAILABLE FOR
+      THIS CORE."
+
+**SX14.2** As a player, I want to play a two-player game with a friend online.
+- [ ] The INTERNET window in ZSNES's style: HOST, JOIN, an address field and a status line.
+      Direct connections first; a relay or lobby is a later story.
+- [ ] Both sides must have the same game (checksum) and core version; a mismatch says which.
+- [ ] Input delay is adjustable; rollback hides the rest. Savestate loading, rewind, cheats
+      and slow motion are off during a session, with messages.
+- [ ] A loopback test in CI runs two sessions of `testcore` for 600 frames with injected
+      latency and loss, and compares their frame hashes.
+
+## X15 — Distribution channels
+
+Once M8 produces signed builds for all three OSes, put them where players look.
+
+**SX15.1** As a player, I want to install retroZ the way I install everything else.
+- [ ] Flathub (from X8's manifest), an AUR package, a Homebrew cask and a winget manifest,
+      each updated by the release workflow from the tag's checksums.
+- [ ] `docs/packaging.md` lists who maintains each and how a release reaches it.
+- [ ] plan.md §8's open licensing question (GPLv3 cores beside GPL-2.0-only ZSNES code) is
+      settled before any of these ships bundled cores.
+
+---
+
+## Not planned
+
+Ideas that came up and were left out, with the reason, so they aren't proposed again without
+new information.
+
+| Idea | Why not |
+| --- | --- |
+| A game library with box art and scraping | ZSNES had a file loader, and "no library scan" is a goal (plan.md §1.1). Q7 adds favourites and play time to the loader instead. |
+| Cloud save sync | Needs accounts and a service to run. Saves are plain files in one folder, which any sync tool handles. |
+| Mobile, console and web ports | The GUI is built around a mouse pointer and a keyboard, and the cores' JITs aren't allowed on iOS. |
+| MAME | See X10: romsets tied to core versions. |
+| Home computers (DOS, Commodore 64, Amiga) | They need disk management, a full keyboard and per-game setup, which is a different program from "open a ROM and play". SX1.3's keyboard callback leaves the door open. |
+| Translations of the GUI | ZSNES's 5×5 font has no glyphs beyond ASCII. Possible for the raster themes only (they draw IBM Plex Sans); revisit if a theme becomes the default. |

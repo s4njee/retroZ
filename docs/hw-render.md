@@ -38,7 +38,7 @@ On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/vi
 
 Simple homebrew scenes took about as long with either, so the difference comes from how a real game uses Dolphin. OpenGL on macOS also can't prepare shaders in the background.
 
-The rejected alternative was to draw retroZ's whole window with Vulkan. That needs a second version of the filters, the GUI and the shader presets ([backlog, X13](../backlog.md#x13--vulkan-rendering)). `GL_EXT_memory_object`, the usual way to share images with OpenGL, isn't available on macOS; it is the likely way for Linux and Windows, which don't have this yet.
+The rejected alternative was to draw retroZ's whole window with Vulkan. That needs a second version of the filters, the GUI and the shader presets ([expansion backlog, X13](../expansion-backlog.md#x13--vulkan-rendering)). `GL_EXT_memory_object`, the usual way to share images with OpenGL, isn't available on macOS; it is the likely way for Linux and Windows, which don't have this yet.
 
 ## Contexts and the window
 
