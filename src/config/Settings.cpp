@@ -56,6 +56,7 @@ void visit(S& s, V&& v) {
     v.boolean("gui", "filtered_gui", g.filteredGui);
     v.boolean("gui", "custom_font", g.customFont);
     v.boolean("gui", "save_window_positions", g.saveWindowPositions);
+    v.named("gui", "frontend", g.frontend, kFrontendNames);
     v.named("gui", "theme", g.theme, kGuiThemeNames);
     v.named("gui", "blackbird_mode", g.blackbirdMode, kThemeModeNames);
     v.named("gui", "blackbird_accent", g.blackbirdAccent, kThemeAccentNames);
@@ -68,6 +69,16 @@ void visit(S& s, V&& v) {
 
     auto& l = s.load;
     v.string("load", "dir", l.dir);
+    auto& library = s.library;
+    v.string("library", "place", library.place);
+    v.named("library", "sort", library.sort, kLibrarySortNames);
+    v.integer("library", "tile_size", library.tileSize, 140, 320);
+    v.boolean("library", "details", library.details);
+    v.integer("library", "interface_size", library.interfaceSize, 100, 200);
+    v.named("library", "videos", library.videos, kLibraryVideosNames);
+    v.boolean("library", "video_sound", library.videoSound);
+    v.integer("library", "window_width", library.windowWidth, 480, 16384);
+    v.integer("library", "window_height", library.windowHeight, 360, 16384);
     v.boolean("load", "show_all_extensions", l.showAllExtensions);
     v.integer("load", "name_type", l.nameType, 0, 1);
     v.integer("load", "force_timing", l.forceTiming, 0, 2);
@@ -128,6 +139,7 @@ void visit(S& s, V&& v) {
     v.string("paths", "bios", p.bios);
     v.string("paths", "cores", p.cores);
     v.string("paths", "eden", p.eden);
+    v.string("paths", "skyscraper", p.skyscraper);
 
     auto& sa = s.saves;
     v.boolean("saves", "no_save_sram", sa.noSaveSram);
@@ -425,6 +437,8 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
 constexpr std::string_view kCorePrefix = "core ";
 // Disc images' systems: "disc0 = psp /games/Game.chd".
 constexpr std::string_view kDiscSystems = "disc_systems";
+// The library's folders: "folder0 = /games".
+constexpr std::string_view kLibrary = "library";
 
 std::vector<std::string> apply(const Ini& ini, Settings& settings) {
     std::vector<std::string> warnings;
@@ -445,6 +459,11 @@ std::vector<std::string> apply(const Ini& ini, Settings& settings) {
             settings.discSystems[value.substr(space + 1)] = value.substr(0, space);
         }
     }
+    std::vector<std::string> folders;
+    for (int i = 0; const auto folder = ini.get(kLibrary, std::format("folder{}", i)); ++i) {
+        if (!folder->empty()) folders.emplace_back(*folder);
+    }
+    if (!folders.empty()) settings.library.folders = std::move(folders);
     return warnings;
 }
 
@@ -457,6 +476,9 @@ Ini toIni(const Settings& settings) {
     }
     for (int i = 0; const auto& [file, system] : settings.discSystems) {
         ini.set(kDiscSystems, std::format("disc{}", i++), system + " " + file);
+    }
+    for (int i = 0; const auto& folder : settings.library.folders) {
+        ini.set(kLibrary, std::format("folder{}", i++), folder);
     }
     return ini;
 }

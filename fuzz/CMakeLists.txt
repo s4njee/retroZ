@@ -44,3 +44,14 @@ target_link_libraries(retroz_fuzz_disc PRIVATE retroz_fuzz_chdr SDL3::SDL3)
 target_compile_options(retroz_fuzz_disc PRIVATE -fsanitize=fuzzer)
 target_link_options(retroz_fuzz_disc PRIVATE -fsanitize=fuzzer)
 retroz_set_warnings(retroz_fuzz_disc)
+
+add_executable(retroz_fuzz_gamelist gamelist_fuzzer.cpp
+    ${CMAKE_SOURCE_DIR}/src/library/GameList.cpp ${CMAKE_SOURCE_DIR}/src/library/Names.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/pugixml/pugixml.cpp)
+target_include_directories(retroz_fuzz_gamelist PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(retroz_fuzz_gamelist SYSTEM PRIVATE
+    ${CMAKE_SOURCE_DIR}/third_party/pugixml)
+target_compile_definitions(retroz_fuzz_gamelist PRIVATE PUGIXML_NO_XPATH)
+target_compile_options(retroz_fuzz_gamelist PRIVATE -fsanitize=fuzzer)
+target_link_options(retroz_fuzz_gamelist PRIVATE -fsanitize=fuzzer)
+retroz_set_warnings(retroz_fuzz_gamelist)

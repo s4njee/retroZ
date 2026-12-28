@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,6 +74,10 @@ std::vector<VolumeRoot> volumeRoots();
 // The local calendar time of `t` (localtime_r / localtime_s).
 std::tm localTime(std::time_t t);
 
+// Whether the player asked the system for less motion on the screen. Linux's desktops have no
+// common way to ask, so there it is always false.
+bool reducedMotion();
+
 // C streams with Unicode paths and 64-bit positions, which each OS spells differently.
 // util/File.h wraps these. `mode` is fopen's.
 std::FILE* openStream(const std::filesystem::path& path, const char* mode);
@@ -80,5 +85,28 @@ bool seekStream(std::FILE* stream, std::int64_t offset, int origin);
 std::int64_t tellStream(std::FILE* stream); // -1 on an error
 // Sets the open file's length. Flush the stream first.
 bool resizeStream(std::FILE* stream, std::int64_t length);
+
+// What a folder listing says about a file, without opening it. Follows links.
+struct FileInfo {
+    bool directory = false;
+    std::uint64_t size = 0;
+    std::int64_t modified = 0; // seconds since 1970
+    // False for a file iCloud Drive, OneDrive and the like keep online: reading it downloads it.
+    bool local = true;
+};
+std::optional<FileInfo> fileInfo(const std::filesystem::path& path);
+
+// While one exists, a read by this thread that would download a file from iCloud Drive (or
+// another macOS file provider) fails instead. Does nothing on other systems.
+class NoDownloads {
+public:
+    NoDownloads();
+    ~NoDownloads();
+    NoDownloads(const NoDownloads&) = delete;
+    NoDownloads& operator=(const NoDownloads&) = delete;
+
+private:
+    [[maybe_unused]] int previous_ = -1;
+};
 
 } // namespace retroz::platform

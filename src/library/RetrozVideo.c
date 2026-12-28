@@ -80,9 +80,8 @@ void rzv_set_sound(RzvVideo* v, int32_t on) { v->play_sound = on != 0; }
 
 static double seconds(const RzvVideo* v, int stream) {
     int64_t time = v->frame->best_effort_timestamp;
-    double from = v->file->start_time == AV_NOPTS_VALUE
-                      ? 0.0
-                      : (double)v->file->start_time / AV_TIME_BASE;
+    double from =
+        v->file->start_time == AV_NOPTS_VALUE ? 0.0 : (double)v->file->start_time / AV_TIME_BASE;
     if (time == AV_NOPTS_VALUE) return 0.0;
     return (double)time * av_q2d(v->file->streams[stream]->time_base) - from;
 }

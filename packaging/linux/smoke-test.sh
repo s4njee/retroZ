@@ -7,7 +7,8 @@
 # core came from inside the AppImage. Uses --appimage-extract-and-run, so FUSE is not needed
 # (containers have none). Config and saves go to a temporary XDG_DATA_HOME. With a display
 # (DISPLAY or WAYLAND_DISPLAY set), it also opens the GUI window for 60 frames.
-# Set RETROZ_SMOKE_SHADER=1 when this AppImage includes the optional shader runtime.
+# Set RETROZ_SMOKE_SHADER=1 when this AppImage includes the optional shader runtime, and
+# RETROZ_SMOKE_VIDEO=1 when it includes retroz-video.
 set -euo pipefail
 
 APPIMAGE=$(realpath "$1")
@@ -59,6 +60,16 @@ if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
         echo "ok   GUI window"
     else
         echo "FAIL GUI window" >&2
+        cat "$WORK/gui.log" >&2
+        status=1
+    fi
+fi
+
+if [[ "${RETROZ_SMOKE_VIDEO:-0}" == 1 ]]; then
+    if grep -E "Videos: .*/usr/lib/retroz/libretroz-video\.so \(" "$WORK/gui.log"; then
+        echo "ok   bundled video runtime"
+    else
+        echo "FAIL bundled video runtime" >&2
         cat "$WORK/gui.log" >&2
         status=1
     fi

@@ -1,9 +1,12 @@
+#include "TestUtil.h"
+
 #include "platform/Platform.h"
 
 #include <doctest.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -114,4 +117,28 @@ TEST_CASE("executable directory is known and exists") {
     const auto dir = platform::executableDir();
     REQUIRE_FALSE(dir.empty());
     CHECK(fs::is_directory(dir));
+}
+
+TEST_CASE("fileInfo describes files without opening them") {
+    const retroz::test::TempDir dir;
+    std::ofstream(dir / "five.bin") << "12345";
+    const auto file = platform::fileInfo(dir / "five.bin");
+    REQUIRE(file);
+    CHECK_FALSE(file->directory);
+    CHECK(file->size == 5);
+    CHECK(file->modified > 1'700'000'000);
+    CHECK(file->modified < 10'000'000'000);
+    CHECK(file->local);
+    const auto folder = platform::fileInfo(dir.path());
+    REQUIRE(folder);
+    CHECK(folder->directory);
+    CHECK_FALSE(platform::fileInfo(dir / "missing"));
+}
+
+TEST_CASE("files on this computer can be read while downloads are off") {
+    const retroz::test::TempDir dir;
+    std::ofstream(dir / "a") << "a";
+    const platform::NoDownloads guard;
+    const platform::NoDownloads nested;
+    CHECK(std::ifstream(dir / "a").get() == 'a');
 }

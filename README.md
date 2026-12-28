@@ -18,6 +18,8 @@ NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64,
 
 retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation inside retroZ is done by [libretro](https://www.libretro.com/) cores. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
 
+> **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
+
 > **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
 
 ## Contents
@@ -192,14 +194,16 @@ A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build 
 ## Getting started
 
 ```bash
-retroz                       # opens LOAD GAME
+retroz                       # opens the library
 retroz "Chrono Trigger.sfc"  # boots straight into the game
 ```
 
-1. **Load a game.** Started without a ROM, retroZ opens **LOAD GAME** in the folder you last used. Type the start of a name to jump to it and press Enter, or double-click. Left and Right switch between the file and folder lists; typing a path such as `/roms/snes/` and Enter opens that folder. You can also drop a ROM onto the window, or pick one of the last ten games from the arrow at the left of the menu bar.
-2. **Play.** Player 1's default keys are ZSNES's: arrows, Enter (Start), Right Shift (Select), X/Z/S/A for A/B/X/Y, D/C for L/R. Gamepads work immediately. Alt+Enter (Ctrl+Cmd+F on macOS) toggles fullscreen.
-3. **Esc** pauses the game and opens the GUI with the GAME menu. Esc again, or GAME → RUN, resumes.
-4. **Configure** under CONFIG: INPUT for bindings, VIDEO for size and filters, SOUND, PATHS for folders, CORE OPTS for the running core's options, BIOS for PlayStation and GBA BIOS files.
+1. **Add your games.** Choose **Add folder…** and pick the folder you keep them in. retroZ sorts them by console and leaves the files where they are. A folder for each console, such as `roms/snes`, needs no guessing. Pictures, videos and names that Skyscraper saved next to the games are used, and if you have [Skyscraper installed](docs/config.md#skyscraper), **Settings… → Get pictures and videos…** runs it for you. You can also drop a ROM onto the window.
+2. **Play.** Double-click a game, or move with the arrows and press Enter. Typing a letter jumps to it, Ctrl+F searches, Ctrl+D marks a favourite, and Ctrl+Up and Ctrl+Down change the console (Cmd on macOS). Player 1's default keys are ZSNES's: arrows, Enter (Start), Right Shift (Select), X/Z/S/A for A/B/X/Y, D/C for L/R. Gamepads work immediately. Alt+Enter (Ctrl+Cmd+F on macOS) toggles fullscreen.
+3. **Esc** pauses the game and opens a menu to resume, save or load a state, reset, or go back to the library, which keeps the game paused until you close it.
+4. **Configure** in **Classic menus**, ZSNES's own GUI, under CONFIG: INPUT for bindings, VIDEO for size and filters, SOUND, PATHS for folders, CORE OPTS for the running core's options, BIOS for PlayStation and GBA BIOS files. Esc goes back.
+
+With `[gui] frontend=zsnes` in `retroz.cfg`, retroZ starts in the ZSNES GUI instead, with **LOAD GAME** open in the folder you last used, and Esc opens the GUI over the game.
 
 ### Command line
 
@@ -224,7 +228,7 @@ retroz [options] [rom]
 
 | Key | Action |
 |---|---|
-| Esc | In game: open the GUI. In the GUI: close the front window, or resume when none is open |
+| Esc | In game: pause and open the menu. In the classic menus: close the front window, or go back when none is open |
 | Arrows | Move through menus and lists; Left/Right switch menus |
 | Enter | Choose the highlighted item |
 | G, C, H, N, M, R | Open GAME, CONFIG, CHEAT, NETPLAY, MISC or the recent-games list (while a menu is open) |
@@ -301,6 +305,8 @@ Everything retroZ writes goes in one per-user data folder:
 |---|---|
 | `retroz.cfg` | Settings (written on exit and by MISC → SAVE CFG) |
 | `shaders/` | Starter presets, personal presets, and saved tuning overrides |
+| `history.txt` | When and how long each game was played, and favourites |
+| `library.idx` | The library's list of games. Deleting it only costs a new search |
 | `retroz.log` | Log of the last run |
 | `saves/` | Battery saves, savestates and cheats; NES and handheld battery saves in `nes/`, `gb/`, `gbc/`, `gba/` subfolders |
 | `games/` | Per-game input bindings |
@@ -373,6 +379,7 @@ flowchart LR
 | `src/emu/` | A running game: the libretro callbacks, content loading (zip, 7z, cue sheets), battery saves, savestates, rewind, snapshots, cheats |
 | `src/video/` | Software and hardware frames, the shader filter pipeline, viewport math and presentation |
 | `src/gui/` | The ZSNES GUI: canvas, palette, effects, menus, windows (`screens/`) and on-screen messages |
+| `src/library/` | The library: finding games, running Skyscraper, its lists and pictures, play history, and its screens (`ui/`) |
 | `src/input/` | Keyboard and gamepad bindings, analog shaping, rumble, hotkeys |
 | `src/audio/` | SDL audio output with dynamic rate control |
 | `src/config/` | `retroz.cfg` reading and writing |
@@ -424,7 +431,18 @@ ctest --preset macos-debug
 ./build/macos-debug/retroz
 ```
 
-For a local app bundle with no bundled cores, build with the pinned static SDL3:
+To make the app, with its icon, run this. The app is `out/retroZ.app`; `--open` also starts it.
+
+```bash
+./build.sh
+```
+
+Cores in `build/macos-cores/` go into the app; others are found in your retroZ data folder. Run it
+again after a change: it rebuilds only what changed and replaces its last app. The first run also
+downloads FFmpeg's source and builds the part that plays the library's videos; without it, the
+library shows pictures.
+
+Or take the steps yourself, for an app with no bundled cores:
 
 ```bash
 cmake --preset macos-release -DRETROZ_FETCH_SDL3=ON
@@ -579,6 +597,7 @@ RETROZ_UPDATE_GOLDEN=1 ./build/linux-debug/tests/retroz_tests -tc='golden*'   # 
 - **Golden images** in [`tests/golden/`](tests/golden) cover menus, windows, widgets, effects and fonts (54 images), compared pixel for pixel. Mismatches are written to `build/<preset>/tests/golden-actual/` and uploaded by CI.
 - **OpenGL tests** (`retroz_gl_tests`) run the filters and hardware rendering on a real GL context, using Mesa llvmpipe under Xvfb in CI. They skip with code 77 where no GL 3.3 driver exists.
 - **[`tests/testcore/`](tests/testcore)** is a small deterministic libretro core (plus a GL variant), so core loading, savestates, cheats, discs and hardware rendering are tested without real emulators.
+- **[`tests/testskyscraper/`](tests/testskyscraper)** prints what Skyscraper prints, so getting pictures and videos is tested without Skyscraper or a network.
 - **Formatting and lint:** `clang-format` 23.1.4 (`pipx install clang-format==23.1.4`) is enforced in CI; `clang-tidy -p build/linux-clang-debug` uses the baseline in `.clang-tidy`.
 - OS-specific code lives only in `src/platform/`. Third-party code and its provenance: [third_party/README.md](third_party/README.md).
 
@@ -622,7 +641,7 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 
 - **ZSNES 1.51** by the ZSNES Team (zsKnight, _Demo_, pagefault, Nach and contributors). retroZ's GUI is a port of its code and data. [Provenance](assets/zsnes/PROVENANCE.md).
 - **libretro** and the authors of every core, who do the actual emulation.
-- **SDL**, **miniz**, **libchdr** (Romain Tisserand and the MAME team; with the LZMA SDK, zstd, zlib and dr_flac), **glad**, **doctest**, **snes_ntsc** (Shay Green), the **2xSaI** (Derek Liauw Kie Fa) and **HQx** (Maxim Stepin) algorithms.
+- **SDL**, **miniz**, **libchdr** (Romain Tisserand and the MAME team; with zstd, zlib and dr_flac), the **LZMA SDK** (Igor Pavlov), **pugixml** (Arseny Kapoulkine), **FFmpeg** (its contributors; it plays the library's videos), **glad**, **doctest**, **snes_ntsc** (Shay Green), the **2xSaI** (Derek Liauw Kie Fa) and **HQx** (Maxim Stepin) algorithms.
 
 retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
 

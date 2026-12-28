@@ -1,6 +1,7 @@
 #include "app/App.h"
 
 #include "app/InGame.h"
+#include "app/LibraryScreen.h"
 #include "app/Lifecycle.h"
 #include "app/Pacing.h"
 #include "app/Version.h"
@@ -12,6 +13,7 @@
 #include "gui/Screen.h"
 #include "gui/screens/SimpleScreens.h"
 #include "input/InputManager.h"
+#include "library/History.h"
 #include "libretro/CoreOptions.h"
 #include "platform/Eden.h"
 #include "platform/Platform.h"
@@ -701,8 +703,20 @@ int App::runWindowed() {
     const config::VideoMode& startMode =
         config::kVideoModes[static_cast<std::size_t>(settings.video.mode)];
     const int startScale = startMode.scale == 0 ? 3 : startMode.scale;
+    // The library opens in the size its window had last; the video modes size ZSNES's.
+    const bool withLibrary = settings.gui.frontend == config::Frontend::Library;
+    int startWidth = kBaseWidth * startScale, startHeight = kBaseHeight * startScale;
+    if (withLibrary) {
+        startWidth = settings.library.windowWidth;
+        startHeight = settings.library.windowHeight;
+        SDL_Rect usable{};
+        if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable)) {
+            startWidth = std::min(startWidth, usable.w);
+            startHeight = std::min(startHeight, usable.h - kTitleBarAllowance);
+        }
+    }
     sdl.window =
-        SDL_CreateWindow(kAppName, kBaseWidth * startScale, kBaseHeight * startScale,
+        SDL_CreateWindow(kAppName, startWidth, startHeight,
                          SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                              (startMode.scale == 0 ? SDL_WINDOW_FULLSCREEN : 0));
     if (!sdl.window) {
@@ -737,7 +751,8 @@ int App::runWindowed() {
     video::Presenter presenter;       // the game
     video::Presenter guiPresenter;    // the ZSNES GUI
     video::Presenter osdPresenter;    // messages, FPS, clock and the slot picker over the game
-    video::Presenter chromePresenter; // a high-resolution GUI theme, over the GUI backdrop
+    video::Presenter chromePresenter; // a high-resolution GUI theme, over the GUI backdrop, or
+                                      // the library
     if (!presenter.ok() || !guiPresenter.ok() || !osdPresenter.ok() || !chromePresenter.ok()) {
         showError(options_, "Could not set up the video renderer");
         return 1;
@@ -782,10 +797,18 @@ int App::runWindowed() {
     session.targetSampleRate =
         audioAvailable ? static_cast<unsigned>(audio::defaultDeviceSampleRate()) : 0u;
 
+    // The library is what is shown when no game runs, unless the classic menus were opened.
+    bool classicMenus = false;
+    const auto libraryVisible = [&] { return withLibrary && !classicMenus && life.guiVisible(); };
+    bool pacedForLibrary = false;
     auto configurePacing = [&] {
-        const double coreFps = session.loaded() ? session.avInfo().timing.fps : 60.0;
-        pacedCoreFps = coreFps;
         const double displayHz = displayRefreshRate(sdl.window);
+        // The library scrolls at the display's rate, whatever the paused game's is.
+        pacedForLibrary = libraryVisible();
+        const double coreFps = pacedForLibrary    ? displayHz
+                               : session.loaded() ? session.avInfo().timing.fps
+                                                  : 60.0;
+        pacedCoreFps = coreFps;
         session.targetRefreshRate = displayHz;
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
         const bool match = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
@@ -889,13 +912,17 @@ int App::runWindowed() {
         gui.open(session.loaded() ? &session.frame() : nullptr, session.loaded(), backdropMode);
     };
 
+    bool quickLoad = false;
     InGame inGame(session, settings,
                   {.openLoadWindow =
                        [&] {
                            // QUICK LOAD: the GUI with the Load window.
                            life.transition(AppState::PausedGUI, "quick load");
                            showGui();
-                           gui.openWindow(gui::WindowId::Load);
+                           if (withLibrary)
+                               quickLoad = true; // the main loop shows the library
+                           else
+                               gui.openWindow(gui::WindowId::Load);
                        },
                    .quit =
                        [&] {
@@ -938,6 +965,60 @@ int App::runWindowed() {
     };
 
     platform::EdenProcess eden;
+    // Favourites and play time. A run of a fixed length (--frames) isn't somebody playing.
+    library::History history(dataDir_.empty() || options_.frames > 0 ? fs::path{}
+                                                                     : dataDir_ / "history.txt");
+    library::PlayTimer playTime(history);
+    library::PlayTimer edenTime(history);
+    // --- The library ---
+    // Goes from the game to the library's pause menu, or to the library itself.
+    LibraryScreen::Actions libraryActions;
+    std::optional<LibraryScreen> library;
+    if (withLibrary) {
+        library.emplace(settings, history, dataDir_.empty() ? fs::path{} : dataDir_ / "library.idx",
+                        LibraryScreen::Actions{
+                            .play = [&](const fs::path& game) { libraryActions.play(game); },
+                            .classicMenus = [&] { libraryActions.classicMenus(); },
+                            .resume = [&] { libraryActions.resume(); },
+                            .saveState = [&] { libraryActions.saveState(); },
+                            .loadState = [&] { libraryActions.loadState(); },
+                            .reset = [&] { libraryActions.reset(); },
+                            .closeGame = [&] { libraryActions.closeGame(); },
+                        });
+    }
+    // Shows what is there when no game runs: the pause menu over a loaded game or the library, or
+    // the ZSNES GUI. showGui() has to be called first.
+    const auto showLibrary = [&](bool pauseMenu) {
+        if (!library) return;
+        classicMenus = false;
+        library->redraw();
+        library->recordsChanged();
+        if (session.loaded()) {
+            library->setPaused(loadedRom, loadedSystem ? loadedSystem->key : std::string_view{},
+                               loadedSystem ? loadedSystem->name : std::string_view{});
+        } else {
+            library->clearPaused();
+        }
+        if (pauseMenu && session.loaded())
+            library->view().showPauseMenu();
+        else
+            library->view().showLibrary();
+    };
+    // Takes the loaded game out, with its battery save and automatic state written.
+    const auto unloadGame = [&] {
+        storeInput();
+        inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
+        playTime.stop();
+        audio.close();
+        session.unload();
+        presenter.clear();
+        shader.resetStream();
+        // A game's own input settings replace the global ones while it is loaded.
+        settings.input = globalInput;
+        editingGameInput = false;
+        loadedRom.clear();
+        loadedSystem = nullptr;
+    };
     // Loads a libretro game or starts Eden without replacing the current session.
     auto loadGame = [&](const fs::path& requested) {
         if (eden.active()) return false;
@@ -948,14 +1029,21 @@ int App::runWindowed() {
             }
             if (auto error = eden.start(platform::pathFromUtf8(settings.paths.eden), requested);
                 !error.empty()) {
-                showError(options_, error);
+                if (libraryVisible()) {
+                    log::error("{}", error);
+                    library->say("The game didn’t start", error);
+                } else {
+                    showError(options_, error);
+                }
                 return false;
             }
             log::info("Launched Eden for {}", platform::pathToUtf8(requested));
+            edenTime.start({library::kSwitch, requested}, wallClock());
             if (life.state() == AppState::Running) {
                 life.transition(AppState::PausedGUI, "Eden launched");
                 showGui();
             }
+            if (!classicMenus) showLibrary(false);
             input.releaseAll();
             input.clearTaps();
             return true;
@@ -963,6 +1051,21 @@ int App::runWindowed() {
         std::error_code ec;
         const fs::path rom = emu::preferCueSheet(fs::absolute(requested, ec).lexically_normal());
         const auto reportError = [&](const std::string& error) {
+            // The player sees it in the library; a run with a set length has nobody to ask.
+            if (withLibrary && !classicMenus && options_.frames == 0) {
+                log::error("{}: {}", platform::pathToUtf8(requested), error);
+                if (life.state() == AppState::Running) {
+                    life.transition(AppState::PausedGUI, "failed load");
+                    showGui();
+                }
+                showLibrary(false);
+                library->say("The game didn’t start",
+                             std::format("{}: {}", platform::pathToUtf8(requested.filename()),
+                                         error == emu::kUnsupportedFile
+                                             ? "retroZ can’t play this kind of file."
+                                             : error));
+                return;
+            }
             if (error == emu::kUnsupportedFile) {
                 log::error("{}: {}", error, platform::pathToUtf8(requested));
                 if (life.state() == AppState::Running) {
@@ -988,6 +1091,23 @@ int App::runWindowed() {
                 life.transition(AppState::PausedGUI, "unknown disc");
                 showGui();
             }
+            if (withLibrary && !classicMenus) {
+                showLibrary(false);
+                library::ui::Prompt question{
+                    "Which console is this disc for?",
+                    std::format("“{}” doesn’t say, so retroZ remembers what you choose.",
+                                platform::pathToUtf8(rom.stem())),
+                    {},
+                    true};
+                for (const auto* system : selection.choices) {
+                    question.buttons.push_back({std::string(system->name), [&actions, rom, system] {
+                                                    actions.onLoadDisc(rom, system->id);
+                                                }});
+                }
+                question.buttons.push_back({"Cancel", {}});
+                library->view().ask(std::move(question));
+                return false;
+            }
             gui.askDiscSystem(rom, selection.choices);
             return false;
         }
@@ -1004,9 +1124,21 @@ int App::runWindowed() {
                 life.transition(AppState::PausedGUI, "missing BIOS");
                 showGui();
             }
-            gui.openWindow(gui::WindowId::Bios);
-            static_cast<gui::BiosScreen&>(gui.screen(gui::WindowId::Bios))
-                .showSystem(selection.system->id);
+            const auto openBiosWindow = [&gui, id = selection.system->id] {
+                gui.openWindow(gui::WindowId::Bios);
+                static_cast<gui::BiosScreen&>(gui.screen(gui::WindowId::Bios)).showSystem(id);
+            };
+            if (withLibrary && !classicMenus) {
+                showLibrary(false);
+                library->view().ask({std::format("{} games need a BIOS", selection.system->name),
+                                     biosError,
+                                     {{"Cancel", {}}, {"Set up the BIOS…", [&, openBiosWindow] {
+                                                           libraryActions.classicMenus();
+                                                           openBiosWindow();
+                                                       }}}});
+                return false;
+            }
+            openBiosWindow();
             std::string key(selection.system->id == systems::SystemId::SegaCD
                                 ? selection.system->name
                                 : selection.system->key);
@@ -1018,27 +1150,17 @@ int App::runWindowed() {
         }
 
         life.transition(AppState::Loading, "load " + platform::pathToUtf8(rom.filename()));
-        storeInput();
-        inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
-        audio.close();
-        session.unload();
-        presenter.clear();
-        shader.resetStream();
-        // A game's own input settings replace the global ones while it is loaded.
-        settings.input = globalInput;
-        editingGameInput = false;
-        loadedRom.clear();
-        loadedSystem = nullptr;
+        unloadGame();
         session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
         session.setSramWritable(!settings.saves.noSaveSram);
         session.setAutoPatch(settings.options.autoPatch);
         if (auto err = session.load(core, rom, &selection, options_.corePath.has_value());
             !err.empty()) {
-            reportError(err);
             gui.setGameInfo({});
             SDL_SetWindowTitle(sdl.window, kAppName);
             life.transition(AppState::NoGameGUI, "load failed");
             showGui();
+            reportError(err);
             configurePacing();
             return false;
         }
@@ -1077,9 +1199,11 @@ int App::runWindowed() {
         }
         configureAudio();
         const int scale = config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].scale;
-        if (scale > 0) setWindowedSize(scale);
+        if (scale > 0 && !withLibrary) setWindowedSize(scale); // the library's window stays
+        classicMenus = false;
         configurePacing();
         inGame.gameLoaded(rom, loadedSystem);
+        playTime.start({loadedSystem ? loadedSystem->key : std::string_view{}, rom}, wallClock());
         life.transition(AppState::Running, "loaded");
         input.releaseAll();
         speed = SpeedMeter{};
@@ -1113,7 +1237,10 @@ int App::runWindowed() {
                 inGame.osd().show("COULD NOT SET VIDEO MODE.");
             return;
         }
-        if (!fullscreen) setWindowedSize(m.scale);
+        // Leaving fullscreen, the library's window has the size it had before.
+        const bool wasFullscreen =
+            config::kVideoModes[static_cast<std::size_t>(appliedMode)].scale == 0;
+        if (!fullscreen && !(withLibrary && wasFullscreen)) setWindowedSize(m.scale);
         appliedMode = settings.video.mode;
         log::info("Video mode: {}", m.name);
         configurePacing();
@@ -1212,22 +1339,67 @@ int App::runWindowed() {
     };
     applyScreenSaver();
 
+    libraryActions.play = [&](const fs::path& game) {
+        std::error_code ec;
+        if (session.loaded() &&
+            emu::preferCueSheet(fs::absolute(game, ec).lexically_normal()) == loadedRom) {
+            resumeGame(); // it is the paused one
+            return;
+        }
+        if (loadGame(game)) gui.rememberGame(game);
+    };
+    libraryActions.classicMenus = [&] {
+        classicMenus = true;
+        gui.showMessage("ESC GOES BACK TO THE LIBRARY.", 150);
+    };
+    libraryActions.resume = [&] {
+        if (session.loaded()) resumeGame();
+    };
+    // Back in the game, which shows whether it worked.
+    libraryActions.saveState = [&] {
+        inGame.saveState(wallClock());
+        resumeGame();
+    };
+    libraryActions.loadState = [&] {
+        inGame.loadState();
+        resumeGame();
+    };
+    libraryActions.reset = [&] { actions.onReset(); };
+    libraryActions.closeGame = [&] {
+        if (!session.loaded()) return;
+        life.transition(AppState::Loading, "close game");
+        unloadGame();
+        input.configure(settings.input);
+        gui.setGameInfo({});
+        SDL_SetWindowTitle(sdl.window, kAppName);
+        life.transition(AppState::NoGameGUI, "game closed");
+        showGui();
+        showLibrary(false);
+    };
+    if (library) library->scan();
+
     if (options_.romPath) {
         if (loadGame(*options_.romPath)) {
             gui.rememberGame(fs::absolute(*options_.romPath));
             if (eden.active()) {
                 showGui();
+                showLibrary(false);
                 configurePacing();
             }
         } else if (options_.frames > 0 || usesEden(options_, *options_.romPath)) {
             return 1;
+        } else if (withLibrary) {
+            configurePacing(); // the library says what is wrong
         } else if (!gui.isOpen(gui::WindowId::Bios) && !gui.isOpen(gui::WindowId::DiscSystem)) {
             gui.openWindow(gui::WindowId::Load);
         }
     } else {
         // Like ZSNES started without a game: the GUI, with the Load window open.
         showGui();
-        gui.openWindow(gui::WindowId::Load);
+        if (withLibrary)
+            showLibrary(false);
+        else
+            gui.openWindow(gui::WindowId::Load);
         configurePacing();
     }
 
@@ -1289,6 +1461,18 @@ int App::runWindowed() {
         if (event.type == SDL_EVENT_TEXT_INPUT && swallowText) {
             swallowText = false;
             return;
+        }
+        // Without a window open in the classic menus, Esc or the other mouse button goes back to
+        // the library, or to the pause menu.
+        if (withLibrary && gui.windows().empty()) {
+            const Uint8 secondary =
+                settings.gui.swapMouseButtons ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+            if ((event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE &&
+                 !event.key.repeat) ||
+                (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == secondary)) {
+                showLibrary(true);
+                return;
+            }
         }
         switch (event.type) {
         case SDL_EVENT_MOUSE_MOTION: {
@@ -1561,7 +1745,10 @@ int App::runWindowed() {
                 input.setPointer(input::pointerAt(gameRect, x, y, pointerDown));
             }
             if (guiWasVisible && !eden.active()) {
-                handleGuiEvent(event);
+                if (libraryVisible())
+                    library->handleEvent(event, sdl.window);
+                else
+                    handleGuiEvent(event);
                 if (!running) break;
             }
             if (focused && life.state() == AppState::Running &&
@@ -1593,6 +1780,7 @@ int App::runWindowed() {
                     !guiWasVisible && life.state() == AppState::Running) {
                     life.transition(AppState::PausedGUI, "Esc");
                     showGui();
+                    showLibrary(true);
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
@@ -1603,6 +1791,7 @@ int App::runWindowed() {
                     !guiWasVisible && life.state() == AppState::Running) {
                     life.transition(AppState::PausedGUI, "right click");
                     showGui();
+                    showLibrary(true);
                 }
                 break;
             }
@@ -1642,6 +1831,13 @@ int App::runWindowed() {
                     nextFrameNs = SDL_GetTicksNS();
                 }
                 break;
+            case SDL_EVENT_WINDOW_RESIZED:
+                if (withLibrary && (SDL_GetWindowFlags(sdl.window) &
+                                    (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) == 0) {
+                    settings.library.windowWidth = event.window.data1;
+                    settings.library.windowHeight = event.window.data2;
+                }
+                break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
@@ -1650,7 +1846,7 @@ int App::runWindowed() {
             default: break;
             }
             // Leaving the GUI shows the OS cursor again.
-            if (!life.guiVisible() && cursorHidden) {
+            if ((!life.guiVisible() || libraryVisible()) && cursorHidden) {
                 cursorHidden = false;
                 SDL_ShowCursor();
             }
@@ -1667,9 +1863,24 @@ int App::runWindowed() {
             } else {
                 log::error("Eden exited with status {}", *code);
                 gui.showMessage("EDEN EXITED WITH AN ERROR.");
+                if (libraryVisible()) {
+                    library->say(
+                        "Eden stopped with an error",
+                        std::format("It ended with status {}. Its own log may say why.", *code));
+                }
             }
+            if (libraryVisible()) library->recordsChanged();
         }
+        playTime.tick(SDL_GetTicksNS(), life.state() == AppState::Running && session.loaded() &&
+                                            !minimized && !backgroundPaused && !inGame.paused() &&
+                                            !inGame.pickerOpen());
+        edenTime.tick(SDL_GetTicksNS(), eden.active());
+        if (std::exchange(quickLoad, false)) showLibrary(false);
+        if (library) library->setPlaying(life.state() == AppState::Running);
+        if (library) library->update();
+        if (library && (minimized || !libraryVisible())) library->hidden();
         if (!running || minimized) continue;
+        if (libraryVisible() != pacedForLibrary) configurePacing();
 
         // Typed characters reach the GUI as text input while it is up.
         if (life.guiVisible() != textInput) {
@@ -1737,8 +1948,27 @@ int App::runWindowed() {
             if (!error.empty()) showShaderError(error);
             return image;
         };
+        const auto drawGame = [&](bool paused) {
+            gameRect = gameViewport();
+            if (!settings.video.shaderPreset.empty()) {
+                auto image =
+                    shader.active() ? renderShader(gameRect, paused) : video::TextureView{};
+                if (!image.valid()) image = gameTexture();
+                presenter.draw(drawableWidth, drawableHeight, gameRect, image, false);
+            } else {
+                drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
+            }
+        };
         bool newGameFrame = false;
-        if (life.guiVisible()) {
+        if (libraryVisible()) {
+            // The pause menu lies over the game, and the library covers everything.
+            if (library->view().pauseMenu())
+                drawGame(true);
+            else
+                presenter.draw(drawableWidth, drawableHeight, {});
+            library->draw(sdl.window, chromePresenter, drawableWidth, drawableHeight);
+            guiClockNs = SDL_GetTicksNS();
+        } else if (life.guiVisible()) {
             const std::uint64_t now = SDL_GetTicksNS();
             const std::uint64_t ticks = (now - guiClockNs) * 36 / 1'000'000'000;
             guiClockNs += ticks * 1'000'000'000 / 36;
@@ -1786,14 +2016,7 @@ int App::runWindowed() {
                 session.autosave(std::chrono::steady_clock::now(),
                                  std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
             }
-            gameRect = gameViewport();
-            if (!settings.video.shaderPreset.empty()) {
-                auto image = shader.active() ? renderShader(gameRect, false) : video::TextureView{};
-                if (!image.valid()) image = gameTexture();
-                presenter.draw(drawableWidth, drawableHeight, gameRect, image, false);
-            } else {
-                drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
-            }
+            drawGame(false);
             if (session.loaded()) {
                 const std::tm local = platform::localTime(std::time(nullptr));
                 if (inGame.renderOverlay(osdFrame, local.tm_hour, local.tm_min, local.tm_sec)) {
@@ -1846,7 +2069,9 @@ int App::runWindowed() {
 
     if (cursorHidden) SDL_ShowCursor();
     inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
-    saveSettings();                   // ZSNES saved its configuration on exit too
+    playTime.stop();
+    edenTime.stop();
+    saveSettings(); // ZSNES saved its configuration on exit too
     if (session.loaded()) {
         log::info("Average speed {:.3f} fps (target {:.3f})", speed.average(),
                   session.avInfo().timing.fps);

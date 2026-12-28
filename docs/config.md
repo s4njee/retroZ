@@ -28,6 +28,31 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 
 [RetroArch shader setup and tuning](shaders.md)
 
+## Front end
+
+`[gui] frontend` picks what retroZ opens with: `library` (the default) shows your games by console,
+with their pictures, and `zsnes` opens ZSNES's own GUI with the Load window, as retroZ always did.
+The library's *Classic menus* open that GUI too, and Esc goes back.
+
+The library keeps these keys in `[library]`:
+
+| Key | Default | Values |
+|---|---:|---|
+| `folder0`, `folder1`... | none | The folders it looks for games in, numbered from 0 without gaps. Their subfolders are searched too, so list only the top one |
+| `place` | `all` | What it shows: `all`, `favourites`, `recent` or a system's key such as `snes` |
+| `sort` | `name` | `name`, `played`, `year` or `rating` |
+| `tile_size` | `184` | `140`–`320`: the least width of a game in the grid |
+| `details` | `0` | `1` shows the panel about the selected game |
+| `videos` | `selected` | Which videos play: `selected` (the selected game's, or the one the mouse points at), `visible` (every game in sight, 12 at most) or `none`. The others show a picture |
+| `video_sound` | `0` | `1` plays the selected video's sound, at the volume set for games |
+| `interface_size` | `100` | `100`–`200`: percent. Library settings offers 100, 125, 150 and 200 |
+| `window_width`, `window_height` | `1280`, `800` | The window's size, kept from the last run. While the library is the front end, loading a game doesn't resize the window |
+
+Videos need `retroz-video`, a library that comes with the packages and that `./build.sh` makes
+([packaging](packaging.md)). Without it, the library shows pictures. It also does while the system
+asks for less motion (*Reduce motion* on a Mac, *Animation effects* off on Windows; retroZ doesn't
+read this setting on Linux). Nothing plays while a game runs or the window can't be seen.
+
 ## GUI theme
 
 The keys below are in `[gui]`. MISC → GUI OPTS → THEME picks the theme, and it changes at once
@@ -113,6 +138,34 @@ On macOS, a value like `/Users/player/Local Apps/eden.app` also works.
 
 Set Eden's controls, console files and options in Eden itself. This key does not move Eden's
 settings or saves into retroZ's data directory.
+
+## Skyscraper
+
+The library's *Get pictures and videos…* runs [Skyscraper](https://github.com/Gemba/skyscraper),
+which has to be installed. retroZ looks for a program called `Skyscraper` (`Skyscraper.exe` on
+Windows) in `.local/bin`, `bin` and `Applications` in your home folder, in `/usr/local/bin`,
+`/opt/homebrew/bin` and RetroPie's folder, and in those of `PATH`. On Linux, an AppImage there may
+keep the name it was downloaded with. If it is somewhere else, edit `retroz.cfg` while retroZ is
+closed; then only this path counts:
+
+```ini
+[paths]
+skyscraper=/home/player/tools/Skyscraper
+```
+
+What it finds is kept in the folder `skyscraper` in retroZ's data directory: `lists` and `media`
+are what the library shows, and `cache` is Skyscraper's, which the videos in `media` are links to
+on Linux and macOS. Deleting the whole folder removes everything that was got this way, and nothing
+else.
+
+Your ScreenScraper account, if you have one, belongs in Skyscraper's own settings, usually
+`~/.skyscraper/config.ini`. retroZ doesn't ask for it or read it. A new file has both lines with a
+`;` in front, which turns them off; remove it from both:
+
+```ini
+[screenscraper]
+userCreds="NAME:PASSWORD"
+```
 
 ## Shortcuts and cheats
 

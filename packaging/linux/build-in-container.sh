@@ -17,6 +17,7 @@
 # its licenses are collected (docs/dolphin-plan.md, E12.9).
 # WITH_SHADER_RUNTIME=1 builds, tests and bundles the optional Slang runtime. This needs
 # Rust, but the ordinary retroZ build and AppImage without the runtime do not.
+# WITH_VIDEO_RUNTIME=1 builds, tests and bundles retroz-video, which plays the library's videos.
 set -euo pipefail
 
 OUT=$(realpath -m "${1:?usage: build-in-container.sh OUT_DIR}")
@@ -40,6 +41,9 @@ if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
     if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
         # Build the shader library against the distribution's baseline C++ runtime.
         apt-get install -y -qq --no-install-recommends g++ >/dev/null
+    fi
+    if [[ "${WITH_VIDEO_RUNTIME:-0}" == 1 ]]; then
+        apt-get install -y -qq --no-install-recommends gcc libc6-dev make nasm xz-utils >/dev/null
     fi
     # CMake 3.25+ (22.04 has 3.22).
     python3 -m pip install --quiet --disable-pip-version-check cmake==3.31.6
@@ -78,8 +82,13 @@ if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
             xvfb-run -a "$OUT/build/tests/retroz_gl_tests" --test-case='slang*'
     done
 fi
+if [[ "${WITH_VIDEO_RUNTIME:-0}" == 1 ]]; then
+    tools/build-video-runtime.sh "$OUT/video" "$OUT/video-build"
+    export RETROZ_VIDEO_RUNTIME="$OUT/video/libretroz-video.so"
+    RETROZ_VIDEO_LIBRARY="$RETROZ_VIDEO_RUNTIME" "$OUT/build/tests/retroz_tests" -tc='retroz-video*'
+fi
 packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
-RETROZ_SMOKE_SHADER="${WITH_SHADER_RUNTIME:-0}" \
+RETROZ_SMOKE_SHADER="${WITH_SHADER_RUNTIME:-0}" RETROZ_SMOKE_VIDEO="${WITH_VIDEO_RUNTIME:-0}" \
     xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
 
 if [[ "${WITH_DOLPHIN:-0}" == 1 ]]; then

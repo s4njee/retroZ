@@ -11,7 +11,13 @@
 #include <io.h>
 #include <share.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
+#endif
+#if defined(__APPLE__)
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <sys/resource.h>
 #endif
 
 #include <algorithm>
@@ -162,6 +168,23 @@ std::vector<VolumeRoot> volumeRoots() {
     return out;
 }
 
+bool reducedMotion() {
+#if defined(__APPLE__)
+    // [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]
+    const auto workspaces = reinterpret_cast<id>(objc_getClass("NSWorkspace"));
+    if (!workspaces) return false; // without a window, AppKit isn't loaded
+    const auto shared = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend)(
+        workspaces, sel_registerName("sharedWorkspace"));
+    return shared && reinterpret_cast<BOOL (*)(id, SEL)>(objc_msgSend)(
+                         shared, sel_registerName("accessibilityDisplayShouldReduceMotion"));
+#elif defined(_WIN32)
+    BOOL animations = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0) && !animations;
+#else
+    return false;
+#endif
+}
+
 std::tm localTime(std::time_t t) {
     std::tm local{};
 #if defined(_WIN32)
@@ -202,6 +225,57 @@ bool resizeStream(std::FILE* stream, std::int64_t length) {
     return _chsize_s(_fileno(stream), length) == 0;
 #else
     return ftruncate(fileno(stream), static_cast<off_t>(length)) == 0;
+#endif
+}
+
+std::optional<FileInfo> fileInfo(const fs::path& path) {
+    FileInfo info;
+#if defined(_WIN32)
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return std::nullopt;
+    std::error_code ec;
+    if (fs::is_symlink(path, ec)) {
+        const fs::path target = fs::canonical(path, ec);
+        if (ec || !GetFileAttributesExW(target.c_str(), GetFileExInfoStandard, &data)) {
+            return std::nullopt;
+        }
+    }
+    // Not in the headers of older SDKs.
+    constexpr DWORD kRecallOnOpen = 0x00040000;
+    constexpr DWORD kRecallOnDataAccess = 0x00400000;
+    info.directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    info.size = static_cast<std::uint64_t>(data.nFileSizeHigh) << 32u | data.nFileSizeLow;
+    // 100 ns steps since 1601.
+    const auto ticks = static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32u |
+                       data.ftLastWriteTime.dwLowDateTime;
+    info.modified = static_cast<std::int64_t>(ticks / 10'000'000u) - 11'644'473'600;
+    info.local = (data.dwFileAttributes &
+                  (kRecallOnOpen | kRecallOnDataAccess | FILE_ATTRIBUTE_OFFLINE)) == 0;
+#else
+    struct stat data{};
+    if (stat(path.c_str(), &data) != 0) return std::nullopt;
+    info.directory = S_ISDIR(data.st_mode);
+    info.size = static_cast<std::uint64_t>(data.st_size);
+    info.modified = static_cast<std::int64_t>(data.st_mtime);
+#if defined(__APPLE__)
+    info.local = (data.st_flags & SF_DATALESS) == 0;
+#endif
+#endif
+    return info;
+}
+
+NoDownloads::NoDownloads() {
+#if defined(__APPLE__)
+    previous_ = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD);
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD,
+                   IOPOL_MATERIALIZE_DATALESS_FILES_OFF);
+#endif
+}
+
+NoDownloads::~NoDownloads() {
+#if defined(__APPLE__)
+    if (previous_ < 0) return;
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previous_);
 #endif
 }
 

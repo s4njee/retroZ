@@ -49,7 +49,8 @@ retroz_embed_fonts("${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp"
 
 # stb_truetype, for the GUI themes' text. Its implementation is a C file of its own, built
 # without retroZ's warnings.
-add_library(retroz_stb STATIC src/gui/StbTruetype.c)
+add_library(retroz_stb STATIC src/gui/StbTruetype.c src/library/ui/StbImage.c)
+target_include_directories(retroz_stb PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(retroz_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
 if(UNIX)
     target_link_libraries(retroz_stb PUBLIC m)
@@ -69,6 +70,7 @@ add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
     src/app/InGame.cpp
+    src/app/LibraryScreen.cpp
     src/app/Lifecycle.cpp
     src/audio/AudioOutput.cpp
     src/audio/MicrophoneCapture.cpp
@@ -124,10 +126,26 @@ add_library(retroz_lib STATIC
     src/input/Binding.cpp
     src/input/Hotkeys.cpp
     src/input/InputManager.cpp
+    src/library/GameList.cpp
+    src/library/History.cpp
+    src/library/Library.cpp
+    src/library/Media.cpp
+    src/library/Names.cpp
+    src/library/Scan.cpp
+    src/library/Scraper.cpp
+    src/library/Shelf.cpp
+    src/library/Videos.cpp
+    src/library/ui/Consoles.cpp
+    src/library/ui/Icons.cpp
+    src/library/ui/Pen.cpp
+    src/library/ui/Pictures.cpp
+    src/library/ui/View.cpp
+    src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
     src/platform/Eden.cpp
     src/platform/Platform.cpp
+    src/platform/Program.cpp
     src/platform/SharedSurface.cpp
     src/systems/Bios.cpp
     src/systems/DiscImage.cpp
@@ -141,6 +159,7 @@ add_library(retroz_lib STATIC
     src/video/Frame.cpp
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp
+    src/video/PlanarPresenter.cpp
     src/video/Presenter.cpp
     src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
@@ -151,13 +170,14 @@ target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz
-    retroz::chdr retroz::7z)
+    retroz::chdr retroz::7z retroz::pugixml)
 target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
 if(APPLE)
+    target_link_libraries(retroz_lib PRIVATE objc) # Platform.cpp asks AppKit about motion
     # SharedSurface.cpp passes pictures from Vulkan to OpenGL
-    target_link_libraries(retroz_lib PRIVATE objc "-framework CoreFoundation" "-framework IOSurface"
+    target_link_libraries(retroz_lib PRIVATE "-framework CoreFoundation" "-framework IOSurface"
         "-framework OpenGL")
 endif()
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
@@ -167,6 +187,8 @@ target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/Emb
 if(NOT MSVC)
     set_source_files_properties(src/gui/Raster.cpp src/gui/Font.cpp src/gui/StbTruetype.c
         src/gui/RasterTheme.cpp src/gui/themes/BlackbirdTheme.cpp
+        src/library/ui/Icons.cpp src/library/ui/Pen.cpp src/library/ui/View.cpp
+        src/library/ui/ViewDraw.cpp
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 retroz_set_warnings(retroz_lib)

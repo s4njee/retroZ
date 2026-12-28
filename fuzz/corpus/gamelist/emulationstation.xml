@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Test &amp; Game (U).gba</path>
+    <name>Test : Game</name>
+    <thumbnail>./media/covers/Test &amp; Game (U).png</thumbnail>
+    <image>./media/screenshots/Test &amp; Game (U).png</image>
+    <marquee>./media/marquees/Test &amp; Game (U).png</marquee>
+    <texture/>
+    <video>./media/videos/Test &amp; Game (U).mp4</video>
+    <rating>0.75</rating>
+    <desc>One line.
+
+Another.</desc>
+    <releasedate>20031205T000000</releasedate>
+    <developer>Somebody</developer>
+    <publisher>Somebody Else</publisher>
+    <genre>Puzzle</genre>
+    <players>1-2</players>
+  </game>
+  <folder>
+    <path>./Disc</path>
+    <name>Disc</name>
+  </folder>
+</gameList>

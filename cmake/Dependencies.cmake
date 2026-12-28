@@ -7,6 +7,7 @@
 #   miniz    Vendored zip reader (third_party/miniz).
 #   libchdr  Vendored .chd disc image reader and its decoders (third_party/libchdr).
 #   lzma-sdk Vendored .7z archive reader (third_party/lzma-sdk).
+#   pugixml  Vendored XML parser (third_party/pugixml).
 #   doctest  Vendored single header (third_party/doctest), used by tests/ only.
 
 include(FetchContent)
@@ -94,3 +95,10 @@ if(RETROZ_SANITIZE)
 endif()
 set_target_properties(retroz_7z PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(retroz::7z ALIAS retroz_7z)
+
+# pugixml (XML parser, C++), for the game lists Skyscraper writes
+add_library(retroz_pugixml STATIC "${PROJECT_SOURCE_DIR}/third_party/pugixml/pugixml.cpp")
+target_include_directories(retroz_pugixml SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/third_party/pugixml")
+target_compile_definitions(retroz_pugixml PUBLIC PUGIXML_NO_XPATH)
+set_target_properties(retroz_pugixml PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(retroz::pugixml ALIAS retroz_pugixml)

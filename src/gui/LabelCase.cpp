@@ -8,12 +8,12 @@ namespace retroz::gui {
 namespace {
 
 // Words that stay in capitals: acronyms, file formats and systems.
-constexpr std::array<std::string_view, 49> kAcronyms{
-    "API",  "BG",  "BIOS", "BMP", "BPS", "CD",   "CHT",  "CPU",   "CRT",  "DL",
-    "DR",   "DS",  "FPS",  "FX",  "GB",  "GBA",  "GBC",  "GPL",   "GUI",  "HQ",
-    "ID",   "IPS", "MD",   "NDS", "NES", "NTSC", "OK",   "OSD",   "PAL",  "PAR",
-    "PC",   "PNG", "PSX",  "RAM", "RGB", "ROM",  "ROMS", "SFC",   "SNES", "SPC",
-    "SRAM", "TV",  "UL",   "UPS", "UR",  "USB",  "VRAM", "ZSNES", "ZST",
+constexpr std::array<std::string_view, 50> kAcronyms{
+    "API",  "BG",  "BIOS", "BMP", "BPS", "CD",   "CHT",  "CPU", "CRT",   "DL",
+    "DR",   "DS",  "FPS",  "FX",  "GB",  "GBA",  "GBC",  "GPL", "GUI",   "HQ",
+    "ID",   "IPS", "MD",   "NDS", "NES", "NTSC", "OK",   "OSD", "PAL",   "PAR",
+    "PC",   "PNG", "PSX",  "RAM", "RGB", "ROM",  "ROMS", "SFC", "SNES",  "SPC",
+    "SRAM", "TV",  "UL",   "UPS", "UR",  "USB",  "VRAM", "WU",  "ZSNES", "ZST",
 };
 
 // Names with a case of their own (the same length, so shortcut letters keep their index).

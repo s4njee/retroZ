@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Make a locally signed app from a macOS build linked with static SDL3.
+# Make a locally signed app from a macOS build linked with static SDL3. RETROZ_SHADER_RUNTIME and
+# RETROZ_VIDEO_RUNTIME can point to the optional libraries for shader presets and for videos.
 #
 # RETROZ_CORES_DIR can point to a folder of cores to bundle, with their licenses in
 # RETROZ_CORE_LICENSES_DIR (tools/fetch-cores.py writes both).
@@ -41,6 +42,10 @@ for dep in lzma zlib zstd; do
     install -m 644 "$repo/third_party/libchdr/deps/$dep/LICENSE" \
         "$contents/Resources/$dep-LICENSE.txt"
 done
+install -m 644 "$repo/third_party/pugixml/LICENSE.md" "$contents/Resources/pugixml-LICENSE.txt"
+install -m 644 "$repo/third_party/stb/LICENSE" "$contents/Resources/stb-LICENSE.txt"
+install -m 644 "$repo/assets/fonts/plex-sans/LICENSE.txt" "$contents/Resources/IBM-Plex-Sans-OFL.txt"
+install -m 644 "$repo/assets/fonts/xcalibur-inter/LICENSE.txt" "$contents/Resources/Inter-OFL.txt"
 mkdir -p "$contents/Resources/shaders"
 cp -R "$repo/shaders/presets/." "$contents/Resources/shaders/"
 install -m 644 "$repo/third_party/librashader/librashader.h" "$contents/Resources/librashader-header.h"
@@ -52,6 +57,13 @@ if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
         "$contents/Resources/librashader-MPL-2.0.txt"
     install -m 644 "$repo/third_party/librashader/README.md" \
         "$contents/Resources/librashader-source.md"
+fi
+if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
+    mkdir -p "$contents/Frameworks"
+    install -m 755 "$RETROZ_VIDEO_RUNTIME" "$contents/Frameworks/libretroz-video.dylib"
+    codesign --force --sign - "$contents/Frameworks/libretroz-video.dylib"
+    install -m 644 "$repo/third_party/ffmpeg/COPYING.LGPL-2.1" "$contents/Resources/FFmpeg-LGPL-2.1.txt"
+    install -m 644 "$repo/third_party/ffmpeg/README.md" "$contents/Resources/FFmpeg-source.md"
 fi
 if [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
     mkdir -p "$contents/PlugIns/cores" "$contents/Resources/core-licenses"

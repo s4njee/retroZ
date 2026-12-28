@@ -47,6 +47,19 @@ inline constexpr std::array<std::string_view, 3> kThemeModeNames{"dark", "light"
 enum class ThemeAccent : std::uint8_t { Amber = 0, Red = 1, Blue = 2, Green = 3 };
 inline constexpr std::array<std::string_view, 4> kThemeAccentNames{"amber", "red", "blue", "green"};
 
+// What retroZ opens with (docs/library-plan.md): ZSNES's GUI with its windows, or the library.
+enum class Frontend : std::uint8_t { Zsnes = 0, Library = 1 };
+inline constexpr std::array<std::string_view, 2> kFrontendNames{"zsnes", "library"};
+
+// The order of the library's games.
+enum class LibrarySort : std::uint8_t { Name = 0, Played = 1, Year = 2, Rating = 3 };
+inline constexpr std::array<std::string_view, 4> kLibrarySortNames{"name", "played", "year",
+                                                                   "rating"};
+
+// Which of the library's games play their video.
+enum class LibraryVideos : std::uint8_t { Selected = 0, Visible = 1, None = 2 };
+inline constexpr std::array<std::string_view, 3> kLibraryVideosNames{"selected", "visible", "none"};
+
 // Win32 Classic's color scheme.
 enum class Win32Scheme : std::uint8_t { Windows2000 = 0, Windows98 = 1 };
 inline constexpr std::array<std::string_view, 2> kWin32SchemeNames{"2000", "98"};
@@ -225,6 +238,7 @@ struct Settings {
         bool filteredGui = true;          // FilteredGUI: video filters apply to the GUI (M6)
         bool customFont = false;          // newfont
         bool saveWindowPositions = false; // savewinpos
+        Frontend frontend = Frontend::Library;
         // The theme and its options (retroZ additions).
         GuiTheme theme = GuiTheme::Zsnes;
         ThemeMode blackbirdMode = ThemeMode::Dark;
@@ -294,6 +308,7 @@ struct Settings {
         std::string bios;        // the libretro system directory (empty = <data dir>/system)
         std::string cores;       // extra core directory, searched first (empty = none)
         std::string eden;        // absolute Eden executable or macOS bundle (empty = search)
+        std::string skyscraper;  // absolute path of the Skyscraper program (empty = search)
     } paths;
 
     struct Saves {
@@ -327,6 +342,19 @@ struct Settings {
     // A retroZ addition: while bound, gamepad hotkeys work only with this held, so pad buttons
     // can be both game controls and hotkeys. Keyboard hotkeys always work.
     input::Binding hotkeyEnable;
+
+    struct Library {
+        std::vector<std::string> folders; // searched for games (UTF-8); library::addFolder()
+        std::string place = "all";        // "all", "favourites", "recent" or a console's key
+        LibrarySort sort = LibrarySort::Name;
+        int tileSize = 184;      // the least width of a game in the grid, in pixels at 100%
+        bool details = false;    // the panel about the selected game is open
+        int interfaceSize = 100; // percent
+        LibraryVideos videos = LibraryVideos::Selected;
+        bool videoSound = false; // the selected game's is heard
+        int windowWidth = 1280;  // in points
+        int windowHeight = 800;
+    } library;
 
     // The system the player chose for a disc image that didn't show which one it is for: the
     // file's full path (UTF-8), and the system's key.

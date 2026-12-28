@@ -15,7 +15,14 @@
 namespace retroz::gui {
 
 // The fonts built into retroZ (assets/fonts/).
-enum class FontFace : std::uint8_t { PlexSansRegular, PlexSansMedium, PlexSansSemiBold };
+enum class FontFace : std::uint8_t {
+    PlexSansRegular,
+    PlexSansMedium,
+    PlexSansSemiBold,
+    InterRegular, // the library's (src/library/ui/)
+    InterMedium,
+    InterSemiBold
+};
 std::span<const std::uint8_t> embeddedFont(FontFace face);
 
 class Font {

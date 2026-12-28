@@ -1,6 +1,7 @@
 // Drive the windowed app with SDL events. Eden and the libretro core are both test doubles.
 #include "TestUtil.h"
 #include "app/App.h"
+#include "library/History.h"
 #include "platform/Platform.h"
 #include "util/Log.h"
 
@@ -98,7 +99,8 @@ int main(int argc, char** argv) {
     }
     std::ofstream(configDir / "retroz.cfg")
         << "[paths]\ncores=" << coreDir.string() << "\neden=" << fake.string()
-        << "\nsaves=" << (work / "saves").string() << "\n";
+        << "\nsaves=" << (work / "saves").string() << "\n"
+        << "[gui]\nfrontend=zsnes\n"; // library_session.cpp has the library's side
 
     std::atomic<int> coreLoads{}, launches{}, resumes{};
     std::atomic<bool> started{}, paused{}, exited{};
@@ -118,7 +120,8 @@ int main(int argc, char** argv) {
             if (!stop.stop_requested()) postQuit();
             return;
         }
-        std::this_thread::sleep_for(150ms); // allow the core to advance before losing control
+        // Let the core advance before losing control, for long enough to count as play time.
+        std::this_thread::sleep_for(1500ms);
         SDL_Event drop{};
         drop.type = SDL_EVENT_DROP_FILE;
         drop.drop.data = titleUtf8.c_str();
@@ -152,6 +155,12 @@ int main(int argc, char** argv) {
     driver.request_stop();
     driver.join();
     retroz::log::removeSink(sink);
+    const retroz::library::History history(configDir / "history.txt");
+    const auto played = history.get({"nes", rom});
+    const bool kept = played.lastPlayed > 0 && played.seconds >= 1 && played.seconds < 20 &&
+                      history.get({"switch", title}).lastPlayed > 0 &&
+                      history.get({"switch", detachedTitle}).lastPlayed > 0;
+    if (passed && !kept) std::cerr << "The games' play history wasn't kept\n";
     // App and SDL have shut down. The second Eden must still be able to finish on its own.
     std::ofstream(detachedUtf8 + ".release").put('\n');
     if (passed && !waitFor({}, [&] { return fs::exists(detachedUtf8 + ".finished"); })) {
@@ -159,5 +168,5 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!passed) std::cerr << "Eden did not preserve and return control to the libretro session\n";
-    return result == 0 && passed ? 0 : 1;
+    return result == 0 && passed && kept ? 0 : 1;
 }

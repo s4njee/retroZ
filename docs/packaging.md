@@ -127,6 +127,33 @@ the cores and tries cheats on them. It builds the shader runtime with Rust
 
 Pull requests run steps 1 to 3 only.
 
+## Videos (`retroz-video`)
+
+The library's videos are played by `retroz-video`, a library of its own that retroZ opens when it
+starts. It holds the parts of FFmpeg that read MP4 files with H.264 video and AAC or MP3 sound.
+Without it, retroZ shows pictures, so a package can leave it out. Its source and license are in
+[`third_party/ffmpeg/`](../third_party/ffmpeg/README.md).
+
+```bash
+tools/build-video-runtime.sh build/retroz-video/lib
+```
+
+The script downloads FFmpeg once, checks it, and builds again only when something changed. It needs
+a C compiler, `make`, `curl` and, on x86 processors, `nasm`; on Windows, run it in an MSYS2 MinGW
+shell. Where the result goes:
+
+| Package | How it gets in |
+|---|---|
+| `./build.sh` | Builds it and puts it in the app |
+| `packaging/macos/build-app.sh` | Set `RETROZ_VIDEO_RUNTIME` to the file |
+| `packaging/linux/build-appimage.sh` | Set `RETROZ_VIDEO_RUNTIME` to the file |
+| `packaging/linux/build-in-container.sh` | `WITH_VIDEO_RUNTIME=1` builds, tests and adds it |
+| Anything else | Put it beside retroZ's program |
+
+`RETROZ_VIDEO_LIBRARY=FILE retroz_tests -tc='retroz-video*'` tries a build of it with the clips in
+`tests/data/video/`. H.264 has patents that FFmpeg's license doesn't cover: whether retroZ's
+downloads may include it has to be settled before a release ([plan](library-plan.md), section 8).
+
 ## Cemu (Wii U)
 
 Cemu's core isn't bundled. libretro only has nightly builds of it, at an address whose contents
