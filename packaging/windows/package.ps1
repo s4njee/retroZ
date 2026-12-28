@@ -57,7 +57,16 @@ try {
     Copy-Item -Recurse shaders/presets (Join-Path $payload 'shaders')
     if (!$SkipShaderRuntime) {
         $bash = Join-Path $env:ProgramFiles 'Git/bin/bash.exe'
-        & $bash tools/build-shader-runtime.sh $payload (Join-Path $out 'shader-build')
+        $cl = (Get-Command cl.exe -ErrorAction Stop).Source
+        $msvcLinker = Join-Path (Split-Path $cl) 'link.exe'
+        $previousLinker = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+        try {
+            # Git Bash puts its own link.exe on PATH before the developer shell's linker.
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $msvcLinker
+            & $bash tools/build-shader-runtime.sh $payload (Join-Path $out 'shader-build')
+        } finally {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $previousLinker
+        }
         Copy-Item third_party/librashader/LICENSE.MPL-2.0 (Join-Path $payload 'librashader-MPL-2.0.txt')
         Copy-Item third_party/librashader/README.md (Join-Path $payload 'librashader-source.md')
     }

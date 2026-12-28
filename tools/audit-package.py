@@ -2,6 +2,7 @@
 """Check the staged release payload and record the source of its executable files."""
 
 import argparse
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -39,6 +40,10 @@ def require_source_notice(path):
 
 def revision(path):
     if not (path / ".git").exists():
+        # checkout uses an archive on runners without Git at checkout time.
+        sha = os.environ.get("GITHUB_SHA", "")
+        if path == ROOT and os.environ.get("GITHUB_ACTIONS") == "true" and re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
         raise ValueError(f"source checkout is missing its Git revision: {path}")
     return subprocess.check_output(
         ["git", "-C", str(path), "rev-parse", "--verify", "HEAD"], text=True
