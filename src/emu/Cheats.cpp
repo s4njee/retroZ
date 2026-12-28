@@ -214,7 +214,8 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
         const int shift = bigEndian ? cheat.bytes - 1 - b : b;
         const std::uint32_t v = (cheat.value >> (8u * static_cast<unsigned>(shift))) & 0xFFu;
         switch (system.value_or(SystemId::SNES)) {
-        case SystemId::PSP: return {}; // no frontend-generated PSP cheat codes
+        case SystemId::PSP: // no frontend-generated cheat codes for these
+        case SystemId::WiiU: return {};
         case SystemId::SNES: codes.push_back(std::format("{:06X}{:02X}", a, v)); break;
         case SystemId::NES: codes.push_back(std::format("{:04X}:{:02X}", a, v)); break;
         case SystemId::GB:

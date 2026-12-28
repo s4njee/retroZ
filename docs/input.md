@@ -69,3 +69,14 @@ Set that option in CORE OPTS to "Mouse controls pointer" to aim with the mouse o
 for player 1. Shake is R2 (or the middle mouse button), tilt is on the left stick for an upright
 Wii Remote, and a gamepad with a motion sensor moves the remote too. The other buttons follow Dolphin's mappings for each layout; point at a box in
 CONFIG → INPUT to see what it does. Real Wii Remotes aren't supported.
+
+## Wii U
+
+**Buttons.** Cemu maps the Wii U GamePad by the buttons' names, as on a SNES pad: A is the right
+button and B the bottom one. Start is + and Select is −; L2 and R2 are ZL and ZR.
+
+**The GamePad's screen.** The game's TV picture is shown by default. CONFIG → CORE OPTS chooses
+another layout for it: the GamePad's picture alone, both side by side, one above the other, or the
+GamePad's in a corner of the TV's. It also chooses the buttons that switch between two of them
+while you play, which are L, R, L2, R2, L3 and R3 together by default. The mouse touches the
+GamePad's screen wherever that is shown.

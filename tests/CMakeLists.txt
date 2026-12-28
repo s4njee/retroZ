@@ -1,13 +1,24 @@
 # --- Test cores --------------------------------------------------------------------------
 # Built as real shared libraries so the tests exercise the same loading path as real cores.
-foreach(core retroz_testcore retroz_badcore retroz_glcore retroz_preferredcore retroz_vkcore)
+foreach(core retroz_testcore retroz_keptcore retroz_badcore retroz_glcore retroz_preferredcore
+        retroz_vkcore retroz_vkcore1)
     if(core STREQUAL "retroz_testcore")
         add_library(${core} MODULE testcore/testcore.c)
+    elseif(core STREQUAL "retroz_keptcore")
+        # Has the name of a core that must not be started twice.
+        add_library(${core} MODULE testcore/testcore.c)
+        target_compile_definitions(${core} PRIVATE TESTCORE_NAME="Cemu")
     elseif(core STREQUAL "retroz_preferredcore")
         add_library(${core} MODULE testcore/glcore.c)
         target_compile_definitions(${core} PRIVATE RETROZ_PREFERRED)
     elseif(core STREQUAL "retroz_vkcore")
         add_library(${core} MODULE testcore/vkcore.c)
+        target_include_directories(${core} SYSTEM PRIVATE
+            "${PROJECT_SOURCE_DIR}/third_party/vulkan-headers/include")
+    elseif(core STREQUAL "retroz_vkcore1")
+        # The same with version 1 of the negotiation interface, as Cemu.
+        add_library(${core} MODULE testcore/vkcore.c)
+        target_compile_definitions(${core} PRIVATE RETROZ_NEGOTIATION_V1)
         target_include_directories(${core} SYSTEM PRIVATE
             "${PROJECT_SOURCE_DIR}/third_party/vulkan-headers/include")
     elseif(core STREQUAL "retroz_glcore")
@@ -74,10 +85,11 @@ add_executable(retroz_tests
 target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)
 target_compile_definitions(retroz_tests PRIVATE
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>"
+    RETROZ_KEPTCORE_PATH="$<TARGET_FILE:retroz_keptcore>"
     RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>"
     RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
-add_dependencies(retroz_tests retroz_testcore retroz_badcore)
+add_dependencies(retroz_tests retroz_testcore retroz_keptcore retroz_badcore)
 # The .chd files the tests make are packed with the encoder libchdr brings.
 target_include_directories(retroz_tests SYSTEM PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/lzma/include")
@@ -93,10 +105,12 @@ target_compile_definitions(retroz_gl_tests PRIVATE
     RETROZ_GLCORE_PATH="$<TARGET_FILE:retroz_glcore>"
     RETROZ_PREFERREDCORE_PATH="$<TARGET_FILE:retroz_preferredcore>"
     RETROZ_VKCORE_PATH="$<TARGET_FILE:retroz_vkcore>"
+    RETROZ_VKCORE1_PATH="$<TARGET_FILE:retroz_vkcore1>"
     RETROZ_SLANG_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/slang"
     RETROZ_STARTER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/presets"
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
-add_dependencies(retroz_gl_tests retroz_glcore retroz_preferredcore retroz_vkcore retroz_testcore)
+add_dependencies(retroz_gl_tests retroz_glcore retroz_preferredcore retroz_vkcore retroz_vkcore1
+    retroz_testcore)
 retroz_set_warnings(retroz_gl_tests)
 add_test(NAME video_gl COMMAND retroz_gl_tests)
 set_tests_properties(video_gl PROPERTIES SKIP_RETURN_CODE 77)

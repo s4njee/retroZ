@@ -1,5 +1,6 @@
 #include "emu/Snapshot.h"
 
+#include "systems/Systems.h"
 #include "util/File.h"
 #include "util/Png.h"
 
@@ -25,7 +26,8 @@ void le32(std::vector<std::uint8_t>& out, std::uint32_t v) {
 std::optional<fs::path> nextSnapshotPath(const fs::path& dir, const fs::path& rom,
                                          std::string_view extension) {
     for (int i = 0; i < 100000; ++i) {
-        auto candidate = dir / rom.stem().concat(std::format("_{:05}.{}", i, extension));
+        auto candidate =
+            dir / systems::gameName(rom).concat(std::format("_{:05}.{}", i, extension));
         std::error_code ec;
         if (!fs::exists(candidate, ec) && !ec) return candidate;
     }

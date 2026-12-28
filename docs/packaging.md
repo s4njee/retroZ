@@ -92,6 +92,13 @@ core was loaded from inside the image. With a display it also opens the GUI for 
 
 Pull requests run steps 1 and 2 only.
 
+## Cemu (Wii U)
+
+Cemu's core isn't bundled. libretro only has nightly builds of it, at an address whose contents
+change, so `cores.lock.json` can't pin one. `tools/install-cemu.py` fetches the latest build and
+writes its SHA-256 and date to `cemu_libretro.json` beside it. On macOS it needs MoltenVK and
+libusb, from the app's `Frameworks` folder or from Homebrew.
+
 ## Dolphin (GameCube and Wii)
 
 Dolphin's libretro core isn't bundled in any package yet: that waits for its licenses to be

@@ -40,6 +40,17 @@ v1.0 ships.
 
 ---
 
+## Wii U, what is left
+
+Wii U games run through Cemu's core since 27 December 2026 ([README](README.md#wii-u-with-cemu)).
+Left to do:
+
+- [ ] Try real games: a `.wua`, a dumped folder and a `.wux` with its key. So far only a test
+      program has run.
+- [ ] Pin the core in `cores.lock.json` once libretro has a stable build of it, and bundle it
+      with MoltenVK and libusb.
+- [ ] Try it on Linux and Windows. retroZ has Vulkan only on macOS ([X13](#x13--vulkan-rendering)).
+
 ## What every new system needs
 
 X3, X4, X5, X9 and X10 add systems. Each system is done when all of this holds, so the epics

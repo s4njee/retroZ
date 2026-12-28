@@ -435,6 +435,32 @@ TEST_CASE("a core can be loaded, unloaded and loaded again in one process") {
     }
 }
 
+TEST_CASE("Cemu stays initialized between games, and another core can run meanwhile") {
+    Fixture fx;
+    const auto frames = [](const emu::Session& s) { return s.memory(RETRO_MEMORY_SYSTEM_RAM)[0]; };
+    {
+        emu::Session s(fx.dirs());
+        REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+        s.runFrame();
+        s.runFrame();
+        s.unload();
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        s.runFrame();
+        CHECK(frames(s) == 1);
+        // retro_init, which would have cleared the count, isn't called again.
+        REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+        CHECK(s.coreInfo()->name == "Cemu");
+        CHECK(frames(s) == 2);
+        s.runFrame();
+        CHECK(s.takeFrameUpdated());
+        CHECK(frames(s) == 3);
+    }
+    // The session's end shuts it down.
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+    CHECK(frames(s) == 0);
+}
+
 TEST_CASE("only one core can be active at a time") {
     Fixture fx;
     emu::Session a(fx.dirs());

@@ -119,6 +119,46 @@ static bool create_device2(struct retro_vulkan_context* context, VkInstance inst
     return true;
 }
 
+#ifdef RETROZ_NEGOTIATION_V1
+static const char* const* wanted_extensions;
+static unsigned wanted_count;
+static PFN_vkCreateDevice make_device;
+
+static VkDevice VKAPI_CALL wrap_device(VkPhysicalDevice gpu, void* opaque,
+                                       const VkDeviceCreateInfo* info) {
+    VkDeviceCreateInfo with = *info;
+    VkDevice device = VK_NULL_HANDLE;
+    (void)opaque;
+    with.enabledExtensionCount = wanted_count;
+    with.ppEnabledExtensionNames = wanted_extensions;
+    return make_device(gpu, &with, NULL, &device) == VK_SUCCESS ? device : VK_NULL_HANDLE;
+}
+
+/* Version 1: the core makes the device itself, with the extensions the frontend lists. */
+static bool create_device1(struct retro_vulkan_context* context, VkInstance instance,
+                           VkPhysicalDevice gpu, VkSurfaceKHR surface,
+                           PFN_vkGetInstanceProcAddr get, const char** extensions, unsigned count,
+                           const char** layers, unsigned layer_count,
+                           const VkPhysicalDeviceFeatures* features) {
+    (void)layers;
+    (void)layer_count;
+    (void)features;
+    wanted_extensions = extensions;
+    wanted_count = count;
+    make_device = (PFN_vkCreateDevice)get(instance, "vkCreateDevice");
+    return create_device2(context, instance, gpu, surface, get, wrap_device, NULL);
+}
+
+static const struct retro_hw_render_context_negotiation_interface_vulkan negotiation = {
+    RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
+    1,
+    get_application_info,
+    create_device1,
+    NULL,
+    NULL,
+    NULL,
+};
+#else
 static const struct retro_hw_render_context_negotiation_interface_vulkan negotiation = {
     RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
     RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
@@ -128,6 +168,7 @@ static const struct retro_hw_render_context_negotiation_interface_vulkan negotia
     NULL,
     create_device2,
 };
+#endif
 
 static VkDeviceMemory allocate(VkMemoryRequirements needs, VkMemoryPropertyFlags flags) {
     VkMemoryAllocateInfo info;

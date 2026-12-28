@@ -279,3 +279,16 @@ TEST_CASE("a disc's .bin opens through the .cue beside it, or a cue sheet made f
     emu::releaseContent(content);
     CHECK_FALSE(std::filesystem::exists(content.corePath));
 }
+
+TEST_CASE("a Wii U game opens in place, and a ZIP of one asks the player to extract it") {
+    TempDir dir;
+    const auto game = dir.path() / "Game.wua";
+    const auto zip = dir.path() / "Game.zip";
+    REQUIRE(retroz::file::writeAtomic(game, bytes("WUA")).empty());
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"Game.wua", "WUA"}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(game, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == retroz::systems::SystemId::WiiU);
+    CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
+}

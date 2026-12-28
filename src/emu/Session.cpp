@@ -103,7 +103,10 @@ void Session::setDirs(SessionDirs dirs) {
     saveDirUtf8_ = platform::pathToUtf8(dirs_.saves);
 }
 
-Session::~Session() { unload(); }
+Session::~Session() {
+    unload();
+    CoreHost::closeKept();
+}
 
 std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
                           const ContentSelection* selection, bool coreOverride) {
@@ -254,6 +257,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     }
 
     hwRequested_ = false;
+    loadMessage_.clear();
     gameInfoExt_.assign(contents);
     const bool started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
                                  : core_->loadGame(games.data());
@@ -261,6 +265,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     if (!started) {
         error = std::format("{} could not load {}", info.name,
                             platform::pathToUtf8(content_.sourcePath));
+        if (!loadMessage_.empty()) error += ": " + loadMessage_;
         unload();
         return error;
     }
@@ -780,6 +785,13 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
                       "available here",
                       static_cast<int>(request->context_type), request->version_major,
                       request->version_minor);
+            if (!hwHost_) {
+                loadMessage_ = "it draws with the graphics card, which needs a window";
+            } else if (request->context_type == RETRO_HW_CONTEXT_VULKAN) {
+                loadMessage_ = "it needs Vulkan, which isn't available";
+                if (platform::currentOs() == platform::Os::MacOS)
+                    loadMessage_ += ". To install it, run: brew install molten-vk";
+            }
             return false;
         }
         request->get_current_framebuffer = &Session::hwFramebuffer;
@@ -918,6 +930,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         const auto* msg = static_cast<const retro_message*>(data);
         if (msg && msg->msg) {
             log::info("[core message] {}", msg->msg);
+            loadMessage_ = msg->msg;
             if (onMessage) onMessage(msg->msg, msg->frames);
         }
         return true;
@@ -935,6 +948,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         }
         if (msg && msg->msg) {
             log::info("[core message] {}", msg->msg);
+            if (msg->type != RETRO_MESSAGE_TYPE_PROGRESS) loadMessage_ = msg->msg;
             // Log-only messages (target LOG) and progress bars aren't for the screen.
             if (onMessage && msg->target != RETRO_MESSAGE_TARGET_LOG &&
                 msg->type != RETRO_MESSAGE_TYPE_PROGRESS) {

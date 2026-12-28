@@ -471,7 +471,7 @@ std::array<std::string, 4> InGame::romInfo() const {
         name = content.data.empty() ? gui::snesHeaderName(content.sourcePath)
                                     : gui::snesHeaderName(content.data);
     }
-    if (name.empty()) name = platform::pathToUtf8(rom_.stem());
+    if (name.empty()) name = platform::pathToUtf8(systems::gameName(rom_));
     name = upper(name).substr(0, 21);
 
     std::uint32_t crc = MZ_CRC32_INIT;

@@ -305,7 +305,8 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         }
         if (system && system->id == systems::SystemId::PSP)
             return "PSP games can't be opened from a .zip: unzip it first";
-        if (dolphinSystem(system)) {
+        if (dolphinSystem(system) ||
+            (system && system->id == systems::SystemId::WiiU && ext != "rpx")) {
             // A disc is gigabytes: unzipped into memory it would be too big to open.
             return std::format("{} discs can't be opened from a .zip: unzip it first",
                                system->name);

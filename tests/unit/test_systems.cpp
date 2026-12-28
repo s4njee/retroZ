@@ -313,3 +313,23 @@ TEST_CASE("melonDS DS draws on one thread on macOS") {
     CHECK(systems::optionDefaults("melonDS DS", Os::Linux).empty());
     CHECK(systems::optionDefaults("Snes9x", Os::MacOS).empty());
 }
+
+TEST_CASE("Wii U files open in Cemu, and .elf stays the Wii's") {
+    for (const char* ext : {"wua", "wux", "wud", "rpx", "tmd"}) {
+        CAPTURE(ext);
+        REQUIRE(system(ext, {}));
+        CHECK(system(ext, {})->id == systems::SystemId::WiiU);
+    }
+    CHECK(system("elf", {})->id != systems::SystemId::WiiU);
+    CHECK(system("wua", {})->cores.front() == "cemu");
+    CHECK(systems::knownCoreLicense("Cemu") == "MPLV2");
+}
+
+TEST_CASE("a Wii U game that is a folder of files goes by the folder's name") {
+    CHECK(systems::gameName("/games/Splat (USA)/code/Gambit.rpx") == "Splat (USA)");
+    CHECK(systems::gameName("/games/Splat (USA)/title.tmd") == "Splat (USA)");
+    CHECK(systems::gameName("/games/homebrew.rpx") == "homebrew");
+    CHECK(systems::gameName("code/Gambit.rpx") == "Gambit"); // no folder to name it after
+    CHECK(systems::gameName("title.tmd") == "title");
+    CHECK(systems::gameName("/games/Mario v1.1.sfc") == "Mario v1.1");
+}

@@ -87,6 +87,10 @@ there is retroZ's own:
 |---|---|---|
 | `[core dolphin-emu] retroz_renderer` | `vulkan` | What draws GameCube and Wii games: `vulkan` or `opengl`. Only used on macOS with MoltenVK installed (`brew install molten-vk`); anywhere else, and where Vulkan doesn't work, it is OpenGL. Read when a game loads |
 
+Cemu's core reads its own files in the BIOS folder's `Cemu` folder: `keys.txt` holds the keys of
+Wii U disc images, one of 32 hexadecimal digits per line, and `log.txt` says what went wrong when a
+game doesn't start. Its games' saves are in `wiiu/Cemu/mlc01` in the saves folder.
+
 On macOS retroZ starts melonDS DS with `melonds_threaded_renderer = disabled` instead of the core's
 `enabled`. The game waits for that thread in every frame, which makes it stutter while the Mac is
 busy with other work. If a DS game is too slow all the time, turn "Threaded Software Renderer" back

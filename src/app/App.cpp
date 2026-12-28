@@ -390,6 +390,16 @@ std::string App::detectGame(const fs::path& rom, const config::Settings& setting
                             emu::ContentSelection& selection) const {
     auto error = emu::detectContent(rom, selection);
     if (!error.empty()) return options_.corePath ? std::string{} : error;
+    if (const auto type = file::extensionLower(rom); type == "wud" || type == "wux") {
+        const auto bios = platform::pathFromUtf8(settings.paths.bios);
+        if (!systems::hasWiiUDiscKey(bios, rom)) {
+            return std::format(
+                "This disc image is encrypted. Put its key beside it, as {}, or in "
+                "{}.",
+                platform::pathToUtf8(fs::path(rom.filename()).replace_extension(".key")),
+                platform::pathToUtf8(bios / systems::kWiiUKeys));
+        }
+    }
     if (selection.choices.empty()) return {};
     const auto chosen = settings.discSystems.find(discKey(rom));
     if (chosen == settings.discSystems.end()) return {};
@@ -446,6 +456,10 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "ppsspp") {
         return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
                "run:\n  python3 tools/install-ppsspp.py";
+    }
+    if (!options_.corePath && preferences.size() == 1 && preferences.front() == "cemu") {
+        return "Wii U games need Cemu's core, which isn't installed. From a retroZ checkout, "
+               "run:\n  python3 tools/install-cemu.py";
     }
 
     const std::string fileName = systems::coreFileName(preferences.front(), os);
@@ -517,7 +531,7 @@ fs::path gameConfigPath(const fs::path& dataDir, const fs::path& rom,
                         const systems::System* system) {
     const fs::path base = dataDir.empty() ? fs::current_path() : dataDir;
     const auto dir = system ? base / "games" / system->dataSubdirectory() : base / "games";
-    return dir / rom.stem().concat(".cfg");
+    return dir / systems::gameName(rom).concat(".cfg");
 }
 
 fs::path systemInputPath(const fs::path& dataDir, const systems::System& system) {

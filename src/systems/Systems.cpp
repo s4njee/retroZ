@@ -1,6 +1,7 @@
 #include "systems/Systems.h"
 
 #include "systems/DiscImage.h"
+#include "util/File.h"
 
 #include <algorithm>
 #include <array>
@@ -47,6 +48,8 @@ const std::vector<System>& table() {
          "wii",
          {"wbfs", "wad", "iso", "rvz", "gcz", "wia", "ciso", "dol", "elf", "m3u"},
          {"dolphin"}},
+        // Not .elf, though Cemu's core says it opens them: it stops when one starts (2.6).
+        {SystemId::WiiU, "Wii U", "wiiu", {"wua", "wux", "wud", "rpx", "tmd"}, {"cemu"}},
         {SystemId::PSP,
          "PlayStation Portable",
          "psp",
@@ -387,12 +390,13 @@ const System* forId(SystemId id) {
 }
 
 std::span<const std::string_view> internalResolutionOptionKeys() {
-    static constexpr std::array<std::string_view, 5> kKeys{
+    static constexpr std::array<std::string_view, 6> kKeys{
         "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
         "swanstation_GPU_ResolutionScale",   // SwanStation
         "beetle_psx_hw_internal_resolution", // Beetle PSX HW
         "mupen64plus-EnableNativeResFactor", // Mupen64Plus-Next (GLideN64): 0 is off
         "ppsspp_internal_resolution",        // PPSSPP: 480x272 and integer multiples
+        "cemu_internal_resolution",          // Cemu: 0.25x..3x of the game's own
     };
     return kKeys;
 }
@@ -488,6 +492,15 @@ std::string_view alternateExtension(std::string_view extension) {
     return {};
 }
 
+std::filesystem::path gameName(const std::filesystem::path& file) {
+    const auto extension = file::extensionLower(file);
+    const auto folder = file.parent_path();
+    std::filesystem::path name;
+    if (extension == "tmd") name = folder.filename();
+    if (extension == "rpx" && folder.filename() == "code") name = folder.parent_path().filename();
+    return name.empty() ? file.stem() : name;
+}
+
 std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "Snes9x") return "NON-COMMERCIAL";
     if (libraryName == "bsnes") return "GPLV3";
@@ -498,6 +511,7 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "melonDS DS") return "GPLV3";
     if (libraryName == "DeSmuME") return "GPLV2";
     if (libraryName == "PPSSPP") return "GPLV2";
+    if (libraryName == "Cemu") return "MPLV2";
     return {};
 }
 

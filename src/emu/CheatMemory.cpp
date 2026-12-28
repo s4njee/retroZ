@@ -40,6 +40,7 @@ Layout layoutFor(std::optional<SystemId> system) {
     // CHEAT SEARCH over Dolphin's memory map comes with E12.7 (docs/dolphin-plan.md).
     case SystemId::GameCube:
     case SystemId::Wii: return {{}, 0x80000000};
+    case SystemId::WiiU: return {}; // a gigabyte, more than CHEAT SEARCH can go through
     }
     return {};
 }

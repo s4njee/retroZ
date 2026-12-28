@@ -12,7 +12,7 @@
 
 namespace retroz::systems {
 
-enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS, GameCube, Wii, PSP };
+enum class SystemId { SNES, NES, GB, GBC, GBA, PSX, N64, NDS, GameCube, Wii, WiiU, PSP };
 
 struct System {
     SystemId id;
@@ -66,12 +66,18 @@ std::string discTitle(std::span<const std::uint8_t> header);
 // Extension to use if the core doesn't advertise the original spelling.
 std::string_view alternateExtension(std::string_view extension);
 
+// What a game is called on screen and in the names of its own files (snapshots, settings): the
+// file's name without its extension or, for a Wii U game that is a folder of files, the folder's
+// (Splatoon/code/Gambit.rpx and Splatoon/title.tmd are both Splatoon).
+std::filesystem::path gameName(const std::filesystem::path& file);
+
 // The license of a core we know, by the name it reports (retro_system_info::library_name).
 // libretro has no license field; this covers the cores retroZ picks by default.
 std::string_view knownCoreLicense(std::string_view libraryName);
 
 // The core options that set a 3D core's internal resolution, for VIDEO's 3D tab: Dolphin's,
-// SwanStation's, Beetle PSX HW's and Mupen64Plus-Next's. A core declares at most one of them.
+// SwanStation's, Beetle PSX HW's, Mupen64Plus-Next's, PPSSPP's and Cemu's. A core declares at most
+// one of them.
 std::span<const std::string_view> internalResolutionOptionKeys();
 
 // retroZ's own option for cores that can draw with OpenGL or Vulkan: "opengl" or "vulkan". It is

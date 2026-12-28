@@ -28,6 +28,11 @@ std::string_view biosStatusName(BiosStatus status); // "FOUND", "MISSING", "BAD 
 std::filesystem::path findBiosFile(const std::filesystem::path& dir, std::string_view file);
 BiosStatus checkBios(const std::filesystem::path& dir, const BiosFile& bios);
 
+// Wii U disc images (.wud, .wux) are encrypted. Cemu looks for a disc's key in a .key file beside
+// the image and in this file in the BIOS folder; whether one of them is there.
+inline constexpr std::string_view kWiiUKeys = "Cemu/keys.txt";
+bool hasWiiUDiscKey(const std::filesystem::path& dir, const std::filesystem::path& image);
+
 // Whether `system` can start: it needs no BIOS, or one of its required files is present (a
 // bad dump still counts; the core may accept it).
 bool hasRequiredBios(const std::filesystem::path& dir, SystemId system);

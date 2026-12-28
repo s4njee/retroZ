@@ -190,8 +190,8 @@ struct VulkanGame {
         session.setHwRenderHost(&hw);
     }
     // Whether the core is running; if this computer has no Vulkan, checks that it is refused.
-    bool start() {
-        const auto error = session.load(RETROZ_VKCORE_PATH, rom);
+    bool start(const char* core = RETROZ_VKCORE_PATH) {
+        const auto error = session.load(core, rom);
         const bool available = hw.supports(RETRO_HW_CONTEXT_VULKAN, 1, 0);
         CHECK(error.empty() == available);
         if (!available) MESSAGE("no Vulkan here: the Vulkan tests are skipped");
@@ -219,6 +219,20 @@ TEST_CASE("a Vulkan core's picture reaches OpenGL, the right way up and up to da
         REQUIRE(frame.at(10, 230) == (0xFF000000u | i << 16));
     }
     CHECK(g.ram(1) == 1);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a Vulkan core can make its device through the first negotiation interface") {
+    VulkanGame g;
+    if (!g.start(RETROZ_VKCORE1_PATH)) return;
+    for (std::uint32_t i = 1; i <= 10; ++i) {
+        g.session.runFrame();
+        REQUIRE(g.session.takeFrameUpdated());
+        const auto& frame = g.session.frame();
+        CHECK(frame.at(10, 10) == kGreen);
+        CHECK(frame.at(310, 10) == kBlue);
+        REQUIRE(frame.at(10, 230) == (0xFF000000u | i << 16));
+    }
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

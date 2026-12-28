@@ -119,7 +119,8 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
 
     PartType (*single)(std::string_view) = nullptr;
     switch (*system) {
-    case SystemId::PSP: return std::nullopt; // PPSSPP reads its own CWCheat files.
+    case SystemId::PSP:                       // PPSSPP reads its own CWCheat files.
+    case SystemId::WiiU: return std::nullopt; // Cemu has graphic packs instead.
     case SystemId::SNES: single = snesPart; break;
     case SystemId::NES: single = nesPart; break;
     case SystemId::GB:
@@ -171,6 +172,7 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     if (!system) return "WHAT THE CORE ACCEPTS";
     switch (*system) {
     case SystemId::PSP: return "USE PPSSPP CWCHEAT FILES";
+    case SystemId::WiiU: return "USE CEMU GRAPHIC PACKS";
     case SystemId::SNES: return "GAME GENIE AND PAR";
     case SystemId::NES: return "GAME GENIE, PAR, AAAA:VV";
     case SystemId::GB:

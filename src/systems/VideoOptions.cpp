@@ -135,7 +135,7 @@ bool needsReload(const CoreOptions& options, const CoreOptions::Option& option) 
         it != kOptions.end() && it->reload) {
         return true;
     }
-    std::string info = option.info;
+    std::string info = option.description + ' ' + option.info;
     for (char& c : info) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return info.find("restart") != std::string::npos;
 }

@@ -141,6 +141,9 @@ struct VulkanCore::Impl {
     static VkInstance instanceWrapper(void* opaque, const VkInstanceCreateInfo* info);
     static VkDevice deviceWrapper(VkPhysicalDevice gpu, void* opaque,
                                   const VkDeviceCreateInfo* info);
+    // What sharing needs from the device, of the extensions this one has.
+    std::vector<const char*> deviceExtensions(VkPhysicalDevice gpu) const;
+    bool makeDevice(const retro_hw_render_context_negotiation_interface_vulkan& core);
 };
 
 namespace {
@@ -182,24 +185,27 @@ VkInstance VulkanCore::Impl::instanceWrapper(void*, const VkInstanceCreateInfo* 
     return instance;
 }
 
+std::vector<const char*> VulkanCore::Impl::deviceExtensions(VkPhysicalDevice gpu) const {
+    std::uint32_t count = 0;
+    vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> offered(count);
+    vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, offered.data());
+    std::vector<const char*> names{VK_EXT_METAL_OBJECTS_EXTENSION_NAME,
+                                   "VK_KHR_portability_subset"};
+    std::erase_if(names, [&](const char* name) {
+        return std::ranges::none_of(
+            offered, [&](const auto& e) { return std::strcmp(e.extensionName, name) == 0; });
+    });
+    return names;
+}
+
 VkDevice VulkanCore::Impl::deviceWrapper(VkPhysicalDevice gpu, void* opaque,
                                          const VkDeviceCreateInfo* info) {
     auto& self = *static_cast<Impl*>(opaque);
-    std::uint32_t count = 0;
-    self.vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr);
-    std::vector<VkExtensionProperties> offered(count);
-    self.vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, offered.data());
-    const auto has = [&](const char* name) {
-        return std::ranges::any_of(
-            offered, [&](const auto& e) { return std::strcmp(e.extensionName, name) == 0; });
-    };
-
     VkDeviceCreateInfo mine = *info;
     std::vector<const char*> extensions(
         info->ppEnabledExtensionNames, info->ppEnabledExtensionNames + info->enabledExtensionCount);
-    for (const char* name : {VK_EXT_METAL_OBJECTS_EXTENSION_NAME, "VK_KHR_portability_subset"}) {
-        if (has(name)) addUnique(extensions, name);
-    }
+    for (const char* name : self.deviceExtensions(gpu)) addUnique(extensions, name);
     mine.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     mine.ppEnabledExtensionNames = extensions.data();
     VkDevice device = VK_NULL_HANDLE;
@@ -223,7 +229,7 @@ bool VulkanCore::Impl::createInstance(
     const VkApplicationInfo* app =
         core.get_application_info ? core.get_application_info() : nullptr;
     if (!app) app = &kDefault;
-    if (core.create_instance) {
+    if (core.interface_version >= 2 && core.create_instance) {
         instance = core.create_instance(getInstanceProcAddr(), app, &Impl::instanceWrapper, this);
     } else {
         VkInstanceCreateInfo info{};
@@ -251,11 +257,26 @@ bool VulkanCore::Impl::createInstance(
     return true;
 }
 
+bool VulkanCore::Impl::makeDevice(
+    const retro_hw_render_context_negotiation_interface_vulkan& core) {
+    if (core.interface_version >= 2 && core.create_device2) {
+        return core.create_device2(&context, instance, VK_NULL_HANDLE, windowless,
+                                   getInstanceProcAddr(), &Impl::deviceWrapper, this);
+    }
+    // Version 1, which Cemu uses: the core makes the device by itself and is told what to add.
+    std::uint32_t count = 1;
+    VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    if (vkEnumeratePhysicalDevices(instance, &count, &gpu) < 0 || count == 0) return false;
+    auto extensions = deviceExtensions(gpu);
+    const VkPhysicalDeviceFeatures features{};
+    return core.create_device(&context, instance, gpu, windowless, getInstanceProcAddr(),
+                              extensions.data(), static_cast<unsigned>(extensions.size()), nullptr,
+                              0, &features);
+}
+
 bool VulkanCore::Impl::createDevice(
     const retro_hw_render_context_negotiation_interface_vulkan& core, std::string& error) {
-    if (!core.create_device2(&context, instance, VK_NULL_HANDLE, windowless, getInstanceProcAddr(),
-                             &Impl::deviceWrapper, this) ||
-        !context.device) {
+    if (!makeDevice(core) || !context.device) {
         error = "no graphics device suits the core's Vulkan renderer";
         return false;
     }
@@ -524,6 +545,7 @@ bool VulkanCore::available() {
     static const bool works = [] {
         if (!getInstanceProcAddr()) return false;
         retro_hw_render_context_negotiation_interface_vulkan trial{};
+        trial.interface_version = 2;
         trial.create_device2 = &trialDevice;
         std::string error;
         Impl impl;
@@ -547,8 +569,8 @@ VulkanCore::create(const retro_hw_render_context_negotiation_interface* negotiat
     const auto* core =
         reinterpret_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(negotiation);
     if (!core || core->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN ||
-        core->interface_version < 2 || !core->create_device2) {
-        error = "the core starts Vulkan in an older way than retroZ supports";
+        !(core->create_device || (core->interface_version >= 2 && core->create_device2))) {
+        error = "the core doesn't make its own Vulkan device, which retroZ needs it to";
         return nullptr;
     }
     auto impl = std::make_unique<Impl>();

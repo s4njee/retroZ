@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <fstream>
+#include <string>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -47,7 +49,29 @@ std::string upper(std::string_view s) {
     return out;
 }
 
+// Whether a keys.txt has a key: 32 hex digits, on a line that may go on with a comment. Cemu
+// writes a file with an example when there is none, which doesn't count.
+bool listsWiiUKeys(const fs::path& path) {
+    constexpr std::string_view kExample = "541b9889519b27d363cd21604b97c67a";
+    if (path.empty()) return false;
+    std::ifstream stream(path);
+    for (std::string line; std::getline(stream, line);) {
+        line.resize(std::min(line.size(), line.find_first_of("#;")));
+        std::erase_if(line, [](char c) { return c == ' ' || c == '\t' || c == '\r'; });
+        const bool hex =
+            std::ranges::all_of(line, [](unsigned char c) { return std::isxdigit(c) != 0; });
+        if (hex && line.size() == 32 && lower(line) != kExample) return true;
+    }
+    return false;
+}
+
 } // namespace
+
+bool hasWiiUDiscKey(const fs::path& dir, const fs::path& image) {
+    std::error_code ec;
+    return fs::is_regular_file(fs::path(image).replace_extension(".key"), ec) ||
+           listsWiiUKeys(findBiosFile(dir, kWiiUKeys));
+}
 
 std::span<const BiosFile> biosManifest() { return kManifest; }
 

@@ -1,6 +1,6 @@
 # Hardware-rendered cores
 
-PlayStation, Nintendo 64, GameCube and Wii cores draw with the graphics card (`RETRO_ENVIRONMENT_SET_HW_RENDER`), through OpenGL or, for Dolphin on macOS, Vulkan. This is how retroZ runs them, implemented in `src/video/HwRenderer` and `src/emu/Session`.
+PlayStation, Nintendo 64, GameCube, Wii and Wii U cores draw with the graphics card (`RETRO_ENVIRONMENT_SET_HW_RENDER`), through OpenGL or, for Dolphin and Cemu on macOS, Vulkan. This is how retroZ runs them, implemented in `src/video/HwRenderer` and `src/emu/Session`.
 
 ## A context of their own
 
@@ -18,10 +18,11 @@ Only textures are shared. The core's context is current whenever retroZ calls in
 
 ## Vulkan cores
 
-On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/video/VulkanCore`). retroZ offers it for Dolphin, as **RENDERER** in CONFIG → VIDEO → 3D. retroZ itself still draws with OpenGL, so the filters, shaders, GUI and snapshots work the same with either.
+On macOS a core can draw with Vulkan instead (`RETRO_HW_CONTEXT_VULKAN`, `src/video/VulkanCore`). retroZ offers it for Dolphin, as **RENDERER** in CONFIG → VIDEO → 3D. Cemu's core has nothing else on macOS, so it needs MoltenVK. retroZ itself still draws with OpenGL, so the filters, shaders, GUI and snapshots work the same with either.
 
 - **The library:** macOS has no Vulkan of its own. retroZ loads [MoltenVK](https://github.com/KhronosGroup/MoltenVK), which runs Vulkan on Metal, from its own `Frameworks` folder or from Homebrew (`brew install molten-vk`). It isn't bundled. Without it, the RENDERER setting isn't shown and OpenGL is used. With it, Vulkan is the default. retroZ first makes a Vulkan device of its own to see that it works; if not, OpenGL is used as well. This is settled before the core loads, since Dolphin crashes when it is loaded again after its graphics failed to start.
-- **The device:** the core makes its instance and device through version 2 of libretro's negotiation interface; older versions are refused. retroZ adds the extensions it needs and gives the core a `VK_EXT_headless_surface` surface, since Dolphin won't start without one.
+- **The device:** the core makes its device through libretro's negotiation interface: version 2 (Dolphin) or version 1 (Cemu). A core that leaves the device to the frontend is refused. retroZ adds the extensions it needs and gives the core a `VK_EXT_headless_surface` surface, since Dolphin won't start without one.
+- **The core's own search:** Cemu's core loads `libMoltenVK.dylib` and libusb by name, which macOS looks up in the program's search path. `CMakeLists.txt` gives retroZ the folders of `platform::vulkanLibraries()`, so that both use the same MoltenVK.
 - **Presenting:** retroZ copies each image the core shows into an `IOSurface`, on the GPU. OpenGL sees the same memory as a rectangle texture. There are three of them in turn, one per libretro sync index.
 - **Order:** a Metal command queue and OpenGL don't wait for each other by themselves. After the copy retroZ waits until Metal has scheduled it, and from there the system makes OpenGL's reads of that surface wait for it. `tests/hw_render_gl.cpp` checks this with a core that keeps the GPU busy before each frame and numbers its pictures.
 - **Which way up:** Vulkan's pictures start at the top, whatever the core says in `bottom_left_origin` (Dolphin always sets it).

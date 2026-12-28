@@ -107,11 +107,12 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
 | Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
 | GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
+| Wii U | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
 | PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
 
 Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If a disc image doesn't show which system it is for, retroZ asks, and remembers the answer for that file ([changing it](docs/config.md#games)).
 
-Extract GameCube, Wii and PSP games before opening them. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
+Extract GameCube, Wii, Wii U and PSP games before opening them. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder); CONFIG → BIOS shows what is found and whether each file's checksum matches.
 
 ### Bundled cores and licenses
 
@@ -443,6 +444,37 @@ The installer and homebrew smoke tests have been verified on Linux and Apple Sil
 Windows and Intel Macs are still unverified ([plan](docs/dolphin-plan.md), E12.3). To move
 the pin to another Dolphin release, see
 [cores/dolphin/UPDATING.md](cores/dolphin/UPDATING.md).
+
+### Wii U with Cemu
+
+[Cemu](https://cemu.info)'s [libretro core](https://github.com/WizzardSK/cemu-libretro) runs Wii U
+games inside retroZ. It is new and changes often: libretro builds it every night and keeps only
+the latest build, so there is no version to pin. The installer fetches that build; run it again to
+update. It works on macOS; on Linux and Windows retroZ hasn't been tried with it.
+
+```bash
+python3 tools/install-cemu.py
+```
+
+On macOS the core also needs MoltenVK and libusb:
+
+```bash
+brew install molten-vk libusb
+```
+
+Open one of these from **Load Game**:
+
+- **`.wua`**, Cemu's own archive: the simplest, and it needs no key.
+- **A folder dumped from your console**, with `code`, `content` and `meta` in it: open the `.rpx`
+  file in `code`. retroZ calls the game by the folder's name.
+- **`.wux` or `.wud`**, a disc image: it is encrypted, so it needs its key, either beside it as
+  `<name of the image>.key` or as a line in `Cemu/keys.txt` in the BIOS folder.
+- **`.tmd`**, the `title.tmd` of an installed title.
+
+The mouse is the GamePad's touch screen, and
+[the GamePad's picture can be shown](docs/input.md#wii-u) instead of the TV's or beside it. The
+resolution is in **CONFIG → VIDEO → 3D** and Cemu's other settings are in **CORE OPTS**. The core
+has no save states, so those, rewind and the cheat menus don't work; the games' own saves do.
 
 ### PSP with PPSSPP
 

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace retroz {
 
@@ -64,6 +65,11 @@ struct CoreInfo {
 // Owns one loaded libretro core: the shared library, its bound symbols and its lifecycle
 // (retro_init ... retro_deinit). Only one CoreHost may be active per process, because libretro
 // callbacks are plain C function pointers without a user-data argument.
+//
+// Cemu can't be started again in the same process after retro_deinit, which gives up its memory
+// for good, unless the library leaves the process as well, and macOS never lets go of one with
+// thread-local variables. It is therefore kept initialized when its host goes, and the next
+// CoreHost opened for it takes it over.
 class CoreHost {
 public:
     CoreHost(const CoreHost&) = delete;
@@ -73,6 +79,9 @@ public:
     // Loads the library, binds every symbol and checks the API version. Does not call
     // retro_init. On failure returns nullptr and sets `error`.
     static std::unique_ptr<CoreHost> open(const std::filesystem::path& path, std::string& error);
+
+    // Shuts down the cores that were kept initialized. Call before the process ends.
+    static void closeKept();
 
     const CoreInfo& info() const { return info_; }
     const CoreApi& api() const { return api_; }
@@ -94,6 +103,9 @@ public:
 
 private:
     CoreHost() = default;
+    static std::vector<std::unique_ptr<CoreHost>>& kept();
+    // Stops receiving callbacks from a core that stays initialized.
+    void detach();
 
     std::filesystem::path path_;
     void* library_ = nullptr;
@@ -101,6 +113,7 @@ private:
     CoreInfo info_;
     CoreListener* listener_ = nullptr;
     bool initialized_ = false;
+    bool started_ = false; // retro_init was called, and retro_deinit wasn't
     bool gameLoaded_ = false;
 
     friend struct CoreTrampolines;

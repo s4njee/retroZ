@@ -192,6 +192,12 @@ add_custom_target(retroz_shader_assets DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/shad
 add_dependencies(retroz retroz_shader_assets)
 target_link_libraries(retroz PRIVATE retroz_lib)
 retroz_set_warnings(retroz)
+if(APPLE)
+    # Cemu's core looks for MoltenVK and libusb in the program's own search path. The folders are
+    # those of platform::vulkanLibraries(), in its order: both must get the same MoltenVK.
+    target_link_options(retroz PRIVATE -Wl,-rpath,@executable_path/../Frameworks
+                        -Wl,-rpath,/opt/homebrew/lib -Wl,-rpath,/usr/local/lib)
+endif()
 
 if(TARGET SDL3::SDL3-shared AND WIN32)
     # Put SDL3.dll next to retroz.exe so it runs straight from the build tree.

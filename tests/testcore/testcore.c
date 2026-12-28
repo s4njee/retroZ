@@ -58,6 +58,9 @@ static uint8_t sram[SRAM_SIZE];
 static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
 static unsigned width = 256;
 static unsigned height = 224;
+#ifndef TESTCORE_NAME
+#define TESTCORE_NAME "retroZ Test Core"
+#endif
 static uint32_t frame_counter;
 /* System RAM for cheat tests: byte 0 counts frames, byte 1 counts cheat codes the frontend
  * set, bytes 16.. hold the last code. Byte 8 is left for RAM cheats to write. */
@@ -338,7 +341,7 @@ RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
 RETRO_API void retro_get_system_info(struct retro_system_info* info) {
     memset(info, 0, sizeof(*info));
-    info->library_name = "retroZ Test Core";
+    info->library_name = TESTCORE_NAME;
     info->library_version = "1.0";
     info->valid_extensions = "rztest|nes|gb|gbc|gba";
     info->need_fullpath = false;
