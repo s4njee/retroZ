@@ -7,6 +7,7 @@
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
 #include "emu/Microphone.h"
+#include "emu/Movie.h"
 #include "emu/Sram.h"
 #include "emu/Subsystem.h"
 #include "libretro/CoreHost.h"
@@ -191,6 +192,16 @@ public:
     // back afterwards (SAVE OPTIONS > LOAD SRAM WITH STATE off). Returns an error message.
     std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram,
                                  StateUse use = StateUse::Disk);
+    // Movies use a full starting state and the inputs handed to the core on each frame.
+    MovieMode movieMode() const { return movie_.mode(); }
+    std::uint32_t movieFrame() const { return movie_.frame(); }
+    std::string recordMovie(const std::filesystem::path& path);
+    std::string playMovie(const std::filesystem::path& path, std::string& warning);
+    std::string stopMovie();
+    std::string movieChapter(MovieChapter action);
+    std::function<void(std::string_view)> onMovieFinished;
+    std::function<void()> onFrame;
+    void setCaptureActive(bool active) { captureActive_ = active; }
     // retro_cheat_reset, then retro_cheat_set for each enabled code in order.
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
@@ -226,6 +237,10 @@ public:
     std::int16_t onInputState(unsigned port, unsigned device, unsigned index, unsigned id) override;
 
 private:
+    Movie movie_;
+    std::vector<std::uint8_t> movieSram_;
+    bool captureActive_ = false;
+    bool movieOptionsUpdated_ = false;
     SessionDirs dirs_;
     bool sramWritable_ = true;
     bool autoPatch_ = false;

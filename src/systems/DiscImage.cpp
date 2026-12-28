@@ -374,6 +374,21 @@ std::unique_ptr<DiscTrack> openChd(std::vector<std::uint8_t> bytes) {
     return openChd(std::make_unique<MemorySource>(std::move(bytes)));
 }
 
+std::vector<std::string> cueFiles(std::string_view sheet) {
+    std::vector<std::string> files;
+    if (sheet.starts_with("\xEF\xBB\xBF")) sheet.remove_prefix(3);
+    while (!sheet.empty()) {
+        const auto newline = std::min(sheet.find('\n'), sheet.size());
+        auto line = sheet.substr(0, newline);
+        sheet.remove_prefix(std::min(newline + 1, sheet.size()));
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        if (upper(nextWord(line)) != "FILE") continue;
+        const auto name = nextWord(line);
+        if (!name.empty() && std::ranges::find(files, name) == files.end()) files.emplace_back(name);
+    }
+    return files;
+}
+
 std::optional<CueTrack> firstDataTrack(std::string_view sheet) {
     CueTrack track;
     std::optional<Layout> layout; // of the current track, if it holds data

@@ -86,6 +86,7 @@ add_executable(retroz_tests
     unit/test_patch.cpp
     unit/test_log.cpp
     unit/test_microphone.cpp
+    unit/test_movie.cpp
     unit/test_platform.cpp
     unit/test_png.cpp
     unit/test_rate_control.cpp

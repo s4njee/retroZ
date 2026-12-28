@@ -351,7 +351,7 @@ be checked.
 - [x] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
       file and play".
 
-Verified with original placeholder ZIPs on macOS. FinalBurn Neo reported `puckman.zip`
+Verified with original placeholder ZIPs on macOS and native Linux ARM64. FinalBurn Neo reported `puckman.zip`
 as the missing parent and `neogeo.zip` as the missing BIOS. The OpenGL test checks
 the scanline output at every rotation. The pinned ARM64 core built successfully and
 the DAT generated 8,034 arcade names. A complete player-owned set for gameplay,
@@ -359,28 +359,32 @@ DIP and service button testing, and a physical portrait display remain to be che
 
 ## X11 — Movies and recording
 
-ZSNES recorded input movies (`.zmv`) and dumped video. MISC → MOVIE OPT is in the menu and
-says it "isn't available yet" (`docs/zsnes-reference/divergences.md`).
+ZSNES recorded input movies (`.zmv`) and dumped video. retroZ implements both through
+**MISC → MOVIE OPT**.
 
 **SX11.1** As a player, I want to record my play and watch it back.
-- [ ] MOVIE OPT opens ZSNES's movie window: RECORD, PLAY, STOP, the slot letters and the
+- [x] MOVIE OPT opens ZSNES's movie window: RECORD, PLAY, STOP, the slot numbers and the
       "start from" choices (power-on, reset, now). Golden image against ZSNES's.
-- [ ] A movie stores the core's name and version, the game's checksum, the starting state
+- [x] A movie stores the core's name and version, the game's checksum, the starting state
       and each frame's input for every player. Playback refuses a different game and warns
       on a different core version.
-- [ ] retroZ uses its own container. Reading real `.zmv` files is not a goal: they depend on
+- [x] retroZ uses its own container. Reading real `.zmv` files is not a goal: they depend on
       ZSNES's own emulation timing.
-- [ ] Playback is deterministic on the 2D cores: a test records 600 frames in `testcore` and
-      in each bundled 2D core, replays them, and compares the final frame hash.
-- [ ] ZSNES's movie hotkeys and messages, with the wording taken from its source.
-- [ ] The MOVIE OPT row leaves `divergences.md`.
+- [x] The 600-frame test records and replays `testcore` and 22 original game fixtures
+      across 15 bundled cores, and compares final frame hashes.
+- [x] ZSNES's chapter hotkeys and movie messages use the wording from its source.
+- [x] The MOVIE OPT placeholder leaves `divergences.md`.
 
 **SX11.2** As a player, I want a video file of my play.
-- [ ] DUMP in the movie window writes the game's native frames and audio to a file, from live
+- [x] DUMP in the movie window writes the game's native frames and audio to a file, from live
       play or from a movie, at exact speed even when the machine is slower.
-- [ ] Format: decide between a lossless AVI retroZ writes itself (no dependency) and piping
-      to an `ffmpeg` the player has installed. Don't bundle codecs.
-- [ ] The dump can include the video filter or shader preset, or not.
+- [x] retroZ writes lossless AVI with its existing PNG encoder and stereo PCM audio.
+- [x] The dump can include the video filter or shader preset.
+
+The test core also verifies replayed controller values, audio samples and chapter seeks.
+The macOS test passed with all 22 game fixtures. A 600-frame AVI checked with `ffprobe`
+contained 600 lossless 256×224 frames at 60 Hz and 320,400 stereo samples at 32,040 Hz,
+for 10 seconds. FinalBurn Neo movie playback still needs a complete player-owned set.
 
 ## X12 — More launched emulators
 

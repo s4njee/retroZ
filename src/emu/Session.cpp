@@ -7,6 +7,7 @@
 #include "util/Log.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdarg>
 #include <cstdio>
 #include <format>
@@ -68,6 +69,9 @@ constexpr unsigned envId(unsigned cmd) {
 }
 
 constexpr std::string_view kVulkan = "vulkan";
+constexpr char kWonderSwanRotation[] = "wswan_rotate_display";
+constexpr char kLynxRotation[] = "handy_rot";
+constexpr std::array<std::string_view, 5> kLynxTurns{"Auto", "None", "90", "180", "270"};
 
 // retroZ's own option, listed with those of a core that can draw with OpenGL or Vulkan.
 CoreOptions::Option rendererOption() {
@@ -338,11 +342,10 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
 
     // Beetle Cygne doesn't use the cartridge's orientation flag. Use it as the initial
     // display option, leaving the core's automatic directional mapping enabled by default.
-    constexpr auto wsRotation = "wswan_rotate_display";
     const auto& bytes = content_.data;
     if (info.name == "Beetle WonderSwan" && bytes.size() >= 65536 &&
-        (bytes[bytes.size() - 4] & 1u) != 0 && !optionOverrides_.contains(wsRotation)) {
-        options_.set(wsRotation, "portrait");
+        (bytes[bytes.size() - 4] & 1u) != 0 && !optionOverrides_.contains(kWonderSwanRotation)) {
+        options_.set(kWonderSwanRotation, "portrait");
     }
 
     hwRequested_ = false;
@@ -436,6 +439,10 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
 
 void Session::unload() {
     if (!core_) return;
+    if (auto error = stopMovie(); !error.empty()) {
+        log::error("Could not save movie: {}", error);
+        movie_.clear();
+    }
     if (core_->gameLoaded() && sramWritable_) {
         if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
     }
@@ -470,6 +477,7 @@ void Session::unload() {
     refreshDolphinTiming_ = false;
     rotation_ = 0;
     frameTime_ = {};
+    movieOptionsUpdated_ = false;
     bufferStatus_ = {};
     keyboard_ = {};
     keysDown_.clear();
@@ -505,11 +513,16 @@ void Session::unload() {
 
 void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
     if (!loaded()) return;
+    const bool fixedTiming = movie_.mode() != MovieMode::Inactive || captureActive_;
+    movie_.beginFrame();
     inCoreContext([&] {
         syncAudioState();
-        if (frameTime_.callback) frameTime_.callback(elapsedUsec.value_or(frameTime_.reference));
+        if (frameTime_.callback) {
+            frameTime_.callback(fixedTiming ? frameTime_.reference
+                                            : elapsedUsec.value_or(frameTime_.reference));
+        }
         if (bufferStatus_.callback) {
-            const auto s = audioStatus ? audioStatus() : AudioBufferStatus{};
+            const auto s = !fixedTiming && audioStatus ? audioStatus() : AudioBufferStatus{};
             bufferStatus_.callback(s.active, s.occupancy, s.underrunLikely);
         }
         core_->api().run();
@@ -521,6 +534,16 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
         }
     });
     ++frameCount_;
+    if (onFrame) onFrame();
+    if (movie_.endFrame()) {
+        const bool playback = movie_.mode() == MovieMode::Playing;
+        const auto error = stopMovie();
+        if (!error.empty()) log::error("Could not save movie: {}", error);
+        if (onMovieFinished) {
+            onMovieFinished(error.empty() ? (playback ? "MOVIE FINISHED." : "MOVIE FILE LIMIT REACHED.")
+                                          : "MOVIE COULD NOT BE SAVED.");
+        }
+    }
 }
 
 // Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
@@ -574,7 +597,9 @@ void Session::updateTiming(retro_system_timing timing) {
 }
 
 void Session::reset() {
-    if (loaded()) inCoreContext([&] { core_->api().reset(); });
+    if (loaded() && movieMode() == MovieMode::Inactive) {
+        inCoreContext([&] { core_->api().reset(); });
+    }
 }
 
 const video::Frame& Session::frame() const {
@@ -669,6 +694,92 @@ std::string Session::unserializeState(std::span<const std::uint8_t> data, bool k
     return {};
 }
 
+std::string Session::recordMovie(const fs::path& path) {
+    if (!loaded()) return "NO GAME LOADED.";
+    if (movieMode() != MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto checksum = movieChecksum(content_, extraContents_);
+    if (!checksum) return "COULD NOT CHECKSUM THE GAME FOR A MOVIE.";
+    std::vector<std::uint8_t> state;
+    if (auto error = serializeState(state); !error.empty()) {
+        log::warn("Could not start movie recording: {}", error);
+        return "MOVIE COULD NOT BE STARTED.";
+    }
+    // These cores use Select as a display shortcut. Their savestates omit the toggle and
+    // its input edge, which can otherwise change the game controls after a movie seek.
+    std::uint8_t displayMode = 0;
+    if (options_.find(kWonderSwanRotation)) displayMode = (rotation_ & 1u) == 0 ? 1 : 2;
+    if (const auto* option = options_.find(kLynxRotation)) {
+        const auto turn = std::ranges::find(kLynxTurns, option->value);
+        displayMode = turn == kLynxTurns.end() ? 1
+                    : static_cast<std::uint8_t>(turn - kLynxTurns.begin() + 1);
+    }
+    auto error = movie_.record(path, *checksum, coreInfo()->name, coreInfo()->version, state,
+                               displayMode);
+    if (error.empty() && displayMode != 0) movieOptionsUpdated_ = true;
+    return error;
+}
+
+std::string Session::playMovie(const fs::path& path, std::string& warning) {
+    warning.clear();
+    if (!loaded()) return "NO GAME LOADED.";
+    if (movieMode() != MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto checksum = movieChecksum(content_, extraContents_);
+    if (!checksum) return "COULD NOT CHECKSUM THE GAME FOR A MOVIE.";
+    if (auto error = movie_.play(path, *checksum, coreInfo()->name, coreInfo()->version, warning);
+        !error.empty()) {
+        return error;
+    }
+    movieOptionsUpdated_ = movie_.displayMode() != 0;
+    const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
+    movieSram_.assign(sram.begin(), sram.end());
+    if (auto error = unserializeState(movie_.state(), false); !error.empty()) {
+        log::warn("Could not restore the movie's starting state: {}", error);
+        stopMovie();
+        return "MOVIE COULD NOT BE STARTED.";
+    }
+    return {};
+}
+
+std::string Session::stopMovie() {
+    const bool overrideOptions = movie_.displayMode() != 0;
+    if (movieMode() == MovieMode::Playing) {
+        auto error = movie_.stop();
+        if (!error.empty()) movie_.clear();
+        const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
+        if (sram.size() == movieSram_.size()) std::ranges::copy(movieSram_, sram.begin());
+        movieSram_.clear();
+        movieOptionsUpdated_ |= overrideOptions;
+        return error;
+    }
+    auto error = movie_.stop();
+    if (error.empty()) movieOptionsUpdated_ |= overrideOptions;
+    return error;
+}
+
+std::string Session::movieChapter(MovieChapter action) {
+    if (movieMode() == MovieMode::Inactive) return "NO MOVIE PROCESSING.";
+    if (captureActive_) return "STOP THE VIDEO DUMP FIRST.";
+    if (action == MovieChapter::Insert) {
+        std::vector<std::uint8_t> state;
+        if (auto error = serializeState(state); !error.empty()) {
+            log::warn("Could not save movie chapter: {}", error);
+            return "COULD NOT INSERT CHAPTER.";
+        }
+        if (!movie_.insertChapter(std::move(state))) return "COULD NOT INSERT CHAPTER.";
+        return movieMode() == MovieMode::Playing ? "EXTERNAL CHAPTER ADDED." : "INTERNAL CHAPTER ADDED.";
+    }
+    if (movieMode() == MovieMode::Recording) return "NO SEEKING DURING RECORD.";
+    const bool next = action == MovieChapter::Next;
+    const auto* chapter = movie_.chapter(next);
+    if (!chapter) return next ? "NO CHAPTERS AHEAD." : "NO CHAPTERS BEHIND.";
+    if (auto error = unserializeState(chapter->state, false); !error.empty()) {
+        log::warn("Could not load movie chapter: {}", error);
+        return "COULD NOT LOAD CHAPTER.";
+    }
+    movie_.seek(*chapter);
+    return next ? "NEXT CHAPTER LOADED." : "PREVIOUS CHAPTER LOADED.";
+}
+
 void Session::applyCheats(std::span<const std::string> enabledCodes) {
     if (!loaded() || !core_->api().cheat_reset || !core_->api().cheat_set) return;
     // PPSSPP's cheat_reset truncates the game's CWCheat file, even when the frontend has
@@ -716,12 +827,14 @@ std::string Session::frameHash() const {
 }
 
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
-    if (now - lastAutosave_ < interval || !sramWritable_) return;
+    if (now - lastAutosave_ < interval || !sramWritable_ || movieMode() == MovieMode::Playing) return;
     lastAutosave_ = now;
     if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
 
-std::string Session::saveSram() { return sramWritable_ ? saveAllSram() : std::string{}; }
+std::string Session::saveSram() {
+    return sramWritable_ && movieMode() != MovieMode::Playing ? saveAllSram() : std::string{};
+}
 
 void Session::setOptionOverride(std::string key, std::string value) {
     options_.set(key, value); // takes effect now if the core already declared it
@@ -862,6 +975,13 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         auto* var = static_cast<retro_variable*>(data);
         if (!var || !var->key) return false;
         var->value = options_.get(var->key);
+        const std::string_view key(var->key);
+        if (const auto mode = movie_.displayMode(); mode != 0) {
+            if (key == kWonderSwanRotation) var->value = mode == 2 ? "portrait" : "landscape";
+            if (key == kLynxRotation && mode <= kLynxTurns.size()) {
+                var->value = kLynxTurns[mode - 1].data();
+            }
+        }
         return var->value != nullptr;
     }
     case envId(RETRO_ENVIRONMENT_SET_VARIABLE): {
@@ -869,9 +989,11 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         if (!var) return true; // query: "is SET_VARIABLE supported?"
         return var->key && var->value && options_.set(var->key, var->value);
     }
-    case envId(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE):
-        *static_cast<bool*>(data) = options_.consumeUpdated();
+    case envId(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE): {
+        const bool changed = std::exchange(movieOptionsUpdated_, false);
+        *static_cast<bool*>(data) = options_.consumeUpdated() || changed;
         return true;
+    }
 
     // --- Video / timing ---
     case envId(RETRO_ENVIRONMENT_SET_ROTATION): {
@@ -1239,11 +1361,24 @@ std::size_t Session::onAudioBatch(const std::int16_t* data, std::size_t frames) 
 }
 
 void Session::onInputPoll() {
-    if (input_) input_->poll();
+    if (input_ && movieMode() != MovieMode::Playing) input_->poll();
 }
 
 std::int16_t Session::onInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
-    return input_ ? input_->state(port, device, index, id) : 0;
+    const Movie::Input key{port, device, index, id};
+    if (const auto value = movie_.input(key)) return *value;
+    if (movieMode() == MovieMode::Playing) return 0;
+    auto value = input_ ? input_->state(port, device, index, id) : std::int16_t{0};
+    if (movie_.displayMode() != 0 && port == 0 && device == RETRO_DEVICE_JOYPAD) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_SELECT) value = 0;
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
+            constexpr auto selects = 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+            value = std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(
+                std::bit_cast<std::uint16_t>(value) & ~selects));
+        }
+    }
+    movie_.recordInput(key, value);
+    return value;
 }
 
 } // namespace retroz::emu

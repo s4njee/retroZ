@@ -373,7 +373,10 @@ std::string_view hotkeyKey(Hotkey h) {
                                                                       "disc_eject",
                                                                       "disc_next",
                                                                       "disc_previous",
-                                                                      "game_focus"};
+                                                                      "game_focus",
+                                                                      "chapter_insert",
+                                                                      "chapter_previous",
+                                                                      "chapter_next"};
     return kKeys[static_cast<std::size_t>(h)];
 }
 

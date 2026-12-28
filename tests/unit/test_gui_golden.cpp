@@ -499,6 +499,13 @@ TEST_CASE("golden: CONFIG and MISC windows") {
     }
 }
 
+TEST_CASE("golden: movie controls and dumping") {
+    GuiHarness h;
+    windowScene(h, WindowId::Movie, "window_movie_controls");
+    h.g.key(GuiKey::Tab);
+    render(h.g, "window_movie_dumping");
+}
+
 TEST_CASE("golden: VIDEO shader parameters") {
     GuiHarness h;
     h.settings.video.shaderPreset = "crt-royale.slangp";

@@ -80,6 +80,7 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 - On-screen messages, FPS counter and clock, in ZSNES's fonts and positions.
 - Cheats on every system: Game Genie, Pro Action Replay, GameShark, Action Replay and CodeBreaker codes, checked before they reach the core; ZSNES's RAM cheat search over each system's RAM; RetroArch `.cht` files and ZSNES binary cheat files ([guide](docs/cheats.md)).
 - Snapshots to PNG or BMP.
+- Input movies with chapters, and lossless AVI dumps from a movie or live play.
 
 **Video**
 - ZSNES's filter set as GLSL shaders: 2xSaI, Super Eagle, Super 2xSaI, HQ2x/3x/4x, NTSC, scanlines (25%, 50%, full), grayscale, gamma, bilinear.

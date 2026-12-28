@@ -7,6 +7,7 @@
 #include "config/Settings.h"
 #include "emu/Cheats.h"
 #include "emu/Controllers.h"
+#include "emu/Movie.h"
 #include "gui/Canvas.h"
 #include "gui/DisplayList.h"
 #include "gui/Effects.h"
@@ -42,6 +43,8 @@ class CoreDownloads;
 } // namespace retroz
 
 namespace retroz::gui {
+
+enum class MovieAction { Play, Record, Stop, DumpLive, DumpMovie };
 
 // What the loaded game and core are, for the About window and menus.
 struct GameInfo {
@@ -112,6 +115,12 @@ public:
     virtual void setStateSlot(int) {}
     virtual void saveState() {}
     virtual void loadState() {}
+    virtual emu::MovieMode movieMode() { return emu::MovieMode::Inactive; }
+    virtual bool movieExists(int) { return false; }
+    virtual bool dumpingVideo() { return false; }
+    virtual bool movieAction(MovieAction, int, emu::MovieStart, bool) { return false; }
+    virtual std::string movieChapter(emu::MovieChapter) { return {}; }
+    virtual void movieCounter(bool) {}
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
     // Loads the game again, for options the core reads only then, and goes on where it was.

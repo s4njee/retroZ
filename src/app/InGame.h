@@ -7,6 +7,7 @@
 #include "app/Speed.h"
 #include "config/Settings.h"
 #include "emu/Cheats.h"
+#include "emu/Movie.h"
 #include "emu/Rewind.h"
 #include "emu/StateSlots.h"
 #include "gui/Osd.h"
@@ -42,7 +43,8 @@ public:
     InGame(emu::Session& session, config::Settings& settings, Actions actions);
 
     // A game was loaded (after the core is running) or is about to be unloaded.
-    void gameLoaded(const std::filesystem::path& rom, const systems::System* system);
+    void gameLoaded(const std::filesystem::path& rom, const systems::System* system,
+                    bool loadAutoState = true);
     void beforeUnload(std::int64_t now);
     // Settings changed in the GUI (rewind depth or interval).
     void settingsChanged();
@@ -69,6 +71,14 @@ public:
     void setSlot(int slot) { slots_.select(slot); }
     void saveState(std::int64_t now);
     void loadState();
+
+    std::filesystem::path moviePath(int slot) const;
+    std::string recordMovie(int slot, emu::MovieStart start);
+    std::string playMovie(int slot);
+    std::string stopMovie();
+    void movieFinished(std::string_view message);
+    void showMovieCounter(bool on) { showMovieCounter_ = on; }
+    void resumeLiveDump() { paused_ = false; }
 
     // The F3 slot picker (saveselect), over the paused game.
     enum class PickerKey { Left, Right, Up, Down, Enter, Escape };
@@ -132,6 +142,7 @@ private:
     bool fpsOn_ = false;        // FPSOn
     bool muted_ = false;
     bool gameFocus_ = false;
+    bool showMovieCounter_ = false;
     SpeedPlan plan_;
     std::uint64_t lastRunNs_ = 0; // when the last frame at normal speed ran, 0 if none did
     int rewindStates_ = -1, rewindFrames_ = -1;

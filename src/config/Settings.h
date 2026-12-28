@@ -201,6 +201,10 @@ enum class Hotkey : std::uint8_t {
     DiscPrevious,
     // MISC KEYS (retroZ): the whole keyboard goes to the core.
     GameFocus,
+    // MOVIE OPT (ZSNES cfg.psr: KeyInsrtChap, KeyPrevChap, KeyNextChap).
+    ChapterInsert,
+    ChapterPrevious,
+    ChapterNext,
     Count
 };
 inline constexpr std::size_t kHotkeyCount = static_cast<std::size_t>(Hotkey::Count);

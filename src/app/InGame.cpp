@@ -37,7 +37,7 @@ std::string upper(std::string s) {
 InGame::InGame(emu::Session& session, config::Settings& settings, Actions actions)
     : session_(session), settings_(settings), actions_(std::move(actions)) {}
 
-void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
+void InGame::gameLoaded(const fs::path& rom, const systems::System* system, bool loadAutoState) {
     rom_ = rom;
     system_ = system;
     const fs::path dir = platform::pathFromUtf8(settings_.paths.states) /
@@ -66,7 +66,7 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system) {
     // said last, so no other message hides it.
     const auto patch = patchMessage(session_.content());
     if (session_.content().patched()) osd_.show(patch);
-    if (settings_.saves.autoState && slots_.exists(emu::kAutoState)) {
+    if (loadAutoState && settings_.saves.autoState && slots_.exists(emu::kAutoState)) {
         bool loaded = false;
         const auto message =
             slots_.load(session_, emu::kAutoState, !settings_.saves.loadSramWithState, loaded);
@@ -91,6 +91,7 @@ std::string InGame::patchMessage(const emu::Content& content) {
 }
 
 void InGame::beforeUnload(std::int64_t now) {
+    if (auto error = stopMovie(); !error.empty()) log::error("{}", error);
     if (settings_.saves.autoState && session_.loaded() && slots_.attached()) {
         slots_.save(session_, emu::kAutoState, session_.frame(), now); // SaveSecondState
     }
@@ -125,6 +126,7 @@ fs::path InGame::cheatFile() const {
 }
 
 void InGame::cheatsChanged() {
+    if (session_.movieMode() != emu::MovieMode::Inactive) return;
     const auto system = system_ ? std::optional(system_->id) : std::nullopt;
     session_.applyCheats(emu::coreCodes(cheats_, emu::corePartsSeparately(system)));
     ramCheats_ =
@@ -194,11 +196,13 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     const bool ff = toggled ? ffLock_ : keyHeld(Hotkey::FastForward);
     const bool sd = toggled ? sdLock_ : keyHeld(Hotkey::SlowDown);
     plan_ = speedPlan(settings_.speed, ff, sd);
-    session_.setThrottle(paused_                   ? RETRO_THROTTLE_FRAME_STEPPING
+    const bool movieActive = session_.movieMode() != emu::MovieMode::Inactive;
+    session_.setThrottle(movieActive              ? RETRO_THROTTLE_NONE
+                         : paused_                ? RETRO_THROTTLE_FRAME_STEPPING
                          : plan_.framesPerDraw > 1 ? RETRO_THROTTLE_FAST_FORWARD
                          : plan_.drawsPerFrame > 1 ? RETRO_THROTTLE_SLOW_MOTION
                                                    : RETRO_THROTTLE_NONE,
-                         paused_ ? 0.0 : plan_.factor());
+                         movieActive ? 1.0 : paused_ ? 0.0 : plan_.factor());
     // At normal speed the core is told how long its last frame really took, unless something
     // held the application up.
     constexpr std::uint64_t kStallNs = 250'000'000;
@@ -218,7 +222,8 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
     }
     // ZSNES only kept rewind states while a rewind key was bound (UpdateRewind).
     muted_ = paused_ || !plan_.normal();
-    const bool rewinding = !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
+    const bool rewinding =
+        !movieActive && !settings_.hotkeys[static_cast<std::size_t>(Hotkey::Rewind)].empty();
     for (int i = 0; i < run; ++i) {
         if (ramCheats_) emu::applyRamCheats(session_.cheatMemory(), cheats_);
         session_.runFrame(elapsedUsec);
@@ -252,12 +257,16 @@ void InGame::setGameFocus(bool on) {
 }
 
 void InGame::handleHotkeys(std::int64_t now) {
+    const bool movieActive = session_.movieMode() != emu::MovieMode::Inactive;
     const auto pressed = [&](Hotkey h) { return hotkeys_.pressed(h); };
-    if (pressed(Hotkey::GameFocus)) {
+    if (!movieActive && pressed(Hotkey::GameFocus)) {
         setGameFocus(!gameFocus_);
         return;
     }
     if (gameFocus_) return;
+    if (pressed(Hotkey::ChapterInsert)) osd_.show(session_.movieChapter(emu::MovieChapter::Insert));
+    if (pressed(Hotkey::ChapterPrevious)) osd_.show(session_.movieChapter(emu::MovieChapter::Previous));
+    if (pressed(Hotkey::ChapterNext)) osd_.show(session_.movieChapter(emu::MovieChapter::Next));
     auto& speed = settings_.speed;
 
     // vcache.asm cachevideo.
@@ -322,7 +331,7 @@ void InGame::handleHotkeys(std::int64_t now) {
             paused_ = true;
         }
     }
-    if (pressed(Hotkey::Rewind)) {
+    if (!movieActive && pressed(Hotkey::Rewind)) {
         if (rewind_.rewind(session_)) {
             if (settings_.saves.pauseAfterRewind || paused_) paused_ = true; // PauseRewind
         } else if (rewind_.tooBig()) {
@@ -330,7 +339,7 @@ void InGame::handleHotkeys(std::int64_t now) {
         }
     }
     // DISC: the tray, and the next or previous disc (opening and closing the tray around it).
-    if (const unsigned discs = session_.discCount(); discs > 0) {
+    if (const unsigned discs = session_.discCount(); discs > 0 && !movieActive) {
         if (pressed(Hotkey::DiscEject)) setTrayOpen(!session_.trayOpen());
         if (pressed(Hotkey::DiscNext)) insertDisc((session_.discIndex() + 1) % discs);
         if (pressed(Hotkey::DiscPrevious)) insertDisc((session_.discIndex() + discs - 1) % discs);
@@ -349,6 +358,10 @@ void InGame::selectSlot(int slot) {
 }
 
 void InGame::setTrayOpen(bool open) {
+    if (session_.movieMode() != emu::MovieMode::Inactive) {
+        osd_.show("STOP THE CURRENT MOVIE FIRST.");
+        return;
+    }
     if (!session_.setTrayOpen(open)) {
         osd_.show("UNABLE TO CHANGE THE DISC TRAY.");
         return;
@@ -357,6 +370,10 @@ void InGame::setTrayOpen(bool open) {
 }
 
 void InGame::insertDisc(unsigned index) {
+    if (session_.movieMode() != emu::MovieMode::Inactive) {
+        osd_.show("STOP THE CURRENT MOVIE FIRST.");
+        return;
+    }
     if (!session_.insertDisc(index)) {
         osd_.show("UNABLE TO CHANGE DISCS.");
         return;
@@ -370,9 +387,70 @@ void InGame::saveState(std::int64_t now) {
 }
 
 void InGame::loadState() {
+    if (session_.movieMode() != emu::MovieMode::Inactive) {
+        osd_.show("STOP THE CURRENT MOVIE FIRST.");
+        return;
+    }
     bool loaded = false;
     osd_.show(slots_.loadCurrent(session_, !settings_.saves.loadSramWithState, loaded));
     if (loaded && (settings_.saves.pauseAfterLoad || paused_)) paused_ = true; // PauseLoad
+}
+
+fs::path InGame::moviePath(int slot) const {
+    if (!slots_.attached() || slot < 0 || slot > 9) return {};
+    const auto dir = slots_.path(0).parent_path();
+    return dir / rom_.stem().concat(std::format(".{}.rzm", slot));
+}
+
+std::string InGame::recordMovie(int slot, emu::MovieStart start) {
+    if (session_.movieMode() != emu::MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto path = moviePath(slot);
+    if (path.empty()) return "NO GAME LOADED.";
+    if (!session_.supportsStates()) return "MOVIE COULD NOT BE STARTED.";
+    if (gameFocus_) setGameFocus(false);
+    if (start == emu::MovieStart::Reset) session_.reset();
+    session_.applyCheats({});
+    if (auto error = session_.recordMovie(path); !error.empty()) {
+        cheatsChanged();
+        return error;
+    }
+    ramCheats_ = paused_ = false;
+    rewind_.newGame();
+    osd_.show("MOVIE RECORDING.");
+    return {};
+}
+
+std::string InGame::playMovie(int slot) {
+    if (session_.movieMode() != emu::MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto path = moviePath(slot);
+    if (path.empty()) return "NO GAME LOADED.";
+    if (gameFocus_) setGameFocus(false);
+    session_.applyCheats({});
+    std::string warning;
+    if (auto error = session_.playMovie(path, warning); !error.empty()) {
+        cheatsChanged();
+        return error;
+    }
+    ramCheats_ = paused_ = false;
+    rewind_.newGame();
+    if (!warning.empty()) log::warn("{}", warning);
+    osd_.show(warning.empty() ? "MOVIE STARTED." : warning);
+    return {};
+}
+
+std::string InGame::stopMovie() {
+    if (session_.movieMode() == emu::MovieMode::Inactive) return {};
+    if (auto error = session_.stopMovie(); !error.empty()) {
+        log::error("Could not save movie: {}", error);
+        return "MOVIE COULD NOT BE SAVED.";
+    }
+    movieFinished("MOVIE FINISHED.");
+    return {};
+}
+
+void InGame::movieFinished(std::string_view message) {
+    cheatsChanged();
+    osd_.show(std::string(message));
 }
 
 void InGame::takeSnapshot() {
@@ -460,7 +538,12 @@ bool InGame::renderOverlay(video::Frame& out, int hour, int minute, int second) 
     o.hour = hour;
     o.minute = minute;
     o.second = second;
-    return osd_.render(out, o);
+    const bool drawn = osd_.render(out, o);
+    if (showMovieCounter_ && session_.movieMode() != emu::MovieMode::Inactive) {
+        gui::osd::text5(out, 32, 16, std::to_string(session_.movieFrame()));
+        return true;
+    }
+    return drawn;
 }
 
 // showinfogui: ZSNES's four lines of SNES header details, with what retroZ knows instead.

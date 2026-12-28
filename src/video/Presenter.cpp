@@ -131,4 +131,33 @@ void Presenter::drawQuad(int drawableHeight, const Rect& viewport, TextureView s
     glBindVertexArray(0);
 }
 
+Frame Presenter::read(TextureView texture) {
+    if (!texture.valid()) return {};
+    GLint saved = 0;
+    GLint alignment = 0;
+    GLint rowLength = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture.id, 0);
+    Frame frame;
+    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        frame.width = static_cast<unsigned>(texture.width);
+        frame.height = static_cast<unsigned>(texture.height);
+        frame.pixels.resize(static_cast<std::size_t>(frame.width) * frame.height);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glReadPixels(0, 0, texture.width, texture.height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV,
+                     frame.pixels.data());
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(saved));
+    glDeleteFramebuffers(1, &fbo);
+    return frame;
+}
+
 } // namespace retroz::video

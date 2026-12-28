@@ -22,6 +22,7 @@
 #include "systems/Systems.h"
 #include "util/File.h"
 #include "util/Log.h"
+#include "video/AviWriter.h"
 #include "video/Filters.h"
 #include "video/HwRenderer.h"
 #include "video/Presenter.h"
@@ -203,6 +204,8 @@ struct GuiActions final : gui::GuiHost {
     std::function<int()> stateSlotFn;
     std::function<void(int)> setStateSlotFn;
     std::function<void()> onSaveState, onLoadState;
+    std::function<bool(gui::MovieAction, int, emu::MovieStart, bool)> onMovieAction;
+    std::function<bool()> dumpingVideoFn;
     std::function<fs::path()> shaderDirFn;
     std::function<void(const fs::path&)> onLoadShader;
     std::function<void(std::size_t, float)> onShaderParameter;
@@ -250,6 +253,24 @@ struct GuiActions final : gui::GuiHost {
     }
     void loadState() override {
         if (onLoadState) onLoadState();
+    }
+    emu::MovieMode movieMode() override {
+        return session ? session->movieMode() : emu::MovieMode::Inactive;
+    }
+    bool movieExists(int slot) override {
+        std::error_code ec;
+        return game && fs::is_regular_file(game->moviePath(slot), ec);
+    }
+    bool dumpingVideo() override { return dumpingVideoFn && dumpingVideoFn(); }
+    bool movieAction(gui::MovieAction action, int slot, emu::MovieStart start,
+                     bool effects) override {
+        return onMovieAction && onMovieAction(action, slot, start, effects);
+    }
+    std::string movieChapter(emu::MovieChapter chapter) override {
+        return session ? session->movieChapter(chapter) : "NO MOVIE PROCESSING.";
+    }
+    void movieCounter(bool on) override {
+        if (game) game->showMovieCounter(on);
     }
     CoreOptions* coreOptions() override { return coreOptionsFn ? coreOptionsFn() : nullptr; }
     std::string coreName() override { return coreNameFn ? coreNameFn() : std::string{}; }
@@ -1054,7 +1075,48 @@ int App::runWindowed() {
                            running = false;
                        },
                    .inputChanged = [&] { input.configure(settings.input); }});
+    video::AviWriter avi;
+    fs::path dumpPath;
+    bool dumpFromMovie = false;
+    double dumpFps = 0;
+    double dumpSampleRate = 0;
+    std::vector<std::int16_t> dumpAudio;
+    std::optional<video::Presenter> dumpPresenter;
+    std::optional<video::FilterPipeline> dumpFilters;
+    std::optional<video::ShaderPreset> dumpShader;
+    std::function<std::string()> prepareDumpEffects;
+    const auto stopDump = [&] {
+        if (dumpPath.empty()) return std::string{};
+        const bool wroteFile = avi.open();
+        auto error = avi.finish();
+        if (wroteFile && error.empty()) {
+            log::info("Saved video dump {}", platform::pathToUtf8(dumpPath));
+        }
+        dumpPath.clear();
+        dumpAudio.clear();
+        dumpShader.reset();
+        dumpFilters.reset();
+        dumpPresenter.reset();
+        dumpFromMovie = false;
+        session.setCaptureActive(false);
+        return error;
+    };
+    const auto finishDump = [&](std::string error) {
+        auto finishError = stopDump();
+        if (error.empty()) error = std::move(finishError);
+        else if (!finishError.empty()) log::error("Video dump: {}", finishError);
+        if (!error.empty()) {
+            log::error("Video dump: {}", error);
+            inGame.osd().show("VIDEO DUMP STOPPED. SEE LOG.");
+        } else {
+            inGame.osd().show("VIDEO DUMP FINISHED.");
+        }
+        return error.empty();
+    };
     session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
+        if (!dumpPath.empty() && frames <= 192000 && dumpAudio.size() <= 384000 - 2 * frames) {
+            dumpAudio.insert(dumpAudio.end(), data, data + 2 * frames);
+        }
         if (inGame.muted() || inGame.pickerOpen()) return;
         soundBuffer.assign(data, data + 2 * frames);
         applySoundSettings(settings.sound, soundBuffer.data(), frames);
@@ -1130,6 +1192,7 @@ int App::runWindowed() {
     };
     // Takes the loaded game out, with its battery save and automatic state written.
     const auto unloadGame = [&] {
+        if (!dumpPath.empty()) finishDump({});
         storeInput();
         inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
         playTime.stop();
@@ -1145,7 +1208,8 @@ int App::runWindowed() {
     };
     fs::path sufamiCartB;
     // Loads a libretro game or starts Eden without replacing the current session.
-    auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {}) {
+    auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {},
+                        bool loadAutoState = true) {
         if (eden.active()) return false;
         if (usesEden(options_, requested)) {
             if (options_.frames > 0 || options_.printHash) {
@@ -1340,7 +1404,7 @@ int App::runWindowed() {
         if (scale > 0 && (!withLibrary || portrait)) setWindowedSize(scale);
         classicMenus = false;
         configurePacing();
-        inGame.gameLoaded(rom, loadedSystem);
+        inGame.gameLoaded(rom, loadedSystem, loadAutoState);
         playTime.start({loadedSystem ? loadedSystem->key : std::string_view{}, rom}, wallClock());
         life.transition(AppState::Running, "loaded");
         input.releaseAll();
@@ -1354,6 +1418,10 @@ int App::runWindowed() {
         running = false;
     };
     actions.onReset = [&] {
+        if (session.movieMode() != emu::MovieMode::Inactive) {
+            gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
+            return;
+        }
         log::info("Reset (GAME > RESET)");
         session.reset();
         shader.resetStream();
@@ -1467,10 +1535,81 @@ int App::runWindowed() {
     actions.setStateSlotFn = [&](int slot) { inGame.setSlot(slot); };
     actions.onSaveState = [&] { inGame.saveState(wallClock()); };
     actions.onLoadState = [&] { inGame.loadState(); };
+    session.onMovieFinished = [&](std::string_view message) {
+        inGame.movieFinished(message);
+        if (dumpFromMovie) finishDump({});
+    };
+    actions.dumpingVideoFn = [&] { return !dumpPath.empty(); };
+    actions.onMovieAction = [&](gui::MovieAction action, int slot, emu::MovieStart start,
+                                bool effects) {
+        std::string error;
+        if (!dumpPath.empty() && action != gui::MovieAction::Stop) {
+            gui.showMessage("STOP THE VIDEO DUMP FIRST.");
+            return false;
+        }
+        switch (action) {
+        case gui::MovieAction::Play: error = inGame.playMovie(slot); break;
+        case gui::MovieAction::Record:
+            if (start == emu::MovieStart::Power &&
+                session.movieMode() == emu::MovieMode::Inactive && session.supportsStates()) {
+                const fs::path rom = loadedRom;
+                const fs::path cartB = sufamiCartB;
+                if (!loadGame(rom, cartB, false)) return false;
+            }
+            error = inGame.recordMovie(slot, start);
+            break;
+        case gui::MovieAction::Stop:
+            error = inGame.stopMovie();
+            if (!dumpPath.empty()) {
+                if (finishDump({})) gui.showMessage("VIDEO DUMP FINISHED.");
+                else gui.showMessage("VIDEO DUMP STOPPED. SEE LOG.");
+            } else if (error.empty()) {
+                gui.showMessage("MOVIE FINISHED.");
+            }
+            break;
+        case gui::MovieAction::DumpLive:
+        case gui::MovieAction::DumpMovie:
+            if (session.movieMode() != emu::MovieMode::Inactive) {
+                error = "STOP THE CURRENT MOVIE FIRST.";
+                break;
+            }
+            if (effects && prepareDumpEffects) error = prepareDumpEffects();
+            if (error.empty() && action == gui::MovieAction::DumpMovie) {
+                error = inGame.playMovie(slot);
+            }
+            if (error.empty()) {
+                auto name = loadedRom.stem();
+                name += std::format("-{}-{}.avi", wallClock(), SDL_GetTicksNS());
+                dumpPath = platform::pathFromUtf8(settings.paths.screenshots) / name;
+                dumpFromMovie = action == gui::MovieAction::DumpMovie;
+                session.setCaptureActive(true);
+                if (!dumpFromMovie) {
+                    inGame.resumeLiveDump();
+                    inGame.osd().show("DUMPING VIDEO.");
+                }
+            } else {
+                dumpShader.reset();
+                dumpFilters.reset();
+                dumpPresenter.reset();
+            }
+            break;
+        }
+        if (!error.empty()) {
+            gui.showMessage(gui::GuiText(error));
+            return false;
+        }
+        soundBuffer.clear();
+        shader.resetStream();
+        return true;
+    };
     actions.inputLabelFn = [&](unsigned port, unsigned button) {
         return session.inputLabel(port, button);
     };
     actions.setCoreOptionFn = [&](const std::string& key, const std::string& value) {
+        if (session.movieMode() != emu::MovieMode::Inactive) {
+            gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
+            return;
+        }
         const auto* info = session.coreInfo();
         if (!info || !session.options().find(key)) return; // not this core's option
         settings.coreOptions[coreKey(info->name)][key] = value;
@@ -1478,6 +1617,10 @@ int App::runWindowed() {
     };
     actions.onReloadGame = [&] {
         if (!session.loaded() || loadedRom.empty()) return;
+        if (session.movieMode() != emu::MovieMode::Inactive) {
+            gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
+            return;
+        }
         std::vector<std::uint8_t> place;
         if (auto err = session.serializeState(place); !err.empty()) {
             // Loading would lose the player's place, so leave that to them.
@@ -1758,6 +1901,88 @@ int App::runWindowed() {
         } else if (!path.empty()) {
             log::info("Loaded shader preset {}", platform::pathToUtf8(path));
         }
+    };
+    prepareDumpEffects = [&]() -> std::string {
+        dumpPresenter.emplace();
+        if (!dumpPresenter->ok()) return "COULD NOT START VIDEO FILTERS FOR DUMPING.";
+        if (settings.video.shaderPreset.empty()) {
+            dumpFilters.emplace();
+            return {};
+        }
+        dumpShader.emplace(dataDir_);
+        const auto path = platform::pathFromUtf8(settings.video.shaderPreset);
+        const auto tuned = video::shaderOverridePath(tunedDir, path);
+        std::error_code ec;
+        const auto overlay = !tunedDir.empty() && fs::is_regular_file(tuned, ec) ? tuned : fs::path{};
+        if (auto error = dumpShader->load(path, overlay); !error.empty()) {
+            log::error("Could not start the dump's shader: {}", error);
+            return "COULD NOT START THE SHADER FOR DUMPING.";
+        }
+        const auto live = shader.parameters();
+        const auto copy = dumpShader->parameters();
+        for (std::size_t i = 0; i < copy.size() && i < live.size(); ++i) {
+            if (copy[i].id == live[i].id && copy[i].value != live[i].value) {
+                if (auto error = dumpShader->setParameter(i, live[i].value); !error.empty()) {
+                    log::warn("Video dump shader: {}", error);
+                }
+            }
+        }
+        return {};
+    };
+    session.onFrame = [&] {
+        if (dumpPath.empty()) return;
+        const auto timing = session.avInfo().timing;
+        const video::Frame* picture = &session.frame();
+        if (picture->pixels.empty()) return;
+        video::Frame filtered;
+        if (dumpPresenter) {
+            const auto rotation = arcadeRotation();
+            dumpPresenter->upload(rotation ? session.unrotatedFrame() : *picture);
+            auto texture = dumpPresenter->texture();
+            if (dumpShader) {
+                std::string error;
+                texture = dumpShader->render(texture, texture.width, texture.height,
+                                             static_cast<std::size_t>(session.frameCount()),
+                                             static_cast<float>(timing.fps), false, error);
+                if (!error.empty()) {
+                    finishDump(std::move(error));
+                    return;
+                }
+            } else {
+                const auto result = dumpFilters->apply(texture, settings.video.effects);
+                if (result.failed) {
+                    finishDump("The video filter failed");
+                    return;
+                }
+                texture = result.image;
+            }
+            filtered = video::Presenter::read(texture);
+            if (filtered.pixels.empty()) {
+                finishDump("Could not read the filtered video frame");
+                return;
+            }
+            if (rotation) {
+                video::Frame upright;
+                video::rotateFrame(filtered, rotation, upright);
+                filtered = std::move(upright);
+            }
+            picture = &filtered;
+        }
+        if (!avi.open()) {
+            dumpFps = timing.fps;
+            dumpSampleRate = timing.sample_rate;
+            if (auto error = avi.start(dumpPath, picture->width, picture->height, dumpFps,
+                                       dumpSampleRate); !error.empty()) {
+                finishDump(std::move(error));
+                return;
+            }
+        } else if (timing.fps != dumpFps || timing.sample_rate != dumpSampleRate) {
+            finishDump("The core changed its frame or sample rate");
+            return;
+        }
+        const auto error = avi.frame(*picture, dumpAudio);
+        dumpAudio.clear();
+        if (!error.empty()) finishDump(error);
     };
     actions.shaderDirFn = [&] {
         const auto browserStart = [&](const fs::path& root, const fs::path& pack) {
@@ -2246,6 +2471,7 @@ int App::runWindowed() {
     }
 
     if (cursorHidden) SDL_ShowCursor();
+    if (!dumpPath.empty()) finishDump({});
     inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
     playTime.stop();
     edenTime.stop();

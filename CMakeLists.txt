@@ -97,6 +97,7 @@ add_library(retroz_lib STATIC
     src/emu/Rewind.cpp
     src/emu/SaveState.cpp
     src/emu/Snapshot.cpp
+    src/emu/Movie.cpp
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
@@ -126,6 +127,7 @@ add_library(retroz_lib STATIC
     src/gui/screens/DevicesScreen.cpp
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
+    src/gui/screens/MovieScreen.cpp
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
     src/gui/screens/StateScreens.cpp
@@ -167,6 +169,7 @@ add_library(retroz_lib STATIC
     src/util/Md5.cpp
     src/util/Png.cpp
     src/video/Filters.cpp
+    src/video/AviWriter.cpp
     src/video/Frame.cpp
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp

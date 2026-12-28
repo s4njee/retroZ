@@ -31,6 +31,7 @@ cmake --build "$out/build"
 ctest --test-dir "$out/build" --output-on-failure
 python3 tools/make-test-roms.py "$stage/test-roms"
 RETROZ_CORES_DIR="$stage/cores" RETROZ_SEGA_TEST_ROMS="$stage/test-roms" \
+    RETROZ_MOVIE_TEST_ROMS="$stage/test-roms" \
     RETROZ_PCE_TEST_ROMS="$stage/test-roms" RETROZ_CLASSIC_TEST_ROMS="$stage/test-roms" \
     RETROZ_SNES_ADDON_TEST_ROMS="$stage/test-roms" RETROZ_SATURN_TEST_ROMS="$stage/test-roms" \
     "$out/build/tests/retroz_tests" -tc='bundled cores*'

@@ -16,6 +16,7 @@ public:
 
     bool ok() const { return program_ != 0; }
     TextureView texture() const { return image_; }
+    static Frame read(TextureView texture);
 
     // The texture grows as needed and is reused across frames.
     void upload(const Frame& frame);

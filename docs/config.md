@@ -190,3 +190,28 @@ The core and its license go to the folder selected by **CONFIG → PATHS → COR
 retroZ checks the release's signed list, the downloaded archive, the library and the
 license before replacing a core. A rejected download leaves the previous library in place.
 Normal startup and opening the CORES window do not make network requests.
+
+## Movies and video dumps
+
+Open **MISC → MOVIE OPT** while playing. Pick one of the ten slots and choose
+**NOW**, **POWER** or **RESET** as the starting point. **RECORD** resumes the game
+and captures its controller input. Return to the window and press **STOP** to save.
+**PLAY** restores the movie's starting state and feeds its recorded input to the core.
+Movie files are named `Game.0.rzm` through `Game.9.rzm` in the game's savestate folder.
+
+Use **INSERT**, **PREVIOUS** and **NEXT** to add or revisit chapters. Click the box
+beside a chapter button to bind its in-game shortcut. Digits select a slot, N/P/R
+select the starting point, D toggles the frame counter and Tab switches tabs.
+
+The movie checks the game and core name and alerts you if the core version differs.
+Use the same core options and devices as the recording. WonderSwan and Lynx keep
+the recorded display orientation during the movie. Finish the movie before changing
+discs, loading a state, rewinding or using cheats. Playback keeps the existing
+battery save in memory and restores it when the movie stops.
+
+On **DUMPING**, select **LIVE PLAY** or **MOVIE**, then choose **DUMP**. The movie
+option plays the selected slot and saves the video when playback finishes. For live
+play, return to the window and press **STOP**. **INCLUDE VIDEO FILTERS** captures the
+current filter or shader with the game picture. Files go in the **SNAPSHOTS**
+folder as `.avi`, with lossless PNG frames and stereo PCM audio timed at the
+core's rates. A dump ends when its audio or video format changes or it reaches 2 GB.
