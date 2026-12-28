@@ -158,7 +158,9 @@ TEST_CASE("PSP routing keeps PS1 PBP and CHD defaults and distinguishes Wii home
     CHECK(system("cso", {})->cores.front() == "ppsspp");
 
     std::vector<std::uint8_t> elf(52, 0);
-    putText(elf, 0, "\x7f" "ELF\x01\x01\x01");
+    putText(elf, 0,
+            "\x7f"
+            "ELF\x01\x01\x01");
     elf[18] = 8;
     CHECK(system("elf", elf)->id == PSP);
     CHECK(systems::sniffExtension(elf) == "prx");
@@ -187,7 +189,9 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     constexpr std::size_t root = pvd + 156;
     constexpr std::uint32_t extent = 48;
     std::vector<std::uint8_t> iso((extent + 1) * 2048);
-    putText(iso, pvd, "\x01" "CD001\x01");
+    putText(iso, pvd,
+            "\x01"
+            "CD001\x01");
     putText(iso, pvd + 8, "PSP GAME");
     CHECK(system("iso", iso)->id == PSP);
     putText(iso, pvd + 8, "        ");
@@ -205,10 +209,10 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     TempDir work;
     const auto path = work.path() / "PSP disc.iso";
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::systemForFile(path, "iso")->id == PSP);
+    CHECK(systems::identifyFile(path, "iso").system->id == PSP);
     put32le(iso, root + 2, 0xFFFFFFFFu);
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::systemForFile(path, "iso")->id == PSX);
+    CHECK(systems::identifyFile(path, "iso").system->id == PSX);
 }
 
 TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") {
@@ -279,6 +283,33 @@ TEST_CASE("core file names follow libretro naming per OS") {
     CHECK(systems::coreFileName("snes9x", Os::MacOS) == "snes9x_libretro.dylib");
 }
 
+TEST_CASE("Sega cartridge signatures settle ambiguous names and select the right core") {
+    using enum systems::SystemId;
+    for (const auto ext : {"md", "gen", "smd"}) {
+        REQUIRE(systems::forExtension(ext));
+        CHECK(systems::forExtension(ext)->id == Genesis);
+    }
+    CHECK(system("sms", {})->id == MasterSystem);
+    CHECK(system("gg", {})->id == GameGear);
+    CHECK(system("32x", {})->id == Sega32X);
+    CHECK(systems::forId(Genesis)->cores.front() == "genesis_plus_gx");
+    CHECK(systems::forId(Sega32X)->cores.front() == "picodrive");
+    CHECK(systems::forId(GameGear)->handheld());
+
+    std::vector<std::uint8_t> header;
+    putText(header, 0x100, "SEGA GENESIS");
+    CHECK(system("bin", header)->id == Genesis);
+    putText(header, 0x100, "SEGA 32X");
+    CHECK(system("bin", header)->id == Sega32X);
+    header.assign(0x8000, 0);
+    putText(header, 0x7ff0, "TMR SEGA");
+    header[0x7fff] = 0x4c;
+    CHECK(system("bin", header)->id == MasterSystem);
+    header[0x7fff] = 0x6c;
+    CHECK(system("bin", header)->id == GameGear);
+    CHECK(system("bin", {}) == nullptr);
+}
+
 TEST_CASE("findCore prefers the first directory, then the preferred core in that directory") {
     TempDir a;
     TempDir b;
@@ -299,4 +330,33 @@ TEST_CASE("findCore prefers the first directory, then the preferred core in that
 
     REQUIRE(retroz::file::writeAtomic(a / "snes9x_libretro.so", {}).empty());
     CHECK(*systems::findCore(snes->cores, paths, Os::Linux) == a / "snes9x_libretro.so");
+}
+
+TEST_CASE("melonDS DS draws on one thread on macOS") {
+    const auto defaults = systems::optionDefaults("melonDS DS", Os::MacOS);
+    REQUIRE(defaults.size() == 1);
+    CHECK(defaults[0].key == "melonds_threaded_renderer");
+    CHECK(defaults[0].value == "disabled");
+    CHECK(systems::optionDefaults("melonDS DS", Os::Linux).empty());
+    CHECK(systems::optionDefaults("Snes9x", Os::MacOS).empty());
+}
+
+TEST_CASE("Wii U files open in Cemu, and .elf stays the Wii's") {
+    for (const char* ext : {"wua", "wux", "wud", "rpx", "tmd"}) {
+        CAPTURE(ext);
+        REQUIRE(system(ext, {}));
+        CHECK(system(ext, {})->id == systems::SystemId::WiiU);
+    }
+    CHECK(system("elf", {})->id != systems::SystemId::WiiU);
+    CHECK(system("wua", {})->cores.front() == "cemu");
+    CHECK(systems::knownCoreLicense("Cemu") == "MPLV2");
+}
+
+TEST_CASE("a Wii U game that is a folder of files goes by the folder's name") {
+    CHECK(systems::gameName("/games/Splat (USA)/code/Gambit.rpx") == "Splat (USA)");
+    CHECK(systems::gameName("/games/Splat (USA)/title.tmd") == "Splat (USA)");
+    CHECK(systems::gameName("/games/homebrew.rpx") == "homebrew");
+    CHECK(systems::gameName("code/Gambit.rpx") == "Gambit"); // no folder to name it after
+    CHECK(systems::gameName("title.tmd") == "title");
+    CHECK(systems::gameName("/games/Mario v1.1.sfc") == "Mario v1.1");
 }

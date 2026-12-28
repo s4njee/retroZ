@@ -28,3 +28,5 @@ CMakeUserPresets.json
 *.nro
 *.nsp
 *.xci
+# ...except the tiny discs made for the fuzzer.
+!fuzz/corpus/disc/*

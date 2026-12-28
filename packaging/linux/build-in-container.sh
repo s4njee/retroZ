@@ -15,6 +15,9 @@
 # --fetch-only), and give the container more shared memory than Docker's 64 MB default
 # (--shm-size=1g): Dolphin keeps emulated RAM there. The core isn't added to the AppImage until
 # its licenses are collected (docs/dolphin-plan.md, E12.9).
+# WITH_SHADER_RUNTIME=1 builds, tests and bundles the optional Slang runtime. This needs
+# Rust, but the ordinary retroZ build and AppImage without the runtime do not.
+# WITH_VIDEO_RUNTIME=1 builds, tests and bundles retroz-video, which plays the library's videos.
 set -euo pipefail
 
 OUT=$(realpath -m "${1:?usage: build-in-container.sh OUT_DIR}")
@@ -35,6 +38,13 @@ if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
     # GCC 13 for C++20 <format>; Ubuntu 22.04 ships GCC 11/12. libstdc++ is linked statically.
     add-apt-repository -y ppa:ubuntu-toolchain-r/test >/dev/null
     apt-get install -y -qq --no-install-recommends g++-13 >/dev/null
+    if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
+        # Build the shader library against the distribution's baseline C++ runtime.
+        apt-get install -y -qq --no-install-recommends g++ >/dev/null
+    fi
+    if [[ "${WITH_VIDEO_RUNTIME:-0}" == 1 ]]; then
+        apt-get install -y -qq --no-install-recommends gcc libc6-dev make nasm xz-utils >/dev/null
+    fi
     # CMake 3.25+ (22.04 has 3.22).
     python3 -m pip install --quiet --disable-pip-version-check cmake==3.31.6
 fi
@@ -52,9 +62,34 @@ echo "    glibc $(objdump -T "$OUT/build/retroz" | grep -o 'GLIBC_[0-9.]*' | sor
 python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
     --out "$OUT/cores" --licenses "$OUT/core-licenses"
 # Cheat codes and RAM cheats against the bundled cores (tests/unit/test_core_cheats.cpp).
-RETROZ_CORES_DIR="$OUT/cores" "$OUT/build/tests/retroz_tests" -tc='bundled cores*' 
+python3 tools/make-test-roms.py "$OUT/test-roms"
+RETROZ_CORES_DIR="$OUT/cores" RETROZ_SEGA_TEST_ROMS="$OUT/test-roms" \
+    "$OUT/build/tests/retroz_tests" -tc='bundled cores*'
+if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
+    if ! command -v cargo >/dev/null; then
+        export RUSTUP_HOME="$OUT/rustup" CARGO_HOME="$OUT/cargo"
+        installer=$(mktemp)
+        curl -fsSL --retry 3 -o "$installer" https://sh.rustup.rs
+        sh "$installer" -y --no-modify-path --profile minimal --default-toolchain 1.98.0
+        rm -f "$installer"
+        export PATH="$CARGO_HOME/bin:$PATH"
+    fi
+    tools/build-shader-runtime.sh "$OUT/slang/shaders" "$OUT/slang-build"
+    export RETROZ_SHADER_RUNTIME="$OUT/slang/shaders/librashader.so"
+    # Force both compatibility contexts even though llvmpipe usually exposes OpenGL 4.5.
+    for gl in 3.3 4.1; do
+        RETROZ_TEST_LIBRASHADER_DIR="$OUT/slang" LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE="$gl" \
+            xvfb-run -a "$OUT/build/tests/retroz_gl_tests" --test-case='slang*'
+    done
+fi
+if [[ "${WITH_VIDEO_RUNTIME:-0}" == 1 ]]; then
+    tools/build-video-runtime.sh "$OUT/video" "$OUT/video-build"
+    export RETROZ_VIDEO_RUNTIME="$OUT/video/libretroz-video.so"
+    RETROZ_VIDEO_LIBRARY="$RETROZ_VIDEO_RUNTIME" "$OUT/build/tests/retroz_tests" -tc='retroz-video*'
+fi
 packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
-xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
+RETROZ_SMOKE_SHADER="${WITH_SHADER_RUNTIME:-0}" RETROZ_SMOKE_VIDEO="${WITH_VIDEO_RUNTIME:-0}" \
+    xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
 
 if [[ "${WITH_DOLPHIN:-0}" == 1 ]]; then
     # git runs here as another user than the one who owns the mounted checkout.

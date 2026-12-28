@@ -26,11 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux GCC,          os: ubuntu-24.04,  preset: linux-debug,       smoke: true }
+          - { name: Linux GCC,          os: ubuntu-24.04,  preset: linux-debug,       smoke: true,  video: libretroz-video.so }
           - { name: Linux Clang,        os: ubuntu-24.04,  preset: linux-clang-debug, smoke: false }
           - { name: Linux ASan+UBSan,   os: ubuntu-24.04,  preset: linux-asan,        smoke: false }
-          - { name: Windows MSVC,       os: windows-latest, preset: windows-debug,    smoke: false }
-          - { name: macOS Universal,    os: macos-latest,  preset: macos-debug,       smoke: false }
+          - { name: Windows MSVC,       os: windows-latest, preset: windows-debug,    smoke: false, video: retroz-video.dll }
+          - { name: macOS Universal,    os: macos-latest,  preset: macos-debug,       smoke: false, video: libretroz-video.dylib }
 
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,35 @@ jobs:
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         run: brew install ninja
+
+      # What plays the library's videos: FFmpeg, built by a script of its own.
+      - name: Cache retroz-video
+        if: matrix.video
+        id: video
+        uses: actions/cache@v4
+        with:
+          path: build/video
+          key: video-${{ matrix.os }}-${{ hashFiles('tools/build-video-runtime.sh', 'src/library/RetrozVideo.*') }}
+
+      - name: Set up MSYS2 for retroz-video
+        if: matrix.video && runner.os == 'Windows' && steps.video.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm make diffutils tar xz curl
+
+      - name: Build retroz-video (Windows)
+        if: matrix.video && runner.os == 'Windows' && steps.video.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: tools/build-video-runtime.sh build/video
+
+      - name: Build retroz-video
+        if: matrix.video && runner.os != 'Windows' && steps.video.outputs.cache-hit != 'true'
+        env:
+          RETROZ_VIDEO_ARCHS: arm64 x86_64
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y nasm; else brew install nasm; fi
+          tools/build-video-runtime.sh build/video
 
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
@@ -62,6 +91,8 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
 
       - name: Test
+        env:
+          RETROZ_VIDEO_LIBRARY: ${{ matrix.video && format('{0}/build/video/{1}', github.workspace, matrix.video) || '' }}
         run: ctest --preset ${{ matrix.preset }}
 
       - name: OpenGL sanitizer tests (Xvfb)
@@ -74,6 +105,27 @@ jobs:
           mkdir -p fuzz-corpus
           cp fuzz/corpus/patch/* fuzz-corpus/
           build/linux-asan/fuzz/retroz_fuzz_patch -max_total_time=60 -print_final_stats=1 fuzz-corpus
+
+      - name: Fuzz the disc image readers (60 s)
+        if: matrix.preset == 'linux-asan'
+        run: |
+          mkdir -p disc-corpus
+          cp fuzz/corpus/disc/* disc-corpus/
+          build/linux-asan/fuzz/retroz_fuzz_disc -max_total_time=60 -print_final_stats=1 disc-corpus
+
+      - name: Fuzz the archive readers (60 s)
+        if: matrix.preset == 'linux-asan'
+        run: |
+          mkdir -p archive-corpus
+          cp fuzz/corpus/archive/* archive-corpus/
+          build/linux-asan/fuzz/retroz_fuzz_archive -max_total_time=60 -print_final_stats=1 archive-corpus
+
+      - name: Fuzz the game list reader (60 s)
+        if: matrix.preset == 'linux-asan'
+        run: |
+          mkdir -p gamelist-corpus
+          cp fuzz/corpus/gamelist/* gamelist-corpus/
+          build/linux-asan/fuzz/retroz_fuzz_gamelist -max_total_time=60 -print_final_stats=1 gamelist-corpus
 
       - name: Upload golden-image mismatches
         if: failure()

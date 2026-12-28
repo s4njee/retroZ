@@ -34,6 +34,7 @@ TEST_CASE("readAll handles empty and missing files") {
     REQUIRE(empty);
     CHECK(empty->empty());
     CHECK_FALSE(file::readAll(dir / "missing"));
+    CHECK_FALSE(file::readAll(dir.path()));
 }
 
 TEST_CASE("extensionLower") {

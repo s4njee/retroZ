@@ -1,10 +1,32 @@
 # --- Test cores --------------------------------------------------------------------------
 # Built as real shared libraries so the tests exercise the same loading path as real cores.
-foreach(core retroz_testcore retroz_badcore retroz_glcore)
+foreach(core retroz_testcore retroz_keptcore retroz_badcore retroz_glcore retroz_preferredcore
+        retroz_vkcore retroz_vkcore1 retroz_testvideo)
     if(core STREQUAL "retroz_testcore")
         add_library(${core} MODULE testcore/testcore.c)
+    elseif(core STREQUAL "retroz_keptcore")
+        # Has the name of a core that must not be started twice.
+        add_library(${core} MODULE testcore/testcore.c)
+        target_compile_definitions(${core} PRIVATE TESTCORE_NAME="Cemu")
     elseif(core STREQUAL "retroz_glcore")
         add_library(${core} MODULE testcore/glcore.c)
+    elseif(core STREQUAL "retroz_preferredcore")
+        add_library(${core} MODULE testcore/glcore.c)
+        target_compile_definitions(${core} PRIVATE RETROZ_PREFERRED)
+    elseif(core STREQUAL "retroz_vkcore")
+        add_library(${core} MODULE testcore/vkcore.c)
+        target_include_directories(${core} SYSTEM PRIVATE
+            "${PROJECT_SOURCE_DIR}/third_party/vulkan-headers/include")
+    elseif(core STREQUAL "retroz_vkcore1")
+        # The same with version 1 of the negotiation interface, as Cemu.
+        add_library(${core} MODULE testcore/vkcore.c)
+        target_compile_definitions(${core} PRIVATE RETROZ_NEGOTIATION_V1)
+        target_include_directories(${core} SYSTEM PRIVATE
+            "${PROJECT_SOURCE_DIR}/third_party/vulkan-headers/include")
+    elseif(core STREQUAL "retroz_testvideo")
+        # Stands in for retroz-video.
+        add_library(${core} MODULE testvideo/testvideo.c)
+        target_include_directories(${core} PRIVATE "${PROJECT_SOURCE_DIR}/src")
     else()
         add_library(${core} MODULE testcore/badcore.c)
     endif()
@@ -18,9 +40,15 @@ foreach(core retroz_testcore retroz_badcore retroz_glcore)
     endif()
 endforeach()
 
+# Stands in for Skyscraper.
+add_executable(retroz_testskyscraper testskyscraper/testskyscraper.cpp)
+target_link_libraries(retroz_testskyscraper PRIVATE retroz_lib)
+retroz_set_warnings(retroz_testskyscraper)
+
 # --- Unit and integration tests -----------------------------------------------------------
 add_executable(retroz_tests
     unit/main.cpp
+    unit/test_archive.cpp
     unit/test_bios.cpp
     unit/test_cheats.cpp
     unit/test_command_line.cpp
@@ -28,7 +56,9 @@ add_executable(retroz_tests
     unit/test_controllers.cpp
     unit/test_core_assets.cpp
     unit/test_core_cheats.cpp
+    unit/test_video_options.cpp
     unit/test_core_options.cpp
+    unit/test_disc_image.cpp
     unit/test_eden.cpp
     unit/test_file.cpp
     unit/test_frame.cpp
@@ -39,44 +69,71 @@ add_executable(retroz_tests
     unit/test_gui_layout.cpp
     unit/test_gui_screens.cpp
     unit/test_gui_theme.cpp
+    unit/test_history.cpp
     unit/test_config.cpp
     unit/test_file_list.cpp
     unit/test_gui_palette.cpp
     unit/test_gui_raster.cpp
     unit/test_ingame.cpp
     unit/test_input.cpp
+    unit/test_library.cpp
+    unit/test_library_view.cpp
+    unit/test_library_golden.cpp
     unit/test_lifecycle.cpp
+    unit/test_media.cpp
     unit/test_patch.cpp
     unit/test_log.cpp
+    unit/test_microphone.cpp
     unit/test_platform.cpp
     unit/test_png.cpp
     unit/test_rate_control.cpp
     unit/test_savestate.cpp
+    unit/test_shelf.cpp
     unit/test_speed.cpp
+    unit/test_scraper.cpp
+    unit/test_services.cpp
     unit/test_session.cpp
+    unit/test_shader_override.cpp
     unit/test_sram.cpp
     unit/test_systems.cpp
+    unit/test_vfs.cpp
+    unit/test_videos.cpp
     unit/test_viewport.cpp
 )
 target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)
 target_compile_definitions(retroz_tests PRIVATE
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>"
+    RETROZ_KEPTCORE_PATH="$<TARGET_FILE:retroz_keptcore>"
     RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>"
+    RETROZ_TESTVIDEO_PATH="$<TARGET_FILE:retroz_testvideo>"
+    RETROZ_TESTSKYSCRAPER_PATH="$<TARGET_FILE:retroz_testskyscraper>"
+    RETROZ_TEST_VIDEOS="${CMAKE_CURRENT_SOURCE_DIR}/data/video"
     RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
-add_dependencies(retroz_tests retroz_testcore retroz_badcore)
+add_dependencies(retroz_tests retroz_testcore retroz_keptcore retroz_badcore retroz_testvideo
+    retroz_testskyscraper)
+# The .chd files the tests make are packed with the encoder libchdr brings.
+target_include_directories(retroz_tests SYSTEM PRIVATE
+    "${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/lzma/include")
 retroz_set_warnings(retroz_tests)
 
 add_test(NAME unit COMMAND retroz_tests)
 
-add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp)
+add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp planar_presenter_gl.cpp
+    shader_preset_gl.cpp)
 target_link_libraries(retroz_gl_tests PRIVATE retroz_lib retroz::doctest)
 target_include_directories(retroz_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/unit")
 target_compile_definitions(retroz_gl_tests PRIVATE
     RETROZ_GLCORE_PATH="$<TARGET_FILE:retroz_glcore>"
+    RETROZ_PREFERREDCORE_PATH="$<TARGET_FILE:retroz_preferredcore>"
+    RETROZ_VKCORE_PATH="$<TARGET_FILE:retroz_vkcore>"
+    RETROZ_VKCORE1_PATH="$<TARGET_FILE:retroz_vkcore1>"
+    RETROZ_SLANG_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/slang"
+    RETROZ_STARTER_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/presets"
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>")
-add_dependencies(retroz_gl_tests retroz_glcore retroz_testcore)
+add_dependencies(retroz_gl_tests retroz_glcore retroz_preferredcore retroz_vkcore retroz_vkcore1
+    retroz_testcore)
 retroz_set_warnings(retroz_gl_tests)
 add_test(NAME video_gl COMMAND retroz_gl_tests)
 set_tests_properties(video_gl PROPERTIES SKIP_RETURN_CODE 77)
@@ -103,6 +160,27 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
     endif()
     set_tests_properties(eden_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25
         ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
+    # The library in the running app: starting, pausing, leaving and closing games.
+    add_executable(retroz_library_session library_session.cpp)
+    target_link_libraries(retroz_library_session PRIVATE retroz_lib)
+    target_include_directories(retroz_library_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    retroz_set_warnings(retroz_library_session)
+    # The stand-in for retroz-video, where the app looks for the real one.
+    add_dependencies(retroz_library_session retroz_testvideo retroz_testskyscraper)
+    set(TESTVIDEO_NAME "libretroz-video.so")
+    if(WIN32)
+        set(TESTVIDEO_NAME "retroz-video.dll")
+    elseif(APPLE)
+        set(TESTVIDEO_NAME "libretroz-video.dylib")
+    endif()
+    add_custom_command(TARGET retroz_library_session POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:retroz_testvideo>
+            "$<TARGET_FILE_DIR:retroz_library_session>/${TESTVIDEO_NAME}")
+    add_test(NAME library_session
+        COMMAND retroz_library_session $<TARGET_FILE:retroz_testcore>
+            $<TARGET_FILE:retroz_testskyscraper>)
+    set_tests_properties(library_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
+        ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
 endif()
 
 # The Blackbird theme's colors come from the design system's tokens through a generator; fail if
@@ -111,6 +189,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME blackbird_tokens
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen-blackbird-tokens.py" --check)
+    add_test(NAME xxplorer_tokens
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen-xxplorer-tokens.py" --check)
     # Dolphin's submodule, its lock and externals.txt agree (cores/dolphin/UPDATING.md). Skipped
     # outside a git checkout.
     add_test(NAME dolphin_lock
@@ -149,3 +229,9 @@ add_test(NAME cli_headless_missing_core
     COMMAND retroz --headless --frames 1 --core no-such-core.so
             ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
 set_tests_properties(cli_headless_missing_core PROPERTIES WILL_FAIL TRUE)
+# These two start as the real app does. Keep them out of the user's data folder: they would
+# overwrite the log of the last game played.
+set(RETROZ_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/cli-home")
+file(MAKE_DIRECTORY "${RETROZ_TEST_HOME}")
+set_tests_properties(cli_headless_hash cli_headless_missing_core PROPERTIES ENVIRONMENT
+    "HOME=${RETROZ_TEST_HOME};CFFIXED_USER_HOME=${RETROZ_TEST_HOME};XDG_DATA_HOME=${RETROZ_TEST_HOME};APPDATA=${RETROZ_TEST_HOME}")

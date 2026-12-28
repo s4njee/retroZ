@@ -9,11 +9,11 @@ struct SDL_AudioStream;
 
 namespace retroz::audio {
 
-// Plays the core's 16-bit stereo audio on the default output device.
-// SDL resamples from the core's rate to the device's; RateControl keeps latency steady.
 // The default output device's sample rate, or 0 if SDL can't say (no audio).
 int defaultDeviceSampleRate();
 
+// Plays the core's 16-bit stereo audio on the default output device.
+// SDL resamples from the core's rate to the device's; RateControl keeps latency steady.
 class AudioOutput {
 public:
     AudioOutput() = default;
@@ -25,6 +25,9 @@ public:
     bool open(double sampleRate, int latencyMs);
     void close();
     bool isOpen() const { return stream_ != nullptr; }
+    // Open, past the prefill and not paused.
+    bool playing() const { return stream_ != nullptr && started_ && !paused_; }
+    int latencyMs() const { return latencyMs_; }
 
     void push(const std::int16_t* interleavedStereo, std::size_t frames);
 

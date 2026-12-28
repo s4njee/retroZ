@@ -16,6 +16,20 @@ TEST_CASE("a fuller queue plays faster, an emptier one slower") {
     CHECK(rc.ratio(0.096, 0.064) == doctest::Approx(1.0025));
 }
 
+TEST_CASE("the queue level is 50% at the target and low at a quarter of it") {
+    using retroz::audio::queueLevel;
+    CHECK(queueLevel(0.064, 0.064).percent == 50);
+    CHECK_FALSE(queueLevel(0.064, 0.064).low);
+    CHECK(queueLevel(0.0, 0.064).percent == 0);
+    CHECK(queueLevel(0.0, 0.064).low);
+    CHECK(queueLevel(0.016, 0.064).low);
+    CHECK_FALSE(queueLevel(0.017, 0.064).low);
+    CHECK(queueLevel(9.0, 0.064).percent == 100);
+    CHECK(queueLevel(1.0, 0.0).percent == 0);
+    // Just before a frame's sound arrives at the shortest usual latency.
+    CHECK_FALSE(queueLevel(0.032 - 1.0 / 60, 0.032).low);
+}
+
 TEST_CASE("rate control never exceeds its maximum deviation") {
     const RateControl rc;
     CHECK(rc.ratio(10.0, 0.064) == doctest::Approx(1.005));
@@ -29,4 +43,20 @@ TEST_CASE("VSync pacing only when the display is within 1% of the core rate") {
     CHECK_FALSE(retroz::shouldSyncToVsync(144.0, 60.0988));
     CHECK_FALSE(retroz::shouldSyncToVsync(50.0, 60.0988));
     CHECK_FALSE(retroz::shouldSyncToVsync(0.0, 60.0)); // unknown refresh rate
+}
+
+TEST_CASE("VSync that runs at another display's rate is noticed") {
+    const auto notices = [](double hz, double expected) {
+        retroz::SwapWatch watch;
+        for (int i = 1; i <= static_cast<int>(hz); ++i) {
+            if (watch.tooFast(static_cast<std::uint64_t>(i * 1e9 / hz), expected)) return true;
+        }
+        return false;
+    };
+    CHECK(notices(165.0, 60.0));
+    CHECK(notices(75.0, 60.0));
+    CHECK_FALSE(notices(60.0, 60.0));
+    CHECK_FALSE(notices(60.6, 60.0));
+    CHECK_FALSE(notices(30.0, 60.0));
+    CHECK_FALSE(notices(165.0, 165.0));
 }

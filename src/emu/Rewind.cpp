@@ -43,7 +43,7 @@ void Rewind::frame(Session& session) {
 void Rewind::backup(Session& session) {
     const int n = static_cast<int>(ring_.size());
     auto& slot = ring_[static_cast<std::size_t>(latest_)];
-    if (auto err = session.serializeState(slot); !err.empty()) {
+    if (auto err = session.serializeState(slot, StateUse::Rewind); !err.empty()) {
         slot.clear();
         timer_ = interval_;
         return;
@@ -81,7 +81,7 @@ bool Rewind::rewind(Session& session) {
     }
     const auto& state = ring_[static_cast<std::size_t>(pos)];
     if (state.empty()) return false; // ZSNES would read an unused buffer here
-    if (auto err = session.unserializeState(state, false); !err.empty()) {
+    if (auto err = session.unserializeState(state, false, StateUse::Rewind); !err.empty()) {
         log::warn("Rewind failed: {}", err);
         return false;
     }

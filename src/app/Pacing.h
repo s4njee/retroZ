@@ -14,6 +14,33 @@ inline bool shouldSyncToVsync(double displayHz, double coreFps) {
     return std::abs(displayHz - coreFps) / coreFps <= 0.01;
 }
 
+// Notices VSync that waits less than the display's refresh rate asks. With two displays, SDL on
+// macOS can keep waiting for the one the window came from: a game on a 60 Hz display then runs at
+// the other's 165 Hz.
+class SwapWatch {
+public:
+    void reset() { start_ = 0; }
+
+    // Call after each swap. True when a quarter of a second of swaps came too fast.
+    bool tooFast(std::uint64_t now, double expectedHz) {
+        if (start_ == 0) {
+            start_ = now;
+            swaps_ = 0;
+            return false;
+        }
+        ++swaps_;
+        if (now - start_ < 250'000'000) return false;
+        const double hz = static_cast<double>(swaps_) * 1e9 / static_cast<double>(now - start_);
+        start_ = now;
+        swaps_ = 0;
+        return hz > expectedHz * 1.15;
+    }
+
+private:
+    std::uint64_t start_ = 0;
+    unsigned swaps_ = 0;
+};
+
 struct PresentTiming {
     std::uint64_t swaps = 0;
     std::uint64_t estimatedMisses = 0;

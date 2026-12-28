@@ -7,6 +7,8 @@
 # core came from inside the AppImage. Uses --appimage-extract-and-run, so FUSE is not needed
 # (containers have none). Config and saves go to a temporary XDG_DATA_HOME. With a display
 # (DISPLAY or WAYLAND_DISPLAY set), it also opens the GUI window for 60 frames.
+# Set RETROZ_SMOKE_SHADER=1 when this AppImage includes the optional shader runtime, and
+# RETROZ_SMOKE_VIDEO=1 when it includes retroz-video.
 set -euo pipefail
 
 APPIMAGE=$(realpath "$1")
@@ -20,7 +22,20 @@ python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
 "$APPIMAGE" --version
 
 status=0
-for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds; do
+if "$APPIMAGE" --headless --frames 1 "$WORK/roms/sega-cd.cue" >"$WORK/bios.log" 2>&1 ||
+    ! grep -Fq "bios_CD_U.bin (USA)" "$WORK/bios.log"; then
+    echo "FAIL Sega CD BIOS check" >&2
+    cat "$WORK/bios.log" >&2
+    status=1
+fi
+mkdir -p "$XDG_DATA_HOME/retroZ/retroZ/system"
+cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$XDG_DATA_HOME/retroZ/retroZ/system/"
+for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x sega-cd.cue; do
+    case "$rom" in
+        loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
+        loop.32x) core=picodrive ;;
+        *) core='[a-z0-9_]+' ;;
+    esac
     log="$WORK/${rom}.log"
     if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
         echo "FAIL $rom: retroZ exited with an error" >&2
@@ -31,7 +46,7 @@ for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds; do
         echo "FAIL $rom: the core showed its error screen" >&2
         cat "$log" >&2
         status=1
-    elif ! grep -E "Core: .*/usr/lib/retroz/cores/[a-z0-9_]+_libretro\.so" "$log"; then
+    elif ! grep -E "Core: .*/usr/lib/retroz/cores/${core}_libretro\.so" "$log"; then
         echo "FAIL $rom: the core was not loaded from the AppImage" >&2
         cat "$log" >&2
         status=1
@@ -46,6 +61,31 @@ if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     else
         echo "FAIL GUI window" >&2
         cat "$WORK/gui.log" >&2
+        status=1
+    fi
+fi
+
+if [[ "${RETROZ_SMOKE_VIDEO:-0}" == 1 ]]; then
+    if grep -E "Videos: .*/usr/lib/retroz/libretroz-video\.so \(" "$WORK/gui.log"; then
+        echo "ok   bundled video runtime"
+    else
+        echo "FAIL bundled video runtime" >&2
+        cat "$WORK/gui.log" >&2
+        status=1
+    fi
+fi
+
+if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 ]]; then
+    mkdir -p "$XDG_DATA_HOME/retroZ/retroZ"
+    printf '[video]\nshader_preset = %s\n' "$SOURCE_DIR/tests/data/slang/test.slangp" \
+        >"$XDG_DATA_HOME/retroZ/retroZ/retroz.cfg"
+    log="$WORK/shader.log"
+    if "$APPIMAGE" --frames 30 --verbose "$WORK/roms/loop.sfc" >"$log" 2>&1 &&
+        grep -Fq "Loaded shader preset" "$log" && ! grep -Fq "Shader preset:" "$log"; then
+        echo "ok   bundled shader runtime"
+    else
+        echo "FAIL bundled shader runtime" >&2
+        cat "$log" >&2
         status=1
     fi
 fi

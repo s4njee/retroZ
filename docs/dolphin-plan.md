@@ -61,7 +61,7 @@ From the fork's adapter at its current `master`:
 | Interface | Used for | retroZ today |
 | --- | --- | --- |
 | `need_fullpath`, extensions `elf dol gcm iso tgc wbfs ciso gcz wad wia rvz m3u` | Discs are opened by path, never loaded into memory | Supported (`Content.cpp`), with the 256 MB staging limit |
-| `SET_HW_RENDER`: GL core 3.3+ or compatibility, GLES 3.x, Vulkan, D3D11/12 | Rendering | GL core and compatibility (M7). No Vulkan |
+| `SET_HW_RENDER`: GL core 3.3+ or compatibility, GLES 3.x, Vulkan, D3D11/12 | Rendering | GL core and compatibility (M7), and Vulkan on macOS (E12.8) |
 | `GET_PREFERRED_HW_RENDER` | Picks the API | Supported (GL core) |
 | `SET_AUDIO_CALLBACK`, `SET_FRAME_TIME_CALLBACK` | Audio from Dolphin's own timing | **Missing** |
 | `GET_SYSTEM_DIRECTORY`, `GET_SAVE_DIRECTORY`, `GET_CORE_ASSETS_DIRECTORY` | `Sys` comes from `<system>/dolphin-emu/Sys`, else the assets directory; `User` from `<save>/User` | System and save directories exist; **assets directory missing** |
@@ -270,7 +270,8 @@ support.
 - [x] `python3 tools/install-dolphin.py`, plain Python with no dependencies like the other
   tools (Linux so far; Windows and macOS paths are written but untested):
   1. **Checks what's needed first** and stops with a clear list of what's missing:
-     - git, CMake 3.25+ and a C++23 compiler (GCC 13+, Clang 17+, MSVC 2022, Xcode 15+)
+     - git, CMake 3.25+ (4.2+ on Windows) and a C++23 compiler (GCC 13+, Clang 17+,
+       Visual Studio 2026, Xcode 15+)
      - Ninja (except on Windows, which uses the Visual Studio generator)
      - on Linux, the headers the build needs
 
@@ -326,9 +327,10 @@ support.
     (from the bundled libusb or hidapi), besides the C and C++ runtimes. The buildbot core
     also needed X11, EGL, libusb and liblzma. To be recorded in `docs/packaging.md`.
   - **Size:** the core is 29 MB, Release, unstripped.
-- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio
-  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Adds
-  `Externals/wil` to the fetched Externals on Windows.
+- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio 2026
+  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Dolphin 2609b
+  refuses older versions, and the generator needs CMake 4.2 or later. Adds `Externals/wil` to
+  the fetched Externals on Windows.
 - [ ] macOS: the current machine's architecture by default. Packaging builds arm64 and x86_64
   separately and joins them with `lipo`.
 - [ ] CI runs the script on each OS: the `Dolphin core` jobs in `ci.yml` (added 2026-12-03).
@@ -369,7 +371,9 @@ calls: subsystems and the microphone.
 - [x] `SET_AUDIO_CALLBACK` and `SET_FRAME_TIME_CALLBACK`: **not needed.** The core's default
   audio mode ("Sync - per frame") pushes samples every frame like any other core. The callback
   mode is a core option, and when retroZ declines the callback the core falls back to pushing
-  samples. Supporting it is left for if anyone needs it.
+  samples. Supporting it is left for if anyone needs it. *Since SX1.3 in
+  [expansion-backlog.md](../expansion-backlog.md) retroZ accepts both, so the option's "Async" mode now takes effect;
+  it has not been tried with a real disc.*
 - [x] `GET_CORE_ASSETS_DIRECTORY`: the core's own directory (decision 6).
 - [x] Decision 6's fallback: when a core ships data beside itself that it reads from the system
   folder, retroZ copies it there before starting the core (`src/emu/CoreAssets.h`). Only
@@ -378,7 +382,9 @@ calls: subsystems and the microphone.
 - [x] `GET_TARGET_REFRESH_RATE` (the display's) and `GET_TARGET_SAMPLE_RATE` (the default
   audio device's, from `audio::defaultDeviceSampleRate()`). Dolphin now mixes its audio at the
   device's rate.
-- [ ] `GET_MICROPHONE_INTERFACE`: shared with the DS's open microphone item (E10.2).
+- [x] `GET_MICROPHONE_INTERFACE`: shared with the DS's microphone item (E10.2) and done in SX1.4
+  of [expansion-backlog.md](../expansion-backlog.md). Dolphin's own microphone options turn it on; not tried with a
+  real disc.
 - [x] `SET_SUBSYSTEM_INFO`: Dolphin's subsystems. retroZ doesn't offer subsystems and keeps
   declining it.
 - [x] `SET_SERIALIZATION_QUIRKS`: recorded (`Session::serializationQuirks()`), and retroZ
@@ -584,17 +590,21 @@ yet; the Wii device list was checked with Dolphin's own tables).
 ### E12.8 Vulkan HW render (L)
 
 **S12.8.1** As a player on macOS, I want GameCube and Wii games to run.
-- [ ] `RETRO_HW_CONTEXT_VULKAN`:
+- [x] `RETRO_HW_CONTEXT_VULKAN` on macOS (Linux and Windows are still to do):
   - **The interfaces:** retroZ creates the Vulkan instance and device the core asks for
     (`retro_hw_render_context_negotiation_interface_vulkan`). It hands the core the
     `retro_hw_render_interface_vulkan`.
   - **Presenting:** it presents the core's image under the GUI overlay. The overlay, filters
     and OSD are drawn with Vulkan, or the image is shared into GL through
-    `GL_EXT_memory_object` where that's available.
+    `GL_EXT_memory_object` where that's available. Done as sharing, through an `IOSurface`.
   - **Design record:** the choice between the two goes in `docs/hw-render.md`.
-- [ ] macOS: MoltenVK, bundled and signed. Linux and Windows: the system loader.
-- [ ] `GET_PREFERRED_HW_RENDER` answers Vulkan where it works best, and the core's renderer
-  option can still pick GL.
+- [ ] macOS: MoltenVK, bundled and signed. Linux and Windows: the system loader. Today
+  MoltenVK comes from Homebrew. Whether retroZ (GPL-2.0-only) may bundle it (Apache-2.0) is
+  not settled.
+- [x] `GET_PREFERRED_HW_RENDER` answers what the player chose: CONFIG → VIDEO → 3D has a
+  RENDERER setting, with Vulkan as the default where it works.
+- [x] The 3D tab lists Dolphin's video settings with presets, and APPLY reloads the game in
+  place for those that need it (`src/systems/VideoOptions.cpp`).
 - [ ] This is also the backlog's Vulkan path for ParaLLEl-RDP on the N64, which gets its own
   story once this exists.
 
@@ -804,7 +814,7 @@ largest pieces.
 | The libretro fork stops tracking upstream | Updates stop at its last tag | The `--merge` path (section 4.4) keeps updates going on a retroZ branch. In the worst case retroZ owns the patch series (decision 1's fallback), which the fork's history documents. |
 | A merge of a new tag conflicts badly | An update takes days | Only update at release tags, not dev builds; reuse the fork's earlier conflict resolutions; wait for the fork when it's close behind. |
 | Build time and CI cost (Dolphin is a large C++23 build) | Slow CI, slow releases | Off by default for developers; CI caches by the lock's commit, so most runs don't build it; ccache. |
-| Dolphin's GL backend doesn't run on macOS | No macOS support until Vulkan | E12.1 checks it first; E12.8 is planned in from the start. |
+| Dolphin's GL backend doesn't run on macOS | No macOS support until Vulkan | It runs, but was too slow for Metroid Prime on an M1 Max. E12.8's Vulkan renderer is the one to use there. |
 | Threading: Dolphin's CPU and GPU threads against retroZ's single-threaded loop, pausing and GL context sharing | Hangs on pause, races, corrupted frames | Spike it in E12.1; test pausing and resuming, resizing and fullscreen under ASan and TSan with the test DOL. |
 | Savestates break across versions | Players lose states after updating | Decision 9's message, and release notes from `UPDATING.md`. |
 | Large disc images | Slow detection or memory blow-ups | Detection reads at most 64 KB; no staging or zip extraction (S12.5.1). |

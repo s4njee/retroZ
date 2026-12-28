@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_scancode.h>
 
 #include <array>
@@ -79,8 +80,15 @@ struct Mouse {
     int wheelX = 0, wheelY = 0;
 };
 
-// The SDL scancode for a libretro key (RETROK_*), or SDL_SCANCODE_UNKNOWN.
+// The SDL scancode for a libretro key (RETROK_*), or SDL_SCANCODE_UNKNOWN, and the other way
+// around (RETROK_UNKNOWN).
 SDL_Scancode scancodeForRetroKey(unsigned key);
+unsigned retroKeyForScancode(SDL_Scancode scancode);
+// The held modifiers as RETROKMOD_* flags.
+std::uint16_t retroModifiers(SDL_Keymod mod);
+// The character (UTF-32) a key types with `mod` held on the user's keyboard layout, or 0.
+// Accents typed with a dead key, and input methods, aren't covered.
+std::uint32_t characterForKey(SDL_Scancode scancode, SDL_Keymod mod);
 
 // The players' bound keys and gamepad controls, plus SDL gamepads mapped by position onto the
 // port matching their connection order (the first pad is player 1's).
@@ -109,6 +117,9 @@ public:
 
     // When disabled (e.g. the GUI is open) every port reads as idle.
     void setEnabled(bool enabled) { enabled_ = enabled; }
+    // GAME FOCUS: keys bound to a player's controls don't press them. Gamepads, and cores that
+    // read the keyboard itself, aren't affected.
+    void setKeyboardToCore(bool on) { keyboardToCore_ = on; }
     // The mouse over the game, read by the core at the next poll.
     void setPointer(const Pointer& pointer) { pointerLive_ = pointer; }
 
@@ -142,6 +153,7 @@ private:
     std::vector<Binding> taps_; // pressed since the last clearTaps()
     std::array<std::array<std::uint16_t, 2>, kMaxPorts> rumble_{}; // [port][weak/strong]
     bool enabled_ = true;
+    bool keyboardToCore_ = false;
     Pointer pointerLive_; // from mouse events
     Pointer pointer_;     // as of the last poll
     Mouse mouseLive_;     // from mouse events since the last poll

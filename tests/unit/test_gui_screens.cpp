@@ -87,6 +87,17 @@ TEST_CASE("Load window: typing jumps, Enter loads and remembers the game") {
     CHECK(h.settings.recent.games[0].dir == roms.utf8());
 }
 
+TEST_CASE("Load window lists archives") {
+    RomFolder roms;
+    for (const char* name : {"Game.zip", "Game.7Z", "Game.rar"})
+        std::ofstream(roms.dir / name) << "x";
+    GuiHarness h;
+    h.settings.load.dir = roms.utf8();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    CHECK(loadScreen(h.g).listing().names.size() == 7); // not the .rar
+}
+
 TEST_CASE("Load window lists handheld ROMs and recognizable files with ambiguous names") {
     RomFolder roms;
     std::ofstream(roms.dir / "NES.bin", std::ios::binary) << "NES\x1A";
@@ -594,6 +605,48 @@ TEST_CASE("video controls select filters, strengths and the native 6x preset") {
     CHECK(h.settings.video.integerScale);
 }
 
+TEST_CASE("VIDEO's SHADER tab browses presets and edits their parameters") {
+    retroz::test::TempDir folder;
+    fs::create_directory(folder / "Presets");
+    std::ofstream(folder / "Presets" / "CRT.SLANGP") << "shaders = 1";
+    std::ofstream(folder / "Presets" / "ignore.txt") << "not a preset";
+
+    GuiHarness h;
+    h.host.shaderDir = folder.path();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    clickIn(h.g, WindowId::Video, 131, 16);
+    h.g.key(GuiKey::Enter); // LOAD PRESET
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Enter); // Presets directory
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down); // ignore.txt isn't selectable
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.shaderLoads.size() == 1);
+    CHECK(h.host.shaderLoads[0] == folder / "Presets" / "CRT.SLANGP");
+
+    h.host.shaderParams.push_back({"MASK", "Mask strength", 2, 0, 4, 0.5, 2, 2});
+    h.g.key(GuiKey::Right);
+    CHECK(h.host.shaderParams[0].value == 2.5f);
+    clickIn(h.g, WindowId::Video, 143, 173);
+    CHECK(h.host.shaderParams[0].value == 4.0f);
+    clickIn(h.g, WindowId::Video, 175, 172);
+    CHECK(h.host.shaderParams[0].value == 2.0f);
+    clickIn(h.g, WindowId::Video, 160, 190);
+    CHECK(h.host.shaderSaves == 1);
+    clickIn(h.g, WindowId::Video, 190, 35);
+    REQUIRE(h.host.shaderLoads.size() == 2);
+    CHECK(h.host.shaderLoads.back().empty());
+
+    h.g.key(GuiKey::Enter);
+    h.g.key(GuiKey::Escape);
+    CHECK(h.g.isOpen(WindowId::Video)); // back from file list, not out of VIDEO
+    h.settings.video.shaderPreset = "test.slangp";
+    clickIn(h.g, WindowId::Video, 60, 16);
+    clickIn(h.g, WindowId::Video, 130, 39); // NTSC and external presets are exclusive
+    CHECK(h.settings.video.shaderPreset.empty());
+}
+
 TEST_CASE("CORE OPTIONS: arrows step a value through the host") {
     const retro_variable vars[] = {
         {"x_region", "Region; auto|ntsc|pal"}, {"x_speed", "Speed; 1|2"}, {nullptr, nullptr}};
@@ -665,12 +718,14 @@ TEST_CASE("CORE OPTIONS: categories are headings the cursor skips; restarts are 
 }
 
 TEST_CASE("VIDEO's 3D tab sets the loaded core's internal resolution") {
-    retroz::test::V2Options v2;
+    // PPSSPP, which has no list of settings of its own (systems::videoOptions).
+    const retro_variable vars[] = {{"ppsspp_internal_resolution", "Resolution; 1|2|3"},
+                                   {nullptr, nullptr}};
     retroz::CoreOptions options;
-    options.setFromV2(v2.v2());
+    options.setFromVariables(vars);
     GuiHarness h;
     h.host.options = &options;
-    h.host.core = "Dolphin";
+    h.host.core = "PPSSPP";
     h.g.open(nullptr, false);
     h.g.openWindow(WindowId::Video);
     // Tab cycles MODES, FILTERS and 3D.
@@ -678,25 +733,86 @@ TEST_CASE("VIDEO's 3D tab sets the loaded core's internal resolution") {
     h.g.key(GuiKey::Tab);
     // Down and Up step the value, and stop at the ends.
     h.g.key(GuiKey::Down);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "2");
     h.g.key(GuiKey::Down);
     h.g.key(GuiKey::Down);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "3");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "3");
     h.g.key(GuiKey::Up);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "2");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "2");
     // A click on a row picks it (the first choice is at row 42).
     clickIn(h.g, WindowId::Video, 30, 42 + 2);
-    CHECK(std::string(options.get("dolphin_efb_scale")) == "1");
+    CHECK(std::string(options.get("ppsspp_internal_resolution")) == "1");
     // It goes through the host, like CORE OPTIONS, so it's remembered for the core.
     CHECK(h.host.coreOptionChanges.size() == 4);
     CHECK(h.host.coreOptionChanges.back() ==
-          std::pair<std::string, std::string>{"dolphin_efb_scale", "1"});
+          std::pair<std::string, std::string>{"ppsspp_internal_resolution", "1"});
 
     // A core without one of the known options: nothing to set.
     retroz::CoreOptions none;
     h.host.options = &none;
     h.g.key(GuiKey::Down);
     CHECK(h.host.coreOptionChanges.size() == 4);
+}
+
+TEST_CASE("VIDEO's 3D tab lists Dolphin's video settings") {
+    retroz::CoreOptions options;
+    retroz::test::setDolphinVideoOptions(options);
+    GuiHarness h;
+    h.host.options = &options;
+    h.host.core = "dolphin-emu";
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    const auto value = [&](const char* key) { return std::string(options.get(key)); };
+    // APPLY does nothing while nothing waits for it.
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 0);
+
+    // The first row is the preset. The next one after DEFAULT is FAST, then BALANCED.
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "2");
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "4");
+    CHECK(value("dolphin_max_anisotropy") == "4");
+    CHECK(value("dolphin_shader_compilation_mode") == "2");
+    h.g.key(GuiKey::Left);
+    h.g.key(GuiKey::Left);
+    CHECK(value("dolphin_efb_scale") == "1");
+    CHECK(value("dolphin_max_anisotropy") == "0");
+
+    CHECK(value("retroz_renderer") == "vulkan"); // the default, in every preset
+
+    // With Vulkan the resolution waits for APPLY, until it is back at what the game has.
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_efb_scale") == "2");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 1);
+    h.g.key(GuiKey::Left);
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 1);
+    // So does the renderer.
+    h.g.key(GuiKey::Up);
+    h.g.key(GuiKey::Left); // wraps
+    CHECK(value("retroz_renderer") == "opengl");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 2);
+    // The APPLY button does the same.
+    clickIn(h.g, WindowId::Video, 200, 190);
+    CHECK(h.host.reloads == 3);
+    // Back at what the game was loaded with, nothing waits.
+    h.g.key(GuiKey::Right);
+    CHECK(value("retroz_renderer") == "vulkan");
+    h.g.key(GuiKey::Enter);
+    CHECK(h.host.reloads == 3);
+
+    // The cursor stops at both ends, and the list scrolls to it.
+    h.g.key(GuiKey::End);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Right);
+    CHECK(value("dolphin_vertex_rounding") == "enabled");
 }
 
 TEST_CASE("ABOUT: the buttons open the project's pages") {
@@ -893,6 +1009,51 @@ TEST_CASE("CONFIG > BIOS opens the BIOS window after CORE OPTS") {
     h.g.key(GuiKey::Character, 'b');
     h.g.key(GuiKey::Enter);
     CHECK(h.g.windows() == std::vector{WindowId::Bios});
+}
+
+TEST_CASE("DISC SYSTEM loads a disc as the system the player picks") {
+    using retroz::systems::SystemId;
+    GuiHarness h;
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    const std::filesystem::path disc = "/games/Disc.chd";
+    const auto choices = retroz::systems::identifyFile("missing.chd", "chd").choices;
+    REQUIRE(choices.size() == 3);
+
+    // The keyboard. A game that doesn't load leaves the Load window open.
+    h.host.loadResult = false;
+    h.g.askDiscSystem(disc, choices);
+    REQUIRE(h.g.isOpen(WindowId::DiscSystem));
+    h.g.key(GuiKey::Up);
+    h.g.key(GuiKey::Down);
+    h.g.key(GuiKey::Down); // stays on the last
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.host.discLoads.size() == 1);
+    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::SegaCD});
+    CHECK(h.g.windows() == std::vector{WindowId::Load});
+    CHECK(h.settings.recent.games[0].empty());
+
+    // A double click, from the top of the list again.
+    h.host.loadResult = true;
+    h.g.askDiscSystem(disc, choices);
+    clickIn(h.g, WindowId::DiscSystem, 20, 60); // the second row
+    CHECK(h.host.discLoads.size() == 1);
+    clickIn(h.g, WindowId::DiscSystem, 20, 53); // the first: not a double click
+    CHECK(h.host.discLoads.size() == 1);
+    clickIn(h.g, WindowId::DiscSystem, 20, 53);
+    REQUIRE(h.host.discLoads.size() == 2);
+    CHECK(h.host.discLoads[1].second == SystemId::PSX);
+    CHECK(h.g.windows().empty());
+    CHECK(h.settings.recent.games[0].file == "Disc.chd");
+
+    // The LOAD button; and Esc loads nothing.
+    h.g.askDiscSystem(disc, choices);
+    clickIn(h.g, WindowId::DiscSystem, 170, 110);
+    CHECK(h.host.discLoads.size() == 3);
+    h.g.askDiscSystem(disc, choices);
+    h.g.key(GuiKey::Escape);
+    CHECK_FALSE(h.g.isOpen(WindowId::DiscSystem));
+    CHECK(h.host.discLoads.size() == 3);
 }
 
 TEST_CASE("GAME > DISC is there for games with discs: pick a disc, open the tray") {

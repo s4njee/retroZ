@@ -13,10 +13,25 @@
  * Save RAM (2 KiB): [0..3] total frames run across sessions (u32 LE, continues from the
  *   restored save), [4..5] joypad mask from the last frame.
  *
+ * Subsystem "pair": a .rztest game and an optional .rzadd add-on. System RAM byte 200 is the
+ *   number of files given and byte 201 the add-on's first byte. The add-on has 16 bytes of save
+ *   memory of its own, whose first byte counts frames.
+ *
  * Core options:
  *   testcore_pixel_format  xrgb8888 | rgb565 | 0rgb1555
  *   testcore_resolution    256x224 | 512x448   (changes take effect via SET_GEOMETRY)
+ *   testcore_rotation      0 | 90 | 180 | 270  (degrees counter-clockwise, SET_ROTATION)
+ *   testcore_services      disabled | enabled  (registers every callback and reports what the
+ *                          frontend did in struct testcore_services, services.h)
+ *   testcore_audio         push | callback     (callback: sound only from SET_AUDIO_CALLBACK)
+ *   testcore_latency       0 | 128 | 1000      (SET_MINIMUM_AUDIO_LATENCY, from retro_run)
+ *   testcore_fullpath      disabled | enabled  (SET_CONTENT_INFO_OVERRIDE asks for .rztest games
+ *                          by path; the core reads them through GET_VFS_INTERFACE)
+ *   testcore_microphone    disabled | enabled  (opens a microphone, see services.h; it never
+ *                          closes it, so that the frontend has to)
  */
+#include "services.h"
+
 #include <libretro.h>
 
 #include <stdint.h>
@@ -43,13 +58,28 @@ static uint8_t sram[SRAM_SIZE];
 static enum retro_pixel_format pixel_format = RETRO_PIXEL_FORMAT_XRGB8888;
 static unsigned width = 256;
 static unsigned height = 224;
+#ifndef TESTCORE_NAME
+#define TESTCORE_NAME "retroZ Test Core"
+#endif
 static uint32_t frame_counter;
 /* System RAM for cheat tests: byte 0 counts frames, byte 1 counts cheat codes the frontend
  * set, bytes 16.. hold the last code. Byte 8 is left for RAM cheats to write. */
 static uint8_t system_ram[256];
 static uint32_t seed;
+#define SUBSYSTEM_PAIR 0x100
+#define MEMORY_MAIN 0x101
+#define MEMORY_ADDON 0x102
+static uint8_t addon_sram[16];
+static bool addon;
 static uint32_t audio_phase;
 static bool initialized;
+static struct testcore_services services;
+static bool services_on;
+static bool audio_on_demand;
+static struct retro_vfs_interface* vfs;
+static uint8_t file_data[4096];
+static struct retro_microphone_interface mic_interface;
+static retro_microphone_t* mic;
 
 static const char* get_option(const char* key) {
     struct retro_variable var = {key, NULL};
@@ -66,6 +96,161 @@ static void read_resolution(void) {
         width = 256;
         height = 224;
     }
+}
+
+static void read_rotation(void) {
+    const char* degrees = get_option("testcore_rotation");
+    unsigned turns = 0;
+    if (degrees && strcmp(degrees, "90") == 0) turns = 1;
+    if (degrees && strcmp(degrees, "180") == 0) turns = 2;
+    if (degrees && strcmp(degrees, "270") == 0) turns = 3;
+    environ_cb(RETRO_ENVIRONMENT_SET_ROTATION, &turns);
+}
+
+static bool option_is(const char* key, const char* value) {
+    const char* now = get_option(key);
+    return now && strcmp(now, value) == 0;
+}
+
+static void read_latency(void) {
+    unsigned ms = 0;
+    if (option_is("testcore_latency", "128")) ms = 128;
+    if (option_is("testcore_latency", "1000")) ms = 1000;
+    environ_cb(RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY, ms ? &ms : NULL);
+}
+
+static void make_audio(unsigned frames) {
+    /* A square wave whose period depends on the seed. */
+    unsigned i;
+    for (i = 0; i < frames; ++i) {
+        int16_t s = ((audio_phase / (40 + seed % 40)) & 1) ? 8000 : -8000;
+        audio_buffer[i * 2] = s;
+        audio_buffer[i * 2 + 1] = (int16_t)-s;
+        ++audio_phase;
+    }
+    audio_batch_cb(audio_buffer, frames);
+}
+
+static void RETRO_CALLCONV on_frame_time(retro_usec_t usec) {
+    services.frame_usec = usec;
+    ++services.frame_time_calls;
+}
+static void RETRO_CALLCONV on_buffer_status(bool active, unsigned occupancy, bool underrun) {
+    ++services.status_calls;
+    services.audio_active = active;
+    services.occupancy = occupancy;
+    services.underrun = underrun;
+}
+static void RETRO_CALLCONV on_audio(void) {
+    ++services.audio_calls;
+    make_audio(TESTCORE_AUDIO_CHUNK);
+}
+static void RETRO_CALLCONV on_audio_state(bool enabled) {
+    services.audio_state = enabled;
+    ++services.audio_state_calls;
+}
+static void RETRO_CALLCONV on_key(bool down, unsigned keycode, uint32_t character,
+                                  uint16_t modifiers) {
+    ++services.key_events;
+    if (down) {
+        ++services.keys_down;
+    } else {
+        --services.keys_down;
+    }
+    services.last_key = keycode;
+    services.last_character = character;
+    services.last_modifiers = modifiers;
+}
+
+static void copy_text(char* out, size_t size, const char* text) {
+    out[0] = 0;
+    if (text) strncat(out, text, size - 1);
+}
+
+static void start_services(void) {
+    struct retro_frame_time_callback frame_time = {on_frame_time, TESTCORE_FRAME_USEC};
+    struct retro_audio_buffer_status_callback status = {on_buffer_status};
+    struct retro_keyboard_callback keyboard = {on_key};
+    struct retro_led_interface led = {NULL};
+    const struct retro_game_info_ext* ext = NULL;
+    const char* name = "unset";
+
+    environ_cb(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK, &frame_time);
+    environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK, &status);
+    environ_cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keyboard);
+    if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &name)) services.username = name ? 2 : 1;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_LED_INTERFACE, &led)) {
+        services.led = led.set_led_state ? 2 : 1;
+        if (led.set_led_state) led.set_led_state(0, 1);
+    }
+    if (environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext) && ext) {
+        services.ext_count = 1;
+        services.ext_in_archive = ext->file_in_archive;
+        services.ext_persistent = ext->persistent_data;
+        services.ext_size = (uint32_t)ext->size;
+        copy_text(services.ext_full_path, sizeof(services.ext_full_path), ext->full_path);
+        copy_text(services.ext_archive_path, sizeof(services.ext_archive_path), ext->archive_path);
+        copy_text(services.ext_archive_file, sizeof(services.ext_archive_file), ext->archive_file);
+        copy_text(services.ext_dir, sizeof(services.ext_dir), ext->dir);
+        copy_text(services.ext_name, sizeof(services.ext_name), ext->name);
+        copy_text(services.ext_ext, sizeof(services.ext_ext), ext->ext);
+    }
+}
+
+static void run_services(void) {
+    struct retro_throttle_state throttle = {99, -1.0f};
+    const struct retro_game_info_ext* ext = NULL;
+    bool fast = false;
+    environ_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle);
+    environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fast);
+    services.throttle_mode = throttle.mode;
+    services.throttle_rate = throttle.rate;
+    services.fast_forwarding = fast;
+    services.ext_outside = environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext);
+}
+
+static void start_microphone(void) {
+    retro_microphone_params_t params = {TESTCORE_MIC_RATE};
+    memset(&mic_interface, 0, sizeof(mic_interface));
+    mic_interface.interface_version = RETRO_MICROPHONE_INTERFACE_VERSION;
+    mic = NULL;
+    if (!option_is("testcore_microphone", "enabled")) return;
+    if (!environ_cb(RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE, &mic_interface)) return;
+    services.mic_version = mic_interface.interface_version;
+    mic = mic_interface.open_mic(&params);
+    services.mic_open = mic != NULL;
+    params.rate = 0;
+    if (mic && mic_interface.get_params(mic, &params)) services.mic_rate = params.rate;
+}
+
+static void run_microphone(void) {
+    int16_t samples[TESTCORE_MIC_SAMPLES] = {0};
+    const bool on = system_ram[202] != 0;
+    if (!mic) return;
+    if (mic_interface.get_mic_state(mic) != on) mic_interface.set_mic_state(mic, on);
+    services.mic_state = mic_interface.get_mic_state(mic);
+    services.mic_read = mic_interface.read_mic(mic, samples, TESTCORE_MIC_SAMPLES);
+    services.mic_first = samples[0];
+}
+
+static uint32_t savestate_context(void) {
+    enum retro_savestate_context context = RETRO_SAVESTATE_CONTEXT_UNKNOWN;
+    environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context);
+    return (uint32_t)context;
+}
+
+/* Reads a game given by path. Returns its size, 0 if it can't. */
+static size_t read_through_vfs(const char* path) {
+    struct retro_vfs_file_handle* file;
+    int64_t size;
+    if (!vfs || !path) return 0;
+    file = vfs->open(path, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+    if (!file) return 0;
+    size = vfs->size(file);
+    if (size > (int64_t)sizeof(file_data)) size = (int64_t)sizeof(file_data);
+    size = vfs->read(file, file_data, (uint64_t)size);
+    vfs->close(file);
+    return size > 0 ? (size_t)size : 0;
 }
 
 static void write_pixel(uint8_t* row, unsigned x, uint8_t r, uint8_t g, uint8_t b) {
@@ -92,12 +277,43 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
     static const struct retro_variable vars[] = {
         {"testcore_pixel_format", "Pixel format; xrgb8888|rgb565|0rgb1555"},
         {"testcore_resolution", "Resolution; 256x224|512x448"},
+        {"testcore_rotation", "Rotation; 0|90|180|270"},
+        {"testcore_services", "Services; disabled|enabled"},
+        {"testcore_audio", "Audio; push|callback"},
+        {"testcore_latency", "Latency; 0|128|1000"},
+        {"testcore_fullpath", "Games by path; disabled|enabled"},
+        {"testcore_microphone", "Microphone; disabled|enabled"},
         {NULL, NULL},
+    };
+    static const struct retro_system_content_info_override by_path[] = {
+        {"rztest", true, false},
+        {NULL, false, false},
+    };
+    struct retro_vfs_interface_info vfs_info = {3, NULL};
+    static const struct retro_subsystem_memory_info main_memory[] = {{"srm", MEMORY_MAIN}};
+    static const struct retro_subsystem_memory_info addon_memory[] = {{"sav", MEMORY_ADDON}};
+    static const struct retro_subsystem_rom_info pair_roms[] = {
+        {"Game", "rztest", false, false, true, main_memory, 1},
+        {"Add-on", "rzadd", false, false, false, addon_memory, 1},
+    };
+    static const struct retro_subsystem_info subsystems[] = {
+        {"Game with add-on", "pair", pair_roms, 2, SUBSYSTEM_PAIR},
+        {NULL, NULL, NULL, 0, 0},
     };
     bool can_dupe = false;
     environ_cb = cb;
+    cb(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO, (void*)subsystems);
     cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)vars);
     cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe);
+    memset(&services, 0, sizeof(services));
+    vfs = NULL;
+    if (option_is("testcore_fullpath", "enabled")) {
+        cb(RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE, (void*)by_path);
+        if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_info)) {
+            vfs = vfs_info.iface;
+            services.vfs_version = vfs_info.required_interface_version;
+        }
+    }
 }
 
 /* Mesen can only register the video callback after retro_init creates its renderer. */
@@ -115,6 +331,8 @@ RETRO_API void retro_init(void) {
     audio_phase = 0;
     memset(sram, 0, sizeof(sram));
     memset(system_ram, 0, sizeof(system_ram));
+    memset(addon_sram, 0, sizeof(addon_sram));
+    addon = false;
 }
 
 RETRO_API void retro_deinit(void) { initialized = false; }
@@ -123,7 +341,7 @@ RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
 RETRO_API void retro_get_system_info(struct retro_system_info* info) {
     memset(info, 0, sizeof(*info));
-    info->library_name = "retroZ Test Core";
+    info->library_name = TESTCORE_NAME;
     info->library_version = "1.0";
     info->valid_extensions = "rztest|nes|gb|gbc|gba";
     info->need_fullpath = false;
@@ -154,13 +372,15 @@ RETRO_API void retro_run(void) {
     bool updated = false;
     unsigned bpp;
     size_t pitch;
-    unsigned x, y, i;
+    unsigned x, y;
     int16_t mask;
     uint32_t saved_frames;
 
     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
         unsigned old_w = width, old_h = height;
+        read_rotation();
         read_resolution();
+        read_latency();
         if (old_w != width || old_h != height) {
             struct retro_game_geometry geom = {width, height, MAX_WIDTH, MAX_HEIGHT, 4.0f / 3.0f};
             environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geom);
@@ -172,6 +392,7 @@ RETRO_API void retro_run(void) {
 
     ++frame_counter;
     ++system_ram[0];
+    if (addon) ++addon_sram[0];
     /* The save RAM counter continues from whatever the frontend restored. */
     saved_frames = (uint32_t)sram[0] | ((uint32_t)sram[1] << 8) | ((uint32_t)sram[2] << 16) |
                    ((uint32_t)sram[3] << 24);
@@ -183,14 +404,9 @@ RETRO_API void retro_run(void) {
     sram[4] = (uint8_t)(mask & 0xFF);
     sram[5] = (uint8_t)((mask >> 8) & 0xFF);
 
-    /* Audio: a square wave whose period depends on the seed. */
-    for (i = 0; i < AUDIO_FRAMES; ++i) {
-        int16_t s = ((audio_phase / (40 + seed % 40)) & 1) ? 8000 : -8000;
-        audio_buffer[i * 2] = s;
-        audio_buffer[i * 2 + 1] = (int16_t)-s;
-        ++audio_phase;
-    }
-    audio_batch_cb(audio_buffer, AUDIO_FRAMES);
+    if (services_on) run_services();
+    run_microphone();
+    if (!audio_on_demand) make_audio(AUDIO_FRAMES);
 
     if (frame_counter % 8 == 0) {
         video_cb(NULL, width, height, 0); /* dupe */
@@ -218,6 +434,7 @@ RETRO_API size_t retro_serialize_size(void) { return 8; }
 
 RETRO_API bool retro_serialize(void* data, size_t size) {
     if (size < 8) return false;
+    if (services_on) services.save_context = savestate_context();
     memcpy(data, &frame_counter, 4);
     memcpy((uint8_t*)data + 4, &audio_phase, 4);
     return true;
@@ -225,6 +442,12 @@ RETRO_API bool retro_serialize(void* data, size_t size) {
 
 RETRO_API bool retro_unserialize(const void* data, size_t size) {
     if (size < 8) return false;
+    if (services_on) {
+        struct retro_throttle_state throttle = {99, -1.0f};
+        services.load_context = savestate_context();
+        environ_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle);
+        services.load_throttle_mode = throttle.mode;
+    }
     memcpy(&frame_counter, data, 4);
     memcpy(&audio_phase, (const uint8_t*)data + 4, 4);
     return true;
@@ -288,9 +511,22 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
         {port2, 1},
         {NULL, 0},
     };
+    struct retro_audio_callback on_demand = {on_audio, on_audio_state};
     const char* fmt;
+    const uint8_t* data = game ? (const uint8_t*)game->data : NULL;
+    size_t size = game ? game->size : 0;
     size_t i;
-    if (!video_cb || !game || !game->data || game->size == 0) return false;
+    if (game && !data && vfs) {
+        size = read_through_vfs(game->path);
+        data = file_data;
+        services.vfs_read = size > 0;
+    }
+    if (!video_cb || !data || size == 0) return false;
+    services_on = option_is("testcore_services", "enabled");
+    if (services_on) start_services();
+    start_microphone();
+    audio_on_demand = option_is("testcore_audio", "callback") &&
+                      environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK, &on_demand);
     environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void*)descriptors);
     environ_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*)ports);
     memset(&discs, 0, sizeof(discs));
@@ -305,7 +541,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
     environ_cb(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &discs);
 
     seed = 0;
-    for (i = 0; i < game->size; ++i) seed = seed * 31u + ((const uint8_t*)game->data)[i];
+    for (i = 0; i < size; ++i) seed = seed * 31u + data[i];
 
     fmt = get_option("testcore_pixel_format");
     if (fmt && strcmp(fmt, "rgb565") == 0) {
@@ -319,16 +555,18 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game) {
         !environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &pixel_format)) {
         return false;
     }
+    read_rotation();
     read_resolution();
     return true;
 }
 
 RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info* info,
                                        size_t num) {
-    (void)type;
-    (void)info;
-    (void)num;
-    return false;
+    if (type != SUBSYSTEM_PAIR || !info || num != 2 || !retro_load_game(&info[0])) return false;
+    addon = info[1].data && info[1].size > 0;
+    system_ram[200] = (uint8_t)(addon ? 2 : 1);
+    system_ram[201] = addon ? *(const uint8_t*)info[1].data : 0;
+    return true;
 }
 
 RETRO_API void retro_unload_game(void) {}
@@ -337,10 +575,14 @@ RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 RETRO_API void* retro_get_memory_data(unsigned id) {
     if (id == RETRO_MEMORY_SYSTEM_RAM) return system_ram;
-    return id == RETRO_MEMORY_SAVE_RAM ? sram : NULL;
+    if (id == TESTCORE_SERVICES) return &services;
+    if (id == MEMORY_ADDON) return addon ? addon_sram : NULL;
+    return id == RETRO_MEMORY_SAVE_RAM || id == MEMORY_MAIN ? sram : NULL;
 }
 
 RETRO_API size_t retro_get_memory_size(unsigned id) {
     if (id == RETRO_MEMORY_SYSTEM_RAM) return sizeof(system_ram);
-    return id == RETRO_MEMORY_SAVE_RAM ? sizeof(sram) : 0;
+    if (id == TESTCORE_SERVICES) return sizeof(services);
+    if (id == MEMORY_ADDON) return addon ? sizeof(addon_sram) : 0;
+    return id == RETRO_MEMORY_SAVE_RAM || id == MEMORY_MAIN ? sizeof(sram) : 0;
 }

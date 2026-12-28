@@ -57,9 +57,14 @@ public:
     std::string_view title() const override { return "BIOS"; }
     void opened(Gui& gui) override;
     void draw(Gui& gui, Painter& p) override;
+    void click(Gui&, int x, int y) override;
+    void key(Gui&, GuiKey key, char, char) override;
+    void showSystem(systems::SystemId system);
 
 private:
+    void scrollTo(int first);
     std::vector<systems::BiosStatus> status_;
+    int first_ = 0;
 };
 
 } // namespace retroz::gui

@@ -1,7 +1,8 @@
 /*
  * A hardware-rendering libretro core for retroZ's tests: it asks for an OpenGL 3.3 core
  * context with a bottom-left origin and draws a 320x240 frame whose bottom half is red and
- * whose top half is green.
+ * whose top half is green, with a blue square in the top right corner so that a mirrored
+ * picture can be told from a turned one.
  *
  * The green is never set while drawing: it is the clear color left in the core's context by
  * context_reset or the end of the previous frame, as cores that cache GL state rely on. If the
@@ -18,6 +19,7 @@
 
 #define WIDTH 320
 #define HEIGHT 240
+#define MARK 20
 #define GL_COLOR_BUFFER_BIT 0x00004000
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_FRAMEBUFFER 0x8D40
@@ -71,7 +73,11 @@ RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 
 RETRO_API void retro_get_system_info(struct retro_system_info *info) {
     memset(info, 0, sizeof(*info));
+#ifdef RETROZ_PREFERRED /* named as the core retroZ offers Vulkan for */
+    info->library_name = "dolphin-emu";
+#else
     info->library_name = "retroZ GL Test Core";
+#endif
     info->library_version = "1";
     info->valid_extensions = "rzgl";
     info->need_fullpath = false;
@@ -111,6 +117,10 @@ RETRO_API void retro_run(void) {
     gl_enable(GL_SCISSOR_TEST);
     gl_scissor(0, 0, WIDTH, HEIGHT / 2);
     gl_clear_color(1.0f, 0.0f, 0.0f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    /* The blue square that shows which corner is the top right. */
+    gl_scissor(WIDTH - MARK, HEIGHT - MARK, MARK, MARK);
+    gl_clear_color(0.0f, 0.0f, 1.0f, 1.0f);
     gl_clear(GL_COLOR_BUFFER_BIT);
     gl_clear_color(0.0f, 1.0f, 0.0f, 1.0f); /* the color the next frame starts with */
     gl_bind_framebuffer(GL_FRAMEBUFFER, 0);
@@ -154,6 +164,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     hw.depth = true;
     hw.stencil = true;
     hw.bottom_left_origin = true;
+#ifdef RETROZ_PREFERRED /* asks for what the frontend prefers, as Dolphin does */
+    {
+        /* retroZ adds its own option to those of the core */
+        static const struct retro_variable options[] = {{"glcore_option", "Option; a|b"}, {0, 0}};
+        unsigned preferred = RETRO_HW_CONTEXT_OPENGL_CORE;
+        environ_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)options);
+        environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred);
+        hw.context_type = (enum retro_hw_context_type)preferred;
+    }
+#endif
     return environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw); /* no software fallback */
 }
 

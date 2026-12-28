@@ -2,6 +2,7 @@
 // assets/zsnes/PROVENANCE.md).
 #include "gui/screens/LoadScreen.h"
 
+#include "emu/Archive.h"
 #include "gui/Gui.h"
 #include "gui/Utf8.h"
 #include "gui/screens/Screens.h"
@@ -32,8 +33,11 @@ constexpr int kRowHeight = 7;    // pixels per row
 // Loading a file by name still sniffs whatever it is.
 bool isGameFile(const fs::path& path) {
     const auto ext = file::extensionLower(path);
-    if (ext == "zip" || systems::forExtension(ext) || systems::isSwitchExtension(ext)) return true;
-    return (ext == "bin" || ext == "rom") && !systems::sniffFileExtension(path).empty();
+    if (ext == "bin" || ext == "rom") return !systems::sniffFileExtension(path).empty();
+    if (ext == "md") return systems::sniffFileExtension(path) == "md";
+    if (emu::isArchive(ext) || systems::forExtension(ext) || systems::isSwitchExtension(ext))
+        return true;
+    return false;
 }
 
 std::string withSlash(const fs::path& dir) {

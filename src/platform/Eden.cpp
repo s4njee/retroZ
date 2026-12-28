@@ -16,16 +16,13 @@
 namespace fs = std::filesystem;
 
 namespace retroz::platform {
+
+#if defined(__linux__) || defined(__APPLE__)
 namespace {
 
 bool canExecute(const fs::path& path) {
-#if defined(__linux__) || defined(__APPLE__)
     std::error_code error;
     return fs::is_regular_file(path, error) && access(path.c_str(), X_OK) == 0;
-#else
-    (void)path;
-    return false;
-#endif
 }
 
 } // namespace
@@ -33,9 +30,6 @@ bool canExecute(const fs::path& path) {
 EdenExecutable findEden(const fs::path& configured, const fs::path& home,
                         std::string_view searchPath, const fs::path& systemApplications) {
     constexpr bool macos = currentOs() == Os::MacOS;
-    if constexpr (currentOs() != Os::Linux && !macos) {
-        return {{}, "Launching Switch games in Eden is available on Linux and macOS only."};
-    }
     const fs::path bundleExecutable = "Contents/MacOS/eden";
     if (!configured.empty()) {
         if (configured.is_absolute()) {
@@ -81,6 +75,11 @@ EdenExecutable findEden(const fs::path& configured, const fs::path& home,
                         "For a custom install, set [paths] eden in retroz.cfg.",
                         searched)};
 }
+#else
+EdenExecutable findEden(const fs::path&, const fs::path&, std::string_view, const fs::path&) {
+    return {{}, "Launching Switch games in Eden is available on Linux and macOS only."};
+}
+#endif
 
 EdenProcess::~EdenProcess() {
     if (process_) SDL_DestroyProcess(process_);

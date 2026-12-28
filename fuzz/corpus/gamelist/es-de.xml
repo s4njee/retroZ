@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<alternativeEmulator>
+	<label>Other</label>
+</alternativeEmulator>
+<gameList>
+	<game>
+		<path>./が.sfc</path>
+		<name>é</name>
+		<rating>1</rating>
+	</game>
+</gameList>

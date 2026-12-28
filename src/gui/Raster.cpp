@@ -128,6 +128,7 @@ void Raster::fillShape(const RectF& bounds, Argb color, Sdf sdf, SolidSpan solid
     const int y0 = std::max(clipY0_, static_cast<int>(std::floor(bounds.y)));
     const int x1 = std::min(clipX1_, static_cast<int>(std::ceil(bounds.right())));
     const int y1 = std::min(clipY1_, static_cast<int>(std::ceil(bounds.bottom())));
+    if (x1 <= x0 || y1 <= y0) return;
     for (int y = y0; y < y1; ++y) {
         const float py = static_cast<float>(y) + 0.5f;
         // Pixel x's centre is x + 0.5, so centres lo..hi are pixels ceil(lo - 0.5) and up.
@@ -249,7 +250,9 @@ void Raster::gradientRect(const RectF& r, Argb from, Argb to, bool vertical) {
     }
 }
 
-void Raster::shadow(const RectF& r, float radius, float blur, Argb color) {
+void Raster::shadow(const RectF& r, float radius, float blur, Argb color, bool inside) {
+    // A line can still cast a blurred shadow.
+    if (r.w < 0 || r.h < 0) return;
     if (blur <= 0) {
         fillRoundRect(r, radius, color);
         return;
@@ -284,7 +287,7 @@ void Raster::shadow(const RectF& r, float radius, float blur, Argb color) {
         int s0 = x1;
         int s1 = x1;
         float lo = 0, hi = 0;
-        if (solidSpanIn(py, r, rad, lo, hi)) {
+        if (!inside && solidSpanIn(py, r, rad, lo, hi)) {
             s0 = std::clamp(static_cast<int>(std::ceil(lo - 0.5f)), x0, x1);
             s1 = std::clamp(static_cast<int>(std::floor(hi - 0.5f)) + 1, s0, x1);
         }
@@ -309,6 +312,63 @@ void Raster::mask(int x, int y, const std::uint8_t* coverage, int w, int h, int 
         Argb* p = row(y + r) + x;
         for (int c = c0; c < c1; ++c) {
             if (src[c] != 0) blendInto(p[c], color, src[c]);
+        }
+    }
+}
+
+void Raster::image(int x, int y, const video::Frame& picture, const RectF& shape, float radius) {
+    const int x0 = std::max({clipX0_, x, static_cast<int>(std::floor(shape.x))});
+    const int y0 = std::max({clipY0_, y, static_cast<int>(std::floor(shape.y))});
+    const int x1 = std::min(
+        {clipX1_, x + static_cast<int>(picture.width), static_cast<int>(std::ceil(shape.right()))});
+    const int y1 = std::min({clipY1_, y + static_cast<int>(picture.height),
+                             static_cast<int>(std::ceil(shape.bottom()))});
+    if (x0 >= x1 || y0 >= y1) return;
+    const float rad = clampRadius(shape, radius);
+    for (int py = y0; py < y1; ++py) {
+        const Argb* from =
+            picture.pixels.data() + static_cast<std::ptrdiff_t>(py - y) * picture.width - x;
+        Argb* to = row(py);
+        const float cy = static_cast<float>(py) + 0.5f;
+        float lo = 0, hi = 0;
+        int s0 = x1, s1 = x1;
+        if (solidSpanIn(cy, shape, rad, lo, hi)) {
+            s0 = std::clamp(static_cast<int>(std::ceil(lo - 0.5f)), x0, x1);
+            s1 = std::clamp(static_cast<int>(std::floor(hi - 0.5f)) + 1, s0, x1);
+        }
+        for (int px = x0; px < x1; ++px) {
+            if (px == s0) {
+                for (; px < s1; ++px) {
+                    if ((from[px] >> 24u) == 0xFFu)
+                        to[px] = from[px];
+                    else
+                        blendInto(to[px], from[px], 255);
+                }
+                if (px >= x1) break;
+            }
+            const int c =
+                toCoverage(0.5f - roundedSdf(static_cast<float>(px) + 0.5f, cy, shape, rad));
+            if (c > 0) blendInto(to[px], from[px], static_cast<std::uint32_t>(c));
+        }
+    }
+}
+
+void Raster::cut(const RectF& area, const RectF& shape, float radius) {
+    const int x0 = std::max(clipX0_, static_cast<int>(std::floor(std::max(area.x, shape.x))));
+    const int y0 = std::max(clipY0_, static_cast<int>(std::floor(std::max(area.y, shape.y))));
+    const int x1 =
+        std::min(clipX1_, static_cast<int>(std::ceil(std::min(area.right(), shape.right()))));
+    const int y1 =
+        std::min(clipY1_, static_cast<int>(std::ceil(std::min(area.bottom(), shape.bottom()))));
+    const float rad = clampRadius(shape, radius);
+    for (int y = y0; y < y1; ++y) {
+        Argb* to = row(y);
+        const float cy = static_cast<float>(y) + 0.5f;
+        for (int x = x0; x < x1; ++x) {
+            const int c =
+                toCoverage(0.5f - roundedSdf(static_cast<float>(x) + 0.5f, cy, shape, rad));
+            const auto left = static_cast<std::uint32_t>(255 - c);
+            to[x] = (((to[x] >> 24u) * left + 127) / 255) << 24u | (to[x] & 0xFFFFFFu);
         }
     }
 }

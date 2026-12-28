@@ -122,12 +122,14 @@ def check_tools():
     if not shutil.which("git"):
         missing.append("git")
     cmake = shutil.which("cmake")
+    needed = (4, 2) if WINDOWS else (3, 25)  # 4.2 added the Visual Studio 2026 generator
+    wanted = "CMake {}.{} or later".format(*needed)
     if not cmake:
-        missing.append("CMake 3.25 or later")
+        missing.append(wanted)
     else:
         version = re.search(r"(\d+)\.(\d+)", run([cmake, "--version"], capture=True))
-        if version and (int(version.group(1)), int(version.group(2))) < (3, 25):
-            missing.append(f"CMake 3.25 or later (found {version.group(0)})")
+        if version and (int(version.group(1)), int(version.group(2))) < needed:
+            missing.append(f"{wanted} (found {version.group(0)})")
     if not WINDOWS and not shutil.which("ninja"):
         missing.append("Ninja")
     if missing:
@@ -138,7 +140,7 @@ def check_tools():
         if hint:
             lines.append(f"To install them: {hint}")
         if WINDOWS:
-            lines.append("On Windows you also need Visual Studio 2022 with the C++ workload.")
+            lines.append("On Windows you also need Visual Studio 2026 with the C++ workload.")
         raise Failure("these are needed first:\n" + "\n".join(lines))
 
 
@@ -178,7 +180,7 @@ def configure(build_dir, build_type, arch):
     cmd = ["cmake", "-S", str(SOURCE), "-B", str(build_dir), "-C", str(OPTIONS),
            f"-DCMAKE_BUILD_TYPE={build_type}"]
     if WINDOWS:
-        cmd += ["-G", "Visual Studio 17 2022", "-A", "x64"]
+        cmd += ["-G", "Visual Studio 18 2026", "-A", "x64"]
     else:
         cmd += ["-G", "Ninja"]
     if MACOS:

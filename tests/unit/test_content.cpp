@@ -1,3 +1,4 @@
+#include "DiscFixture.h"
 #include "TestUtil.h"
 #include "emu/Content.h"
 #include "platform/Platform.h"
@@ -7,6 +8,7 @@
 #include <doctest.h>
 #include <miniz.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -45,14 +47,60 @@ TEST_CASE("splitExtensions lowercases and skips empties") {
     CHECK(emu::splitExtensions("").empty());
 }
 
-TEST_CASE("listZip and extractZip round-trip") {
-    const auto zip = makeZip({{"readme.txt", "hi"}, {"roms/Game.SFC", "ROMDATA"}});
-    const auto names = emu::listZip(zip);
-    REQUIRE(names);
-    CHECK(*names == std::vector<std::string>{"readme.txt", "roms/Game.SFC"});
-    CHECK(*emu::extractZip(zip, "roms/Game.SFC") == bytes("ROMDATA"));
-    CHECK_FALSE(emu::extractZip(zip, "nope"));
-    CHECK_FALSE(emu::listZip(bytes("definitely not a zip")));
+TEST_CASE("Sega signatures route ZIP members, including generic BIN files") {
+    using enum retroz::systems::SystemId;
+    TempDir tmp;
+    std::string genesis(0x200, '\0');
+    genesis.replace(0x100, 4, "SEGA");
+    std::string master(0x8000, '\0');
+    master.replace(0x7ff0, 8, "TMR SEGA");
+    master[0x7fff] = 0x4c;
+    auto gear = master;
+    gear[0x7fff] = 0x6c;
+    std::string cd(0x800, '\0');
+    cd.replace(16, 14, "SEGADISCSYSTEM");
+    cd[16 + 0x20b] = '\x64';
+
+    struct Case {
+        retroz::systems::SystemId system;
+        std::string name, contents, extension;
+    };
+    for (const auto& fixture :
+         {Case{Genesis, "game.bin", genesis, "bin"}, Case{MasterSystem, "game.bin", master, "sms"},
+          Case{GameGear, "game.bin", gear, "gg"}, Case{SegaCD, "game.bin", cd, "bin"},
+          Case{Sega32X, "game.32x", genesis, "32x"}}) {
+        const auto zip = tmp / "collection.zip";
+        REQUIRE(retroz::file::writeAtomic(
+                    zip, makeZip({{"README.md", "# Notes"}, {fixture.name, fixture.contents}}))
+                    .empty());
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(zip, selection).empty());
+        REQUIRE(selection.system);
+        CHECK(selection.system->id == fixture.system);
+        CHECK(selection.extension == fixture.extension);
+        if (fixture.system == SegaCD)
+            CHECK(selection.cdRegion == retroz::systems::SegaCdRegion::Europe);
+
+        emu::Content opened;
+        REQUIRE(emu::openContent(
+                    zip, [&](std::string_view ext) { return ext == fixture.extension; }, false,
+                    tmp.path(), opened, &selection)
+                    .empty());
+        CHECK(opened.data == bytes(fixture.contents));
+    }
+
+    // A .chd in the archive still has to be opened as a disc to identify the system.
+    auto iso = retroz::test::makeIso(retroz::test::DiscKind::Unknown);
+    std::ranges::copy(std::string_view("SEGADISCSYSTEM"), iso.begin());
+    const auto chd = retroz::test::makeCdChd(iso, "cdzl");
+    const auto zip = tmp / "disc.zip";
+    REQUIRE(
+        retroz::file::writeAtomic(zip, makeZip({{"game.chd", {chd.begin(), chd.end()}}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == SegaCD);
+    CHECK(selection.cdRegion == retroz::systems::SegaCdRegion::USA);
 }
 
 TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
@@ -66,8 +114,10 @@ TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
     REQUIRE(selection.system);
     CHECK(selection.system->id == retroz::systems::SystemId::PSP);
     emu::Content content;
-    CHECK(emu::openContent(game, [](std::string_view ext) { return ext == "cso"; },
-                           true, dir.path(), content, &selection).empty());
+    CHECK(emu::openContent(
+              game, [](std::string_view ext) { return ext == "cso"; }, true, dir.path(), content,
+              &selection)
+              .empty());
     CHECK(content.corePath == game);
     CHECK(content.data.empty());
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
@@ -262,10 +312,23 @@ TEST_CASE("a disc's .bin opens through the .cue beside it, or a cue sheet made f
     CHECK(emu::preferCueSheet(dir / "Game.sfc") == dir / "Game.sfc");
 
     // A core that takes only cue sheets gets one pointing at the image.
-    REQUIRE(retroz::file::writeAtomic(dir / "Lone.bin", bytes("disc")).empty());
+    const auto disc = retroz::test::makeIso(retroz::test::DiscKind::PlayStation);
+    REQUIRE(retroz::file::writeAtomic(dir / "Lone.bin", disc).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(dir / "Lone.bin", selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == retroz::systems::SystemId::PSX);
+    CHECK(selection.extension == "bin");
+    emu::Content inPlace;
+    REQUIRE(emu::openContent(
+                dir / "Lone.bin", [](std::string_view ext) { return ext == "bin" || ext == "iso"; },
+                true, dir / "tmp", inPlace, &selection)
+                .empty());
+    CHECK(inPlace.corePath == dir / "Lone.bin");
     emu::Content content;
     const auto accepts = [](std::string_view ext) { return ext == "cue" || ext == "chd"; };
-    REQUIRE(emu::openContent(dir / "Lone.bin", accepts, true, dir / "tmp", content).empty());
+    REQUIRE(emu::openContent(dir / "Lone.bin", accepts, true, dir / "tmp", content, &selection)
+                .empty());
     CHECK(content.extension == "cue");
     CHECK(content.corePath.filename() == "Lone.cue");
     const auto sheet = retroz::file::readAll(content.corePath);
@@ -276,4 +339,17 @@ TEST_CASE("a disc's .bin opens through the .cue beside it, or a cue sheet made f
     CHECK(text.find("Lone.bin") != std::string::npos);
     emu::releaseContent(content);
     CHECK_FALSE(std::filesystem::exists(content.corePath));
+}
+
+TEST_CASE("a Wii U game opens in place, and a ZIP of one asks the player to extract it") {
+    TempDir dir;
+    const auto game = dir.path() / "Game.wua";
+    const auto zip = dir.path() / "Game.zip";
+    REQUIRE(retroz::file::writeAtomic(game, bytes("WUA")).empty());
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"Game.wua", "WUA"}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(game, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == retroz::systems::SystemId::WiiU);
+    CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
 }

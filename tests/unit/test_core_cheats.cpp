@@ -18,12 +18,14 @@
 #include "TestUtil.h"
 #include "emu/CheatCodes.h"
 #include "emu/Cheats.h"
+#include "emu/Rewind.h"
 #include "emu/Session.h"
 #include "util/File.h"
 
 #include <doctest.h>
 
 #include <SDL3/SDL_stdinc.h>
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <format>
@@ -397,5 +399,137 @@ TEST_CASE("bundled cores: codes and RAM cheats reach the game on every 2D system
         }
         CHECK(at(t.d) == 0x99);
         s.unload();
+    }
+}
+
+TEST_CASE("bundled cores: Sega test ROMs exercise cheats, states, rewind and battery saves") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_SEGA_TEST_ROMS");
+    if (!cores || !*cores || !roms || !*roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_SEGA_TEST_ROMS to run with the Sega cores");
+        return;
+    }
+    struct SegaCase {
+        SystemId system;
+        const char* file;
+        const char* genie;
+        const char* par;
+    };
+    using enum SystemId;
+    constexpr SegaCase cases[]{
+        {Genesis, "loop.md", "EJCA-AEJA", "FF0030:5555"},
+        {MasterSystem, "loop.sms", "224-00F-A0E", "00C0-3055"},
+        {GameGear, "loop.gg", "224-00F-A0E", "00C0-3055"},
+        {Sega32X, "loop.32x", "EJCA-AEJA", "FF0030:5555"},
+        {SegaCD, "sega-cd.cue", "", "FF0030:5555"},
+    };
+    const fs::path fixtures = roms;
+    for (const auto& fixture : cases) {
+        SUBCASE(fixture.file) {
+            TempDir tmp;
+            CAPTURE(fixture.file);
+            const auto core =
+                findCore(cores, fixture.system == Sega32X ? "picodrive" : "genesis_plus_gx");
+            REQUIRE_FALSE(core.empty());
+            const auto rom = fixtures / fixture.file;
+            emu::ContentSelection selection;
+            REQUIRE(emu::detectContent(rom, selection).empty());
+            REQUIRE(selection.system);
+            CHECK(selection.system->id == fixture.system);
+            emu::Session session{{tmp / "saves", fixtures / "sega-cd-system", tmp / "tmp"}};
+            REQUIRE(session.load(core, rom, &selection).empty());
+            const auto base =
+                retroz::systems::usesSega16BitPad(fixture.system) ? 0xff0000u : 0xc000u;
+            const auto read = [&](std::uint32_t address) -> int {
+                const auto memory = session.cheatMemory();
+                const auto offset = memory.offset(base + address);
+                return offset ? memory.byte(*offset) : -1;
+            };
+            const auto code = [&](std::string_view text) {
+                const auto checked = emu::checkCode(fixture.system, text);
+                REQUIRE(checked);
+                const emu::Cheat cheat{"", checked->code, true};
+                session.applyCheats(
+                    emu::coreCodes(std::span(&cheat, 1), emu::corePartsSeparately(fixture.system)));
+                run(session, 3);
+            };
+            run(session, 3);
+            if (fixture.system == SegaCD) {
+                CHECK(session.cheatMemory().offset(0x80020000));
+                CHECK(session.cheatMemory().offset(0x200000));
+            }
+            if (fixture.system == Sega32X) {
+                CHECK(session.cheatMemory().offset(0x06000000));
+                session.setPortDevice(0, emu::kSegaPad6);
+                CHECK(std::string_view(session.options().get("picodrive_input1")) ==
+                      "6 button pad");
+                session.setPortDevice(0, emu::kSegaPad3);
+                CHECK(std::string_view(session.options().get("picodrive_input1")) ==
+                      "3 button pad");
+            }
+            REQUIRE(read(0x10) == 0x11);
+            if (*fixture.genie) {
+                code(fixture.genie);
+                CHECK(read(0x10) == 0x22);
+                session.applyCheats({});
+                run(session, 3);
+                CHECK(read(0x10) == 0x11);
+            }
+            code(fixture.par);
+            CHECK(read(0x32) == 0x55);
+            session.applyCheats({});
+
+            emu::Cheat ram;
+            ram.ram = true;
+            ram.address = base + 0x20;
+            ram.value = 0x99;
+            emu::applyRamCheats(session.cheatMemory(), std::span(&ram, 1));
+            run(session, 1);
+            CHECK(read(0x22) == 0x99);
+
+            std::vector<std::uint8_t> state;
+            REQUIRE(session.serializeState(state).empty());
+            const auto saved = read(0x24);
+            run(session, 3);
+            CHECK(read(0x24) != saved);
+            REQUIRE(session.unserializeState(state, false).empty());
+            CHECK(read(0x24) == saved);
+
+            emu::Rewind rewind;
+            rewind.configure(4, 3);
+            rewind.frame(session);
+            run(session, 1);
+            REQUIRE(rewind.rewind(session));
+            CHECK(read(0x24) == saved);
+            session.unload();
+
+            const auto saves = tmp / "saves" / selection.system->dataSubdirectory();
+            if (fixture.system == SegaCD) {
+                const auto backup = saves / "scd_U.brm";
+                const auto data = retroz::file::readAll(backup);
+                REQUIRE(data);
+                REQUIRE(data->size() == 0x2000);
+                // Change an unused data byte and check it survives a new session.
+                auto marked = *data;
+                marked[0] = 0xa5;
+                REQUIRE(retroz::file::writeAtomic(backup, marked).empty());
+                REQUIRE(session.load(core, rom, &selection).empty());
+                run(session, 3);
+                session.unload();
+                CHECK(retroz::file::readAll(backup) == marked);
+            } else {
+                const auto backup = saves / "loop.srm";
+                auto data = retroz::file::readAll(backup);
+                REQUIRE(data);
+                const auto marker = std::ranges::find(*data, 0x5a);
+                REQUIRE(marker != data->end());
+                *marker = 0xa5;
+                REQUIRE(retroz::file::writeAtomic(backup, *data).empty());
+                REQUIRE(session.load(core, rom, &selection).empty());
+                run(session, 3);
+                CHECK(read(0x40) == 0xa5);
+                session.unload();
+            }
+        }
     }
 }

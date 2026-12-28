@@ -19,6 +19,18 @@ struct FakeHost final : gui::GuiHost {
     bool loadResult = true;
     std::vector<std::filesystem::path> loads;
     std::vector<std::string> urls;
+    std::filesystem::path shaderDir;
+    std::vector<std::filesystem::path> shaderLoads;
+    std::vector<video::ShaderParameter> shaderParams;
+    int shaderSaves = 0;
+    std::filesystem::path shaderDirectory() override { return shaderDir; }
+    void loadShader(const std::filesystem::path& path) override { shaderLoads.push_back(path); }
+    std::span<const video::ShaderParameter> shaderParameters() override { return shaderParams; }
+    void setShaderParameter(std::size_t i, float value) override {
+        shaderParams.at(i).value = value;
+    }
+    void saveShader() override { ++shaderSaves; }
+
     void resumeGame() override { ++resumes; }
     void quit() override { ++quits; }
     void resetGame() override { ++resets; }
@@ -26,6 +38,11 @@ struct FakeHost final : gui::GuiHost {
     void minimize() override { ++minimizes; }
     bool loadGame(const std::filesystem::path& path) override {
         loads.push_back(path);
+        return loadResult;
+    }
+    std::vector<std::pair<std::filesystem::path, retroz::systems::SystemId>> discLoads;
+    bool loadDisc(const std::filesystem::path& path, retroz::systems::SystemId system) override {
+        discLoads.emplace_back(path, system);
         return loadResult;
     }
     void saveConfig() override { ++configSaves; }
@@ -63,6 +80,8 @@ struct FakeHost final : gui::GuiHost {
         const auto d = portDevices.find(port);
         return d != portDevices.end() ? d->second : 1;
     }
+    int reloads = 0;
+    void reloadGame() override { ++reloads; }
     void setCoreOption(const std::string& key, const std::string& value) override {
         coreOptionChanges.emplace_back(key, value);
         if (options) options->set(key, value);

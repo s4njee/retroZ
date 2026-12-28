@@ -6,6 +6,9 @@ namespace {
 constexpr std::uint8_t kPlexSansRegular[]{@plex_Regular@};
 constexpr std::uint8_t kPlexSansMedium[]{@plex_Medium@};
 constexpr std::uint8_t kPlexSansSemiBold[]{@plex_SemiBold@};
+constexpr std::uint8_t kInterRegular[]{@inter_Regular@};
+constexpr std::uint8_t kInterMedium[]{@inter_Medium@};
+constexpr std::uint8_t kInterSemiBold[]{@inter_SemiBold@};
 } // namespace
 
 std::span<const std::uint8_t> embeddedFont(FontFace face) {
@@ -13,6 +16,9 @@ std::span<const std::uint8_t> embeddedFont(FontFace face) {
     case FontFace::PlexSansRegular: return kPlexSansRegular;
     case FontFace::PlexSansMedium: return kPlexSansMedium;
     case FontFace::PlexSansSemiBold: return kPlexSansSemiBold;
+    case FontFace::InterRegular: return kInterRegular;
+    case FontFace::InterMedium: return kInterMedium;
+    case FontFace::InterSemiBold: return kInterSemiBold;
     }
     return {};
 }

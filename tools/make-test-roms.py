@@ -5,8 +5,9 @@ Usage:
     python3 tools/make-test-roms.py OUTPUT_DIR [--dolphin-timing-switch]
 
 Writes loop.sfc (SNES LoROM), loop.nes (iNES, mapper 0), loop.gb (Game Boy), loop.gba,
-loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP)
-and loop.nro (Switch).
+loop.nds (Nintendo DS), loop.dol (GameCube), wii-loop.elf (Wii), psp-loop.elf (PSP),
+loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD and 32X.
+The Sega CD image pairs with an original test boot ROM under sega-cd-system/.
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
 they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
@@ -67,6 +68,87 @@ def gba():
     rom[0xB2] = 0x96  # fixed value
     rom[0xBD] = (-sum(rom[0xA0:0xBD]) - 0x19) & 0xFF  # header checksum
     return bytes(rom)
+
+
+def sega16(console=b"SEGA GENESIS", battery=True, mars=False):
+    """68000 program with ROM, work RAM and battery RAM probes."""
+    rom = bytearray(128 * 1024)
+    struct.pack_into(">II", rom, 0, 0xFFFF00, 0x200)
+    rom[0x100:0x110] = console.ljust(16)
+    rom[0x120:0x150] = b"RETROZ SEGA TEST".ljust(48)
+    rom[0x150:0x180] = rom[0x120:0x150]
+    rom[0x190] = ord("J")  # standard joypad
+    struct.pack_into(">IIII", rom, 0x1A0, 0, len(rom) - 1, 0xFF0000, 0xFFFFFF)
+    rom[0x1F0:0x200] = b"U".ljust(16)
+    rom[0x400:0x402] = b"\x11\x11"
+    program = bytearray()
+    if mars:
+        # 32X boot header: both SH-2s point to a BRA/NOP loop in cartridge ROM.
+        rom[0x3C0:0x3D0] = b"MARS RETROZ TEST"
+        struct.pack_into(">IIII", rom, 0x3E0, 0x02000410, 0x02000410, 0x02000000, 0x02000000)
+        rom[0x410:0x414] = bytes.fromhex("AFFE 0009")
+    if battery:
+        rom[0x1B0:0x1BC] = b"RA\xF8\x20" + struct.pack(">II", 0x200000, 0x203FFF)
+        program += bytes.fromhex("13FC 0001 00A130F1")  # enable SRAM
+        program += bytes.fromhex("0C39 00A5 00200001 6708")  # keep the test's saved marker
+        program += bytes.fromhex("13FC 005A 00200001")  # otherwise write a new marker
+        program += bytes.fromhex("13F9 00200001 00FF0040")  # copy the marker to work RAM
+    # MOVE.W from the first address to the second, with absolute-long operands.
+    loop = bytearray()
+    for source, dest in ((0x400, 0xFF0010), (0xFF0030, 0xFF0032), (0xFF0020, 0xFF0022)):
+        loop += struct.pack(">HII", 0x33F9, source, dest)
+    loop += bytes.fromhex("5239 00FF0024")  # ADDQ.B #1,$FF0024
+    loop += bytes((0x60, (-len(loop) - 2) & 0xFF))  # BRA to start of loop
+    if mars:
+        # Run the 68000 loop from WRAM while enabling 32X cartridge mapping.
+        program += bytes.fromhex("41F9 00000240 43F9 00FF0100 701F 32D8 51C8 FFFC 4EF9 00FF0100")
+        rom[0x200:0x200 + len(program)] = program
+        # ADEN on, SH-2s held in reset. The 68000 can now exercise the 32X memory map.
+        mars_code = bytes.fromhex("13FC 0001 00A15101")
+        # Cartridge ROM is mapped at $880000 with ADEN set.
+        program = mars_code + loop.replace(bytes.fromhex("00000400"), bytes.fromhex("00880400"))
+        rom[0x240:0x240 + len(program)] = program
+    else:
+        program += loop
+        rom[0x200:0x200 + len(program)] = program
+    checksum = sum(word for (word,) in struct.iter_unpack(">H", rom[0x200:])) & 0xFFFF
+    struct.pack_into(">H", rom, 0x18E, checksum)
+    return bytes(rom)
+
+
+def sega8(game_gear):
+    """Z80 program with ROM, work RAM and battery RAM probes."""
+    rom = bytearray(64 * 1024)  # larger than 48 KB so the core uses Sega's mapper
+    rom[0:4] = bytes.fromhex("F3 C3 00 02")  # DI; JP $0200
+    rom[0x400] = 0x11
+    program = bytes.fromhex(
+        "3E 08 32 FC FF"        # enable SRAM in the $8000-$BFFF bank
+        "3A 00 80 FE A5 28 05"  # keep the test's saved marker
+        "3E 5A 32 00 80"        # otherwise write a new marker
+        "3A 00 80 32 40 C0"     # copy the marker to work RAM
+    )
+    loop_at = 0x200 + len(program)
+    program += bytes.fromhex(
+        "3A 00 04 32 10 C0"     # ROM $0400 -> RAM $C010
+        "3A 30 C0 32 32 C0"     # RAM $C030 -> $C032
+        "3A 20 C0 32 22 C0"     # RAM $C020 -> $C022
+        "21 24 C0 34"           # increment the counter at $C024
+    ) + b"\xC3" + struct.pack("<H", loop_at)
+    rom[0x200:0x200 + len(program)] = program
+    rom[0x7FF0:0x7FF8] = b"TMR SEGA"
+    struct.pack_into("<H", rom, 0x7FFA, (sum(rom[:0x7FF0]) + sum(rom[0x8000:])) & 0xFFFF)
+    rom[0x7FFF] = 0x6E if game_gear else 0x4E  # export region, 64 KiB
+    return bytes(rom)
+
+
+def sega_cd():
+    """A data track with a Sega CD header for use with the test boot ROM."""
+    disc = bytearray(32 * 2048)
+    disc[:16] = b"SEGADISCSYSTEM  "
+    disc[0x100:0x110] = b"SEGA MEGA CD    "
+    disc[0x120:0x150] = b"RETROZ CD TEST".ljust(48)
+    disc[0x1F0] = ord("U")
+    return bytes(disc)
 
 
 def crc16(data):
@@ -232,9 +314,18 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()),
+                       ("loop.md", sega16()), ("loop.sms", sega8(False)),
+                       ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),
+                       ("sega-cd.iso", sega_cd()),
                        ("loop.dol", gamecube(timing_switch)), ("wii-loop.elf", wii(timing_switch)),
                        ("psp-loop.elf", psp()), ("loop.nro", switch())):
         (out / name).write_bytes(data)
+    test_bios = out / "sega-cd-system"
+    test_bios.mkdir(exist_ok=True)
+    (test_bios / "bios_CD_U.bin").write_bytes(sega16(b"SEGA MEGA CD", battery=False))
+    (out / "sega-cd.cue").write_text(
+        'FILE "sega-cd.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n',
+        encoding="ascii")
 
 
 if __name__ == "__main__":

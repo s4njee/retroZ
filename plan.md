@@ -1,6 +1,6 @@
 # retroZ — Project Plan
 
-> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation and Nintendo 64.
+> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X.
 
 ---
 
@@ -43,7 +43,7 @@ ZSNES itself is not used. Emulation is done by libretro cores loaded at runtime.
 | Platform layer | SDL3 | Window, GL context, input, gamepads, audio, high-DPI, drag-and-drop, preferences path. |
 | Graphics | OpenGL 3.3 core profile (macOS: 4.1 core) via glad | Hardware-rendered cores (PSX, N64) require GL. Vulkan via MoltenVK is a post-1.0 option. |
 | Audio | SDL3 `SDL_AudioStream` | Handles resampling. retroZ adds dynamic rate control. |
-| Archives | miniz (vendored) | `.zip` ROM loading. 7z is a stretch goal. |
+| Archives | miniz (vendored) | `.zip` ROM loading. `.7z` came later, with the LZMA SDK (SX2.2 in [expansion-backlog.md](expansion-backlog.md)). |
 | Config | INI (`inih` or a small in-house parser) | Same spirit as ZSNES's flat config files. |
 | Tests | doctest | Unit and integration tests, plus GUI golden-image tests. |
 | CI | GitHub Actions | Linux (GCC + Clang), Windows (MSVC), macOS (arm64 + x86_64). |
@@ -697,7 +697,7 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.1 Core acquisition (M)
 
 **S8.1.1** As a developer, I want a script that fetches pinned core builds so that releases are reproducible.
-- [x] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256. Linux x86_64 is pinned so far; Windows and macOS need entries in the lock file.
+- [x] `tools/fetch-cores.py` downloads the listed cores for a given OS and architecture from the libretro buildbot and verifies them by SHA-256. Linux x86_64 is pinned; for Apple Silicon Macs there are only nightly builds, so it takes the latest and records which. Windows needs an entry in the lock file.
 - [x] Versions and hashes are pinned in `cores.lock.json`: one buildbot stable archive (1.22.2), so the pin never moves.
 
 **S8.1.2** As a packager, I want cores built from source in CI eventually so that releases don't depend on nightlies.
@@ -748,7 +748,7 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E9.2 Robustness (S)
 
 **S9.2.1** As a player, I want retroZ never to lose my saves or crash on bad input.
-- [ ] Fuzzing on the archive loader and header sniffing (libFuzzer, 1 hour, no crashes).
+- [ ] Fuzzing on the archive loader and header sniffing (libFuzzer, 1 hour, no crashes). *The archive loader is fuzzed since SX2.2, for minutes so far and 60 s in each CI run.*
 - [ ] Corrupt savestates and SRAM files are rejected gracefully.
 - [ ] A crash in a core is caught where possible, and SRAM is flushed regularly (S1.6.1) to limit loss.
 
@@ -782,7 +782,7 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 - [x] Verified by tapping through *1001 Touch Games*' profile screens and GoldenEye's setup screens.
 - [x] Gamepads: the right stick moves melonDS DS's cursor and R2 touches; L2, L3 (microphone) and R3 (next layout) reach the core.
 - [ ] Keyboard bindings for L2, R2, L3 and R3 (the INPUT window has ZSNES's twelve buttons).
-- [ ] The libretro microphone interface (melonDS DS substitutes silence without it).
+- [x] The libretro microphone interface (melonDS DS substitutes silence without it): SX1.4 in [expansion-backlog.md](expansion-backlog.md).
 
 ### E10.3 Cheats and messages (S)
 
@@ -800,13 +800,16 @@ settings and more) have their own backlog with stories in [docs/backlog.md](docs
 GUI themes beyond ZSNES's (Blackbird and Win32 Classic) are planned in
 [docs/themes-plan.md](docs/themes-plan.md) as M11. GameCube and Wii through Dolphin, built
 from a submodule that can be moved to any Dolphin release tag, are planned in
-[docs/dolphin-plan.md](docs/dolphin-plan.md) as M12.
+[docs/dolphin-plan.md](docs/dolphin-plan.md) as M12. More systems, more platforms and the
+frontend features they need (including most of the items listed below) have epics and stories
+in [expansion-backlog.md](expansion-backlog.md). What stands between today's builds and a release
+anyone can download is ordered in [backlog.md](backlog.md).
 
 - Vulkan HW render path (MoltenVK on macOS) for ParaLLEl-RDP/RSP N64 and Vulkan PSX renderers.
 - Rewind, if it isn't in v1.0.
 - Movie recording and playback (ZSNES had `.zmv` movies).
 - Netplay through libretro netplay protocols, with the ZSNES NETPLAY menu enabled.
-- 7z archive support.
+- ~~7z archive support.~~ Done: SX2.2 in [expansion-backlog.md](expansion-backlog.md).
 - Additional systems (Genesis, Master System, PC Engine) in the same UI.
 - Core updater in a ZSNES-style window.
 - Steam Deck / handheld controller-only mode.

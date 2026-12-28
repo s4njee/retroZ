@@ -9,10 +9,10 @@
 #include "gui/screens/Screens.h"
 #include "libretro/CoreOptions.h"
 #include "systems/Systems.h"
+#include "systems/VideoOptions.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <vector>
 
 namespace retroz::gui {
@@ -45,6 +45,35 @@ CoreOptions::Option const* resolutionOption(Gui& gui) {
     return nullptr;
 }
 
+// The same tab for a core with a list of video settings (systems::videoOptions).
+constexpr int kSettingRows = 16;
+constexpr int kSettingChars = 35;
+
+struct Setting {
+    const systems::VideoOption* about;
+    const CoreOptions::Option* option;
+};
+
+// The settings the core has. Row 0 of the tab is the preset; these follow it.
+std::vector<Setting> videoSettings(Gui& gui) {
+    std::vector<Setting> found;
+    const CoreOptions* options = gui.host().coreOptions();
+    if (!options) return found;
+    for (const auto& about : systems::videoOptions()) {
+        if (const auto* o = options->find(about.key); o && !o->values.empty()) {
+            found.push_back({&about, o});
+        }
+    }
+    return found;
+}
+
+bool reloadWaits(Gui& gui) {
+    const CoreOptions* options = gui.host().coreOptions();
+    return options && std::ranges::any_of(videoSettings(gui), [&](const Setting& s) {
+               return systems::waitsForReload(*options, *s.option);
+           });
+}
+
 int valueIndex(const CoreOptions::Option& o) {
     const auto it = std::ranges::find(o.values, o.value);
     return it == o.values.end() ? 0 : static_cast<int>(it - o.values.begin());
@@ -54,17 +83,22 @@ void selectFilter(config::Settings::Video& video, Filter filter) {
     video.effects.filter = filter;
     if (filter != Filter::None) {
         video.effects.scanlines = Scanlines::None;
+        video.shaderPreset.clear();
     }
     if (filter == Filter::Ntsc) video.bilinear = false;
 }
 
 void selectScanlines(config::Settings::Video& video, Scanlines strength) {
     video.effects.scanlines = strength;
-    if (strength != Scanlines::None) video.effects.filter = Filter::None;
+    if (strength != Scanlines::None) {
+        video.effects.filter = Filter::None;
+        video.shaderPreset.clear();
+    }
 }
 
 void toggleInterpolation(config::Settings::Video& video) {
     video.bilinear = !video.bilinear;
+    if (video.bilinear) video.shaderPreset.clear();
     if (video.bilinear && video.effects.filter == Filter::Ntsc) {
         video.effects.filter = Filter::None;
     }
@@ -76,16 +110,21 @@ void VideoScreen::opened(Gui& gui) {
     // GUITryMenuItem: the cursor starts on the current mode.
     const auto current = std::ranges::find(kModeOrder, gui.settings().video.mode);
     cursor_ = static_cast<int>(current - kModeOrder.begin());
+    browseShaders_ = false;
     view_ = kModeCount > kModeRows ? std::min(cursor_, kModeCount - kModeRows) : 0;
 }
 
 void VideoScreen::draw(Gui& gui, Painter& p) {
     const auto& v = gui.settings().video;
-    static constexpr std::array<std::string_view, 3> kTabs{"MODES", "FILTERS", "3D"};
+    static constexpr std::array<std::string_view, 4> kTabs{"MODES", "FILTERS", "3D", "SHADER"};
     p.tabs(kTabs, tab_);
     const auto base = ButtonTone::Standard;
+    if (tab_ == 3) {
+        drawShader(gui, p);
+        return;
+    }
     if (tab_ == 2) {
-        drawResolution(gui, p);
+        draw3d(gui, p);
         return;
     }
 
@@ -149,8 +188,13 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     if (inArea(x, y, 1, 11, 38, 22)) tab_ = 0;
     if (inArea(x, y, 41, 11, 90, 22)) tab_ = 1;
     if (inArea(x, y, 93, 11, 112, 22)) tab_ = 2; // retroZ's 3D tab, after FILTERS
+    if (inArea(x, y, 115, 11, 157, 22)) tab_ = 3;
+    if (tab_ == 3) {
+        clickShader(gui, x, y);
+        return;
+    }
     if (tab_ == 2) {
-        clickResolution(gui, x, y);
+        click3d(gui, x, y);
         return;
     }
     if (tab_ == 0) {
@@ -184,7 +228,10 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     for (std::size_t i = 0; i < kScanlines.size(); ++i) {
         if (hitsRadio(x, y, 18 + 50 * static_cast<int>(i), 87)) selectScanlines(v, kScanlines[i]);
     }
-    if (hitsCheckbox(x, y, 18, 115)) v.effects.grayscale = !v.effects.grayscale;
+    if (hitsCheckbox(x, y, 18, 115)) {
+        v.effects.grayscale = !v.effects.grayscale;
+        if (v.effects.grayscale) v.shaderPreset.clear();
+    }
     if (hitsCheckbox(x, y, 18, 145)) v.vsync = !v.vsync;
     if (v.vsync && hitsCheckbox(x, y, 128, 145)) v.adaptiveSync = !v.adaptiveSync;
     if (hitsCheckbox(x, y, 18, 175)) v.keep43 = !v.keep43;
@@ -195,6 +242,13 @@ void VideoScreen::click(Gui& gui, int x, int y) {
 void VideoScreen::drag(Gui& gui, int x, int y) { click(gui, x, y); }
 
 void VideoScreen::buttonReleased(Gui& gui, int button) {
+    if (button >= 20 && button <= 24) {
+        shaderButton(gui, button);
+        return;
+    }
+    if (button == 25) step3d(gui, -1);
+    if (button == 26) step3d(gui, 1);
+    if (button == 27 && reloadWaits(gui)) gui.host().reloadGame();
     if (button != 4) return;
     // GUIProcVideo: switch to the highlighted mode.
     auto& v = gui.settings().video;
@@ -209,12 +263,16 @@ void VideoScreen::buttonReleased(Gui& gui, int button) {
 
 void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     if (key == GuiKey::Tab) {
-        tab_ = (tab_ + 1) % 3;
+        tab_ = (tab_ + 1) % 4;
+        browseShaders_ = false;
+        return;
+    }
+    if (tab_ == 3) {
+        keyShader(gui, key, upper);
         return;
     }
     if (tab_ == 2) {
-        if (key == GuiKey::Up) stepResolution(gui, -1);
-        if (key == GuiKey::Down) stepResolution(gui, 1);
+        key3d(gui, key);
         return;
     }
     if (tab_ == 0) {
@@ -231,10 +289,156 @@ void VideoScreen::key(Gui& gui, GuiKey key, char, char upper) {
     case 'N':
         selectFilter(v, v.effects.filter == Filter::Ntsc ? Filter::None : Filter::Ntsc);
         break;
-    case 'G': v.effects.grayscale = !v.effects.grayscale; break;
+    case 'G':
+        v.effects.grayscale = !v.effects.grayscale;
+        if (v.effects.grayscale) v.shaderPreset.clear();
+        break;
     default: return;
     }
     gui.host().settingsChanged();
+}
+
+void VideoScreen::draw3d(Gui& gui, Painter& p) {
+    const auto settings = videoSettings(gui);
+    if (settings.empty()) {
+        drawResolution(gui, p);
+        return;
+    }
+    const int count = static_cast<int>(settings.size()) + 1;
+    cursor3d_ = std::clamp(cursor3d_, 0, count - 1);
+    view3d_ = std::clamp(view3d_, std::max(0, cursor3d_ - kSettingRows + 1), cursor3d_);
+    p.sunkenBox(5, 26, 218, 26 + kSettingRows * 8 + 2, false);
+    p.scrollBar(220, 26, view3d_, count, kSettingRows, kSettingRows * 8 + 3);
+    p.cursorBar(5, 218, (cursor3d_ - view3d_) * 8 + 28, 7);
+    const auto row = [&](int y, std::string_view label, std::string_view value, bool waits) {
+        p.text(8, y, label);
+        value = utf8Substr(value, 0, 19);
+        const int x = 8 + 6 * (kSettingChars - static_cast<int>(utf8Length(value)));
+        if (waits) p.textYellow(x - 12, y, "*");
+        p.textGreen(x, y, value);
+    };
+    const auto presets = systems::videoPresets();
+    const int preset = systems::currentPreset(*gui.host().coreOptions());
+    std::string_view help = "SETS SEVERAL OF THESE AT ONCE.";
+    if (preset >= 0) help = presets[static_cast<std::size_t>(preset)].help;
+    for (int line = 0; line < kSettingRows; ++line) {
+        const int i = view3d_ + line;
+        if (i >= count) break;
+        const int y = 30 + 8 * line;
+        if (i == 0) {
+            row(y, "PRESET",
+                preset < 0 ? "YOUR OWN" : presets[static_cast<std::size_t>(preset)].name, false);
+            continue;
+        }
+        const auto& s = settings[static_cast<std::size_t>(i - 1)];
+        row(y, s.about->label, systems::videoValue(*s.option),
+            systems::waitsForReload(*gui.host().coreOptions(), *s.option));
+    }
+    if (cursor3d_ > 0) help = settings[static_cast<std::size_t>(cursor3d_ - 1)].about->help;
+    // Two lines, broken between words.
+    std::string_view rest;
+    if (help.size() > 38) {
+        const auto space = help.rfind(' ', 38);
+        rest = help.substr(space + 1);
+        help = help.substr(0, space);
+    }
+    p.text(6, 162, help);
+    p.text(6, 170, rest);
+    const bool waits = reloadWaits(gui);
+    if (waits) {
+        p.textYellow(6, 184, "* NEEDS APPLY");
+    }
+    const auto base = ButtonTone::Standard;
+    p.button(110, 184, 140, 195, "<", gui.pressedButton() == 25, base);
+    p.button(145, 184, 175, 195, ">", gui.pressedButton() == 26, base);
+    if (waits) p.button(180, 184, 236, 195, "APPLY", gui.pressedButton() == 27, base);
+}
+
+// Changes the setting under the cursor to its next or previous value.
+void VideoScreen::step3d(Gui& gui, int direction) {
+    const auto settings = videoSettings(gui);
+    if (settings.empty() || cursor3d_ > static_cast<int>(settings.size())) return;
+    const auto next = [&](int from, std::size_t count) {
+        const int n = static_cast<int>(count);
+        return static_cast<std::size_t>(((from + direction) % n + n) % n);
+    };
+    if (cursor3d_ == 0) {
+        const auto presets = systems::videoPresets();
+        const int current = systems::currentPreset(*gui.host().coreOptions());
+        // From settings of the player's own, either way starts at an end of the list.
+        const int from = current < 0 && direction < 0 ? 0 : current;
+        for (const auto& [key, value] : presets[next(from, presets.size())].values) {
+            const auto* o = gui.host().coreOptions()->find(key);
+            if (o && o->value != value) {
+                gui.host().setCoreOption(std::string(key), std::string(value));
+            }
+        }
+        return;
+    }
+    const auto& o = *settings[static_cast<std::size_t>(cursor3d_ - 1)].option;
+    const std::string key = o.key;
+    gui.host().setCoreOption(key, std::string(o.values[next(valueIndex(o), o.values.size())]));
+}
+
+void VideoScreen::click3d(Gui& gui, int x, int y) {
+    const auto settings = videoSettings(gui);
+    if (settings.empty()) {
+        clickResolution(gui, x, y);
+        return;
+    }
+    const int count = static_cast<int>(settings.size()) + 1;
+    if (inArea(x, y, 5, 27, 218, 26 + kSettingRows * 8)) {
+        const int index = (y - 27) / 8 + view3d_;
+        if (index < count) {
+            // As in CORE OPTIONS, a second click on the same row steps its value.
+            if (!gui.holding() && index == cursor3d_ && gui.doubleClickTicks() != 0) {
+                gui.doubleClickTicks() = 0;
+                step3d(gui, 1);
+            } else if (!gui.holding()) {
+                gui.doubleClickTicks() = 30;
+            }
+            cursor3d_ = index;
+        }
+        gui.holdBox(5, 26, 218, 27 + kSettingRows * 8);
+        return;
+    }
+    // The view follows the cursor, so the scroll bar's arrows move both.
+    if (inArea(x, y, 220, 26, 227, 33) && view3d_ > 0) {
+        --view3d_;
+        cursor3d_ = std::min(cursor3d_, view3d_ + kSettingRows - 1);
+    }
+    if (inArea(x, y, 220, 26 + kSettingRows * 8 - 5, 227, 26 + kSettingRows * 8 + 2) &&
+        view3d_ + kSettingRows < count) {
+        ++view3d_;
+        cursor3d_ = std::max(cursor3d_, view3d_);
+    }
+    if (inArea(x, y, 110, 184, 140, 195)) gui.holdButton(110, 184, 140, 195, 25);
+    if (inArea(x, y, 145, 184, 175, 195)) gui.holdButton(145, 184, 175, 195, 26);
+    if (reloadWaits(gui) && inArea(x, y, 180, 184, 236, 195)) {
+        gui.holdButton(180, 184, 236, 195, 27);
+    }
+}
+
+void VideoScreen::key3d(Gui& gui, GuiKey key) {
+    const auto settings = videoSettings(gui);
+    if (settings.empty()) {
+        if (key == GuiKey::Up) stepResolution(gui, -1);
+        if (key == GuiKey::Down) stepResolution(gui, 1);
+        return;
+    }
+    const int last = static_cast<int>(settings.size());
+    switch (key) {
+    case GuiKey::Up: cursor3d_ = std::max(cursor3d_ - 1, 0); break;
+    case GuiKey::Down: cursor3d_ = std::min(cursor3d_ + 1, last); break;
+    case GuiKey::PageUp: cursor3d_ = std::max(cursor3d_ - kSettingRows, 0); break;
+    case GuiKey::PageDown: cursor3d_ = std::min(cursor3d_ + kSettingRows, last); break;
+    case GuiKey::Home: cursor3d_ = 0; break;
+    case GuiKey::End: cursor3d_ = last; break;
+    case GuiKey::Left: step3d(gui, -1); break;
+    case GuiKey::Right: step3d(gui, 1); break;
+    case GuiKey::Enter: buttonReleased(gui, 27); break; // APPLY
+    default: break;
+    }
 }
 
 void VideoScreen::drawResolution(Gui& gui, Painter& p) {
@@ -344,14 +548,6 @@ void optionRow(Painter& p, int x, int y, const CoreOptions::Option& o) {
     p.textGreen(x + 6 * room, y, value);
 }
 
-// Whether an option's help says it takes effect only when the core starts again (Dolphin's
-// "Requires core RESTART.").
-bool needsRestart(const CoreOptions::Option& o) {
-    std::string info = o.info;
-    for (char& c : info) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return info.find("restart") != std::string::npos;
-}
-
 } // namespace
 
 void CoreOptionsScreen::draw(Gui& gui, Painter& p) {
@@ -410,7 +606,8 @@ void CoreOptionsScreen::step(Gui& gui, int direction) const {
                        : o.values[static_cast<std::size_t>(((i + direction) % n + n) % n)];
     if (value == o.value) return;
     gui.host().setCoreOption(o.key, value);
-    if (needsRestart(o)) gui.showMessage("LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT.");
+    if (systems::needsReload(*gui.host().coreOptions(), o))
+        gui.showMessage("LOAD THE GAME AGAIN FOR THIS TO TAKE EFFECT.");
 }
 
 void CoreOptionsScreen::click(Gui& gui, int x, int y) {

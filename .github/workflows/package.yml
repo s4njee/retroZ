@@ -1,7 +1,7 @@
 name: Package
 
-# Builds the Linux AppImage (one file with the bundled cores), tests it on several
-# distributions and publishes it:
+# Builds the Linux AppImage (one file with the bundled cores) and tests it on several
+# distributions, builds and tests the macOS app, and publishes both:
 #   - a push to main replaces the assets of the rolling "continuous" prerelease;
 #   - a pushed tag vX.Y.Z creates the GitHub release for that tag.
 # Pull requests build and test it only. See docs/packaging.md.
@@ -52,6 +52,7 @@ jobs:
       - name: Build, test and package
         env:
           APPIMAGE_NAME: ${{ steps.name.outputs.name }}
+          WITH_SHADER_RUNTIME: 1
         run: packaging/linux/build-in-container.sh out
 
       - name: Checksum
@@ -76,11 +77,11 @@ jobs:
       matrix:
         include:
           - image: ubuntu:24.04
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
           - image: debian:12
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
           - image: fedora:latest
-            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL zlib which
+            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which
           - image: archlinux:latest
             install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which
     steps:
@@ -96,9 +97,50 @@ jobs:
           chmod +x "out/${{ needs.appimage.outputs.name }}"
           xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "out/${{ needs.appimage.outputs.name }}"
 
+  macos:
+    name: macOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the file name
+        id: name
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "name=retroZ-${GITHUB_REF_NAME#v}-macos-arm64.zip" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=retroZ-continuous-macos-arm64.zip" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Cache downloaded dependencies
+        uses: actions/cache@v4
+        with:
+          path: out/build/_deps
+          key: macos-package-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+
+      - name: Build, test and package
+        env:
+          APP_ZIP_NAME: ${{ steps.name.outputs.name }}
+        run: packaging/macos/package.sh out
+
+      - name: Checksum
+        working-directory: out
+        run: shasum -a 256 "${{ steps.name.outputs.name }}" > "${{ steps.name.outputs.name }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: |
+            out/${{ steps.name.outputs.name }}
+            out/${{ steps.name.outputs.name }}.sha256
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [appimage, distros]
+    needs: [appimage, distros, macos]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -110,6 +152,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: appimage
+          path: out
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-app
           path: out
 
       - name: Release ${{ github.ref_name }}

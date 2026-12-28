@@ -61,11 +61,17 @@ public:
     void gradientRect(const RectF& r, Argb from, Argb to, bool vertical);
 
     // A soft shadow: the rounded rectangle blurred over `blur` pixels. Only the part outside
-    // the rectangle is drawn, since what casts it covers the rest.
-    void shadow(const RectF& r, float radius, float blur, Argb color);
+    // the rectangle is drawn, since what casts it covers the rest; with `inside`, all of it is,
+    // for a shadow that lies lower than what casts it.
+    void shadow(const RectF& r, float radius, float blur, Argb color, bool inside = false);
 
     // A coverage mask (a glyph), w x h bytes, its top-left pixel at (x, y).
     void mask(int x, int y, const std::uint8_t* coverage, int w, int h, int stride, Argb color);
+
+    // A picture, its top-left pixel at (x, y), inside the rounded rectangle `shape`.
+    void image(int x, int y, const video::Frame& picture, const RectF& shape, float radius);
+    // Makes `area` see-through where it lies inside the rounded rectangle `shape`.
+    void cut(const RectF& area, const RectF& shape, float radius);
 
 private:
     // Fills the shape whose signed distance (negative inside) `sdf` gives for each pixel

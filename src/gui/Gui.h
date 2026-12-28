@@ -20,6 +20,7 @@
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "video/Frame.h"
+#include "video/ShaderPreset.h"
 #include "video/Viewport.h"
 
 #include <array>
@@ -60,6 +61,9 @@ public:
     // Loads a game (the Load window, the recent-games menu). Returns false if it failed; the
     // host has reported why.
     virtual bool loadGame(const std::filesystem::path& path) = 0;
+    // The same for a disc image whose system the player chose (Gui::askDiscSystem), which the
+    // host remembers if the game loads.
+    virtual bool loadDisc(const std::filesystem::path&, systems::SystemId) { return false; }
     virtual void saveConfig() = 0; // MISC > SAVE CFG
     // A setting changed that the host applies (video, sound, speed...).
     virtual void settingsChanged() {}
@@ -102,6 +106,14 @@ public:
     virtual void loadState() {}
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
+    // Loads the game again, for options the core reads only then, and goes on where it was.
+    virtual void reloadGame() {}
+    // VIDEO > SHADER. The host owns the live OpenGL chain and the writable preset directory.
+    virtual std::filesystem::path shaderDirectory() { return {}; }
+    virtual void loadShader(const std::filesystem::path&) {}
+    virtual std::span<const video::ShaderParameter> shaderParameters() { return {}; }
+    virtual void setShaderParameter(std::size_t, float) {}
+    virtual void saveShader() {}
     // Whether the OS uses a dark appearance (the Blackbird theme's `system` mode).
     virtual bool systemDarkMode() { return true; }
     // Drives or volumes the Load window lists after the directories.
@@ -128,6 +140,16 @@ public:
     const GameInfo& gameInfo() const { return gameInfo_; }
     void rememberGame(const std::filesystem::path& path, std::string_view displayName = {});
 
+    // Asks which of `choices` a disc image is for, in the DISC SYSTEM window, then loads it with
+    // GuiHost::loadDisc().
+    struct DiscQuestion {
+        std::filesystem::path path;
+        std::vector<const systems::System*> choices;
+    };
+    void askDiscSystem(const std::filesystem::path& path,
+                       std::vector<const systems::System*> choices);
+    const DiscQuestion& discQuestion() const { return discQuestion_; }
+
     // Input, in GUI coordinates (0..255, 0..223).
     void mouseMoved(int x, int y);
     void mouseButton(bool down);
@@ -135,6 +157,8 @@ public:
 
     // Advances the 36 Hz GUI clock (snow, messages, cursor blink).
     void advanceTicks(unsigned ticks) { pendingTicks_ += ticks; }
+
+    void updateBackdrop(const video::Frame* game);
 
     // Draws a frame: background, effect, windows, menu bar, pointer, message.
     void render();
@@ -241,7 +265,8 @@ private:
     config::Settings& settings_;
     std::array<std::uint32_t, 256> palette_{};
     bool backdropGame_ = false; // the backdrop shows a frozen game
-    Canvas background_;         // GUIBufferData: the converted backdrop
+    std::optional<video::ScaleMode> backdropMode_;
+    Canvas background_; // GUIBufferData: the converted backdrop
     Canvas canvas_;
     video::Frame frame_;
     MenuBar menuBar_;
@@ -253,6 +278,7 @@ private:
     bool chromeDirty_ = true;
     bool chromeChanged_ = false;
     GameInfo gameInfo_;
+    DiscQuestion discQuestion_;
 
     // Windows (GUIwinorder, GUIwinposx/y).
     std::vector<WindowId> windowOrder_;

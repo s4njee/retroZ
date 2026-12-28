@@ -359,11 +359,72 @@ void GuiOptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
 
 // --- BIOS (retroZ) -----------------------------------------------------------------------------
 
+namespace {
+
+constexpr int kBiosRows = 13;
+constexpr int kBiosScrollX = 232;
+constexpr int kBiosScrollY = 51;
+constexpr int kBiosScrollHeight = 120;
+
+std::string_view biosSystemLabel(systems::SystemId id) {
+    using enum systems::SystemId;
+    switch (id) {
+    case PSX: return "PSX";
+    case GBA: return "GBA";
+    case NDS: return "NDS";
+    case GameCube: return "GC";
+    case Genesis: return "MD";
+    case MasterSystem: return "SMS";
+    case GameGear: return "GG";
+    case SegaCD: return "SCD";
+    default: return {};
+    }
+}
+
+} // namespace
+
 void BiosScreen::opened(Gui& gui) {
     const auto dir = platform::pathFromUtf8(gui.settings().paths.bios);
     status_.clear();
     for (const auto& bios : systems::biosManifest())
         status_.push_back(systems::checkBios(dir, bios));
+    first_ = 0;
+}
+
+void BiosScreen::scrollTo(int first) {
+    first_ = std::clamp(first, 0, std::max(0, static_cast<int>(status_.size()) - kBiosRows));
+}
+
+void BiosScreen::showSystem(systems::SystemId system) {
+    const auto manifest = systems::biosManifest();
+    const auto row = std::ranges::find(manifest, system, &systems::BiosFile::system);
+    if (row != manifest.end()) scrollTo(static_cast<int>(row - manifest.begin()));
+}
+
+void BiosScreen::click(Gui&, int x, int y) {
+    if (!inArea(x, y, kBiosScrollX, kBiosScrollY, kBiosScrollX + 7,
+                kBiosScrollY + kBiosScrollHeight - 1))
+        return;
+    if (y < kBiosScrollY + 8)
+        scrollTo(first_ - 1);
+    else if (y >= kBiosScrollY + kBiosScrollHeight - 8)
+        scrollTo(first_ + 1);
+    else {
+        const int last = std::max(0, static_cast<int>(status_.size()) - kBiosRows);
+        scrollTo((y - kBiosScrollY - 8) * last / (kBiosScrollHeight - 17));
+    }
+}
+
+void BiosScreen::key(Gui&, GuiKey key, char, char) {
+    switch (key) {
+    case GuiKey::Up: scrollTo(first_ - 1); break;
+    case GuiKey::Down: scrollTo(first_ + 1); break;
+    case GuiKey::PageUp: scrollTo(first_ - kBiosRows); break;
+    case GuiKey::PageDown: scrollTo(first_ + kBiosRows); break;
+    case GuiKey::Home: scrollTo(0); break;
+    case GuiKey::End: scrollTo(static_cast<int>(status_.size())); break;
+    default: break;
+    }
 }
 
 void BiosScreen::draw(Gui& gui, Painter& p) {
@@ -372,14 +433,14 @@ void BiosScreen::draw(Gui& gui, Painter& p) {
     p.fieldText(8, 28, gui.settings().paths.bios, 37, false);
     p.textYellow(6, 42, "SYS FILE          REGION    STATUS");
     const auto manifest = systems::biosManifest();
-    for (std::size_t i = 0; i < manifest.size() && i < status_.size(); ++i) {
+    p.scrollBar(kBiosScrollX, kBiosScrollY, first_, static_cast<int>(status_.size()), kBiosRows,
+                kBiosScrollHeight);
+    for (int row = 0; row < kBiosRows; ++row) {
+        const auto i = static_cast<std::size_t>(first_ + row);
+        if (i >= status_.size()) break;
         const auto& bios = manifest[i];
-        const int y = 54 + 9 * static_cast<int>(i);
-        const char* system = bios.system == systems::SystemId::PSX        ? "PSX"
-                             : bios.system == systems::SystemId::NDS      ? "NDS"
-                             : bios.system == systems::SystemId::GameCube ? "GC"
-                                                                          : "GBA";
-        p.text(11, y, GuiText::label(system));
+        const int y = 54 + 9 * row;
+        p.text(11, y, GuiText::label(biosSystemLabel(bios.system)));
         // The GameCube's IPLs show from their GC folder (USA/IPL.BIN), which the line below
         // the list names.
         std::string file(bios.file);

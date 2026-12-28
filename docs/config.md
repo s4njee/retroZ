@@ -20,10 +20,38 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 | `grayscale` | `0` | `1` converts the game image to grayscale |
 | `bilinear` | `0` | `1` enables bilinear final scaling. NTSC uses nearest-neighbor final scaling |
 | `gamma` | `0` | `0`–`15`. Rebind the gamma shortcuts in MISC → MISC KEYS |
+| `shader_preset` | empty | Global path to a RetroArch `.slangp` file. Set it in VIDEO → SHADER |
 
 `[gui] filtered_gui` defaults to `1`. Set it to `0` or clear FILTERED GUI to keep the pause menu's pixels sharp with game filters enabled. In-game messages, snapshots and state thumbnails use their original pixels.
 
 [Video filter reference and verification](zsnes-reference/video-filters.md)
+
+[RetroArch shader setup and tuning](shaders.md)
+
+## Front end
+
+`[gui] frontend` picks what retroZ opens with: `library` (the default) shows your games by console,
+with their pictures, and `zsnes` opens ZSNES's own GUI with the Load window, as retroZ always did.
+The library's *Classic menus* open that GUI too, and Esc goes back.
+
+The library keeps these keys in `[library]`:
+
+| Key | Default | Values |
+|---|---:|---|
+| `folder0`, `folder1`... | none | The folders it looks for games in, numbered from 0 without gaps. Their subfolders are searched too, so list only the top one |
+| `place` | `all` | What it shows: `all`, `favourites`, `recent` or a system's key such as `snes` |
+| `sort` | `name` | `name`, `played`, `year` or `rating` |
+| `tile_size` | `184` | `140`–`320`: the least width of a game in the grid |
+| `details` | `0` | `1` shows the panel about the selected game |
+| `videos` | `selected` | Which videos play: `selected` (the selected game's, or the one the mouse points at), `visible` (every game in sight, 12 at most) or `none`. The others show a picture |
+| `video_sound` | `0` | `1` plays the selected video's sound, at the volume set for games |
+| `interface_size` | `100` | `100`–`200`: percent. Library settings offers 100, 125, 150 and 200 |
+| `window_width`, `window_height` | `1280`, `800` | The window's size, kept from the last run. While the library is the front end, loading a game doesn't resize the window |
+
+Videos need `retroz-video`, a library that comes with the packages and that `./build.sh` makes
+([packaging](packaging.md)). Without it, the library shows pictures. It also does while the system
+asks for less motion (*Reduce motion* on a Mac, *Animation effects* off on Windows; retroZ doesn't
+read this setting on Linux). Nothing plays while a game runs or the window can't be seen.
 
 ## GUI theme
 
@@ -72,6 +100,26 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 | Key | Default | Values |
 |---|---:|---|
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
+| `[disc_systems] disc0`, `disc1`... | none | The system chosen for a disc image that doesn't show which one it is for: a system (`psx`, `psp`, `gamecube` or `wii`), a space and the file's full path. Delete a line while retroZ is closed to be asked again |
+
+## Core options
+
+Each core's own options are in a section named after it, such as `[core dolphin-emu]`, with the
+core's keys and values. CONFIG → CORE OPTS changes them, and so does CONFIG → VIDEO → 3D. One key
+there is retroZ's own:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `[core dolphin-emu] retroz_renderer` | `vulkan` | What draws GameCube and Wii games: `vulkan` or `opengl`. Only used on macOS with MoltenVK installed (`brew install molten-vk`); anywhere else, and where Vulkan doesn't work, it is OpenGL. Read when a game loads |
+
+Cemu's core reads its own files in the BIOS folder's `Cemu` folder: `keys.txt` holds the keys of
+Wii U disc images, one of 32 hexadecimal digits per line, and `log.txt` says what went wrong when a
+game doesn't start. Its games' saves are in `wiiu/Cemu/mlc01` in the saves folder.
+
+On macOS retroZ starts melonDS DS with `melonds_threaded_renderer = disabled` instead of the core's
+`enabled`. The game waits for that thread in every frame, which makes it stutter while the Mac is
+busy with other work. If a DS game is too slow all the time, turn "Threaded Software Renderer" back
+on in CONFIG → CORE OPTS.
 
 ## Eden
 
@@ -91,12 +139,41 @@ On macOS, a value like `/Users/player/Local Apps/eden.app` also works.
 Set Eden's controls, console files and options in Eden itself. This key does not move Eden's
 settings or saves into retroZ's data directory.
 
+## Skyscraper
+
+The library's *Get pictures and videos…* runs [Skyscraper](https://github.com/Gemba/skyscraper),
+which has to be installed. retroZ looks for a program called `Skyscraper` (`Skyscraper.exe` on
+Windows) in `.local/bin`, `bin` and `Applications` in your home folder, in `/usr/local/bin`,
+`/opt/homebrew/bin` and RetroPie's folder, and in those of `PATH`. On Linux, an AppImage there may
+keep the name it was downloaded with. If it is somewhere else, edit `retroz.cfg` while retroZ is
+closed; then only this path counts:
+
+```ini
+[paths]
+skyscraper=/home/player/tools/Skyscraper
+```
+
+What it finds is kept in the folder `skyscraper` in retroZ's data directory: `lists` and `media`
+are what the library shows, and `cache` is Skyscraper's, which the videos in `media` are links to
+on Linux and macOS. Deleting the whole folder removes everything that was got this way, and nothing
+else.
+
+Your ScreenScraper account, if you have one, belongs in Skyscraper's own settings, usually
+`~/.skyscraper/config.ini`. retroZ doesn't ask for it or read it. A new file has both lines with a
+`;` in front, which turns them off; remove it from both:
+
+```ini
+[screenscraper]
+userCreds="NAME:PASSWORD"
+```
+
 ## Shortcuts and cheats
 
 | Key | Default | Values |
 |---|---:|---|
 | `[hotkeys] enable_button` | none | A gamepad binding. While set, gamepad shortcuts work only while it is held |
 | `[hotkeys] disc_eject`, `disc_next`, `disc_previous` | none | GAME → DISC's shortcuts; they can be set in that window |
+| `[hotkeys] game_focus` | `key 71` | Scroll Lock. Gives the whole keyboard to the core and turns every other shortcut off, until it is pressed again (MISC → MISC KEYS) |
 | `[cheats] auto_load` | `0` | `1` loads the game's `.cht` file when it opens (CHEAT → AUTO-LOAD .CHT FILE) |
 
 Bindings are written `key N` (an SDL scancode), `pad P button B` or `pad P axis A +` / `-`.

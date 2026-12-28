@@ -93,6 +93,8 @@ TEST_CASE("settings survive a round trip through INI") {
     s.sound.volume = 37;
     s.video.mode = 5;
     s.coreOptions["snes9x"]["snes9x_region"] = "pal";
+    s.discSystems["/games/A disc; #1 = caf\xC3\xA9.chd"] = "psp";
+    s.discSystems["/games/B.iso"] = "gamecube";
 
     Settings back;
     const auto warnings = retroz::config::apply(retroz::config::toIni(s), back);
@@ -110,6 +112,7 @@ TEST_CASE("settings survive a round trip through INI") {
     CHECK(back.sound.volume == 37);
     CHECK(back.video.mode == 5);
     CHECK(back.coreOptions["snes9x"]["snes9x_region"] == "pal");
+    CHECK(back.discSystems == s.discSystems);
 }
 
 TEST_CASE("a bad value keeps the default for that key only, with a warning") {
@@ -253,4 +256,15 @@ TEST_CASE("the GUI theme and its options are stored by name") {
     CHECK(warnings[0] == "[gui] theme = 'aqua' isn't one of zsnes, blackbird, win32; using the "
                          "default");
     CHECK(bad.gui.theme == GuiTheme::Zsnes);
+}
+
+TEST_CASE("the global shader preset preserves its UTF-8 path and spaces") {
+    retroz::test::TempDir temp;
+    const ConfigFile config(temp / "retroz.ini");
+    Settings s;
+    s.video.shaderPreset = "/shaders/Café CRT/profile.slangp";
+    REQUIRE(config.save(s).empty());
+    Settings loaded;
+    config.load(loaded);
+    CHECK(loaded.video.shaderPreset == s.video.shaderPreset);
 }

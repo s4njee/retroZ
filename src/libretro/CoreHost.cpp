@@ -5,12 +5,16 @@
 
 #include <SDL3/SDL_loadso.h>
 
+#include <algorithm>
 #include <format>
+#include <utility>
 
 namespace retroz {
 
 namespace {
 CoreHost* g_active = nullptr; // the initialized host receiving callbacks
+
+bool startsOnlyOnce(const CoreInfo& info) { return info.name == "Cemu"; }
 } // namespace
 
 // Static C callbacks handed to the core; they forward to the active host's listener.
@@ -41,7 +45,27 @@ struct CoreTrampolines {
     }
 };
 
+std::vector<std::unique_ptr<CoreHost>>& CoreHost::kept() {
+    // Never destroyed: a host destroyed at exit would put itself back in here.
+    static auto& hosts = *new std::vector<std::unique_ptr<CoreHost>>;
+    return hosts;
+}
+
+void CoreHost::closeKept() {
+    for (auto& host : std::exchange(kept(), {})) {
+        host->api_.deinit();
+        host->started_ = false;
+    }
+}
+
 std::unique_ptr<CoreHost> CoreHost::open(const std::filesystem::path& path, std::string& error) {
+    const auto same = std::ranges::find_if(kept(), [&](const auto& h) { return h->path_ == path; });
+    if (same != kept().end()) {
+        auto host = std::move(*same);
+        kept().erase(same);
+        log::info("Core: {} {}, still loaded", host->info_.name, host->info_.version);
+        return host;
+    }
     const std::string pathUtf8 = platform::pathToUtf8(path);
     std::unique_ptr<CoreHost> host(new CoreHost());
     host->path_ = path;
@@ -117,6 +141,18 @@ std::unique_ptr<CoreHost> CoreHost::open(const std::filesystem::path& path, std:
 }
 
 CoreHost::~CoreHost() {
+    if (started_ && startsOnlyOnce(info_)) {
+        unloadGame();
+        detach();
+        std::unique_ptr<CoreHost> host(new CoreHost());
+        host->path_ = std::move(path_);
+        host->library_ = std::exchange(library_, nullptr);
+        host->api_ = api_;
+        host->info_ = std::move(info_);
+        host->started_ = std::exchange(started_, false);
+        kept().push_back(std::move(host));
+        return;
+    }
     deinit();
     if (library_) SDL_UnloadObject(static_cast<SDL_SharedObject*>(library_));
 }
@@ -133,7 +169,8 @@ bool CoreHost::init(CoreListener& listener, std::string& error) {
     // retro_set_environment must come first: cores query the frontend from inside it.
     api_.set_environment(&CoreTrampolines::environment);
     // Mesen creates its renderer, audio sink and input manager in retro_init().
-    api_.init();
+    if (!started_) api_.init();
+    started_ = true;
     api_.set_video_refresh(&CoreTrampolines::videoRefresh);
     api_.set_audio_sample(&CoreTrampolines::audioSample);
     api_.set_audio_sample_batch(&CoreTrampolines::audioBatch);
@@ -147,6 +184,11 @@ void CoreHost::deinit() {
     if (!initialized_) return;
     unloadGame();
     api_.deinit();
+    started_ = false;
+    detach();
+}
+
+void CoreHost::detach() {
     initialized_ = false;
     listener_ = nullptr;
     if (g_active == this) g_active = nullptr;
@@ -155,6 +197,12 @@ void CoreHost::deinit() {
 bool CoreHost::loadGame(const retro_game_info* game) {
     if (!initialized_ || gameLoaded_) return false;
     gameLoaded_ = api_.load_game(game);
+    return gameLoaded_;
+}
+
+bool CoreHost::loadGameSpecial(unsigned type, const retro_game_info* games, std::size_t count) {
+    if (!initialized_ || gameLoaded_) return false;
+    gameLoaded_ = api_.load_game_special(type, games, count);
     return gameLoaded_;
 }
 

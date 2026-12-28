@@ -67,4 +67,23 @@ void convertFrame(const void* src, unsigned width, unsigned height, std::size_t 
     }
 }
 
+void rotateFrame(const Frame& in, unsigned quarterTurns, Frame& out) {
+    const bool swap = (quarterTurns & 1u) != 0;
+    out.width = swap ? in.height : in.width;
+    out.height = swap ? in.width : in.height;
+    out.pixels.resize(in.pixels.size());
+    // HwRenderer's rotation shader maps coordinates the same way.
+    auto dst = out.pixels.begin();
+    for (unsigned y = 0; y < out.height; ++y) {
+        for (unsigned x = 0; x < out.width; ++x) {
+            switch (quarterTurns & 3u) {
+            case 0: *dst++ = in.at(x, y); break;
+            case 1: *dst++ = in.at(in.width - 1 - y, x); break;
+            case 2: *dst++ = in.at(in.width - 1 - x, in.height - 1 - y); break;
+            case 3: *dst++ = in.at(y, in.height - 1 - x); break;
+            }
+        }
+    }
+}
+
 } // namespace retroz::video

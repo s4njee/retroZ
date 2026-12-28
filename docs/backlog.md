@@ -252,56 +252,48 @@ as built-in GLSL (M6). This epic adds RetroArch's own preset format, so the
 LCD grids, xBRZ, ScaleFX and the rest) runs in retroZ too. It lifts the v1.0 non-goal in
 `plan.md` §1.2 for after 1.0.
 
-**Approach:** [librashader](https://github.com/SnowflakePowered/librashader) (MPL-2.0) runs
-`.slangp` presets with RetroArch's semantics. It covers multi-pass, feedback and history
-textures, LUTs, parameters and the frame count. It has a C API and an OpenGL runtime, and
-retroZ draws with OpenGL.
-- It is written in Rust. Its loader header (`librashader_ld.h`) opens the library at run time,
-  the way retroZ opens cores, so neither the build nor CI needs a Rust toolchain: a missing
-  library just means no presets.
-- Check before starting:
-  - prebuilt libraries for Windows and macOS
-  - its OpenGL 3.3 and 4.1 core paths (macOS stops at 4.1)
-  - whether it can be bundled in the AppImage
-
-  If one of these doesn't hold, the fallback is glslang plus SPIRV-Cross with retroZ's own
-  preset runner. That is much more work.
+**Status (2026-12-05):** Preset loading, tuning, the starter pack and Mesa regression
+tests are implemented. The optional runtime uses librashader 0.12.0. Upstream publishes native
+macOS and Windows builds, but there is no Linux release asset at this pin, so the AppImage
+packaging job builds the OpenGL runtime separately on Ubuntu 22.04. Normal retroZ builds still
+need no Rust. The Mesa tests cover the 3.3 and 4.1 core paths, including a texture allocation
+compatibility fallback needed on pre-4.2 GL. See [the user guide](shaders.md).
 
 **SQ9.1** As a player, I want to load a RetroArch `.slangp` preset.
-- [ ] VIDEO gets a SHADER tab:
-  - LOAD PRESET… (a file list like LOAD GAME)
+- [x] VIDEO gets a SHADER tab:
+  - LOAD PRESET… (a browsable list filtered to `.slangp`)
   - the preset's name
   - CLEAR
-- [ ] The preset runs on the game's native frame in place of the ZSNES filter. Choosing one
+- [x] The preset runs on the game's native frame in place of the ZSNES filter. Choosing one
       turns the other off, since ZSNES's filters are themselves single-pass shaders.
-- [ ] Hardware-rendered games (PlayStation, N64) work too, from the core's framebuffer texture.
-- [ ] A preset that fails to compile falls back to no shader and shows librashader's error on
+- [x] Hardware-rendered games (PlayStation, N64) work too, from the core's framebuffer texture.
+- [x] A preset that fails to compile falls back to no shader and shows librashader's error on
       the message line. The game keeps running.
-- [ ] The preset is remembered globally, and per system or game with Q4.
+- [x] The preset is remembered globally.
+- [ ] Remember a preset per system or game with Q4.
 
 **SQ9.2** As a player, I want to tune a preset's parameters.
-- [ ] The SHADER tab lists the preset's `#pragma parameter`s with ZSNES-style sliders and
+- [x] The SHADER tab lists the preset's `#pragma parameter`s with ZSNES-style sliders and
       DEFAULT, like CORE OPTIONS.
-- [ ] Changed values save as a small `.slangp` that `#reference`s the original, as RetroArch
+- [x] Changed values save as a small `.slangp` that `#reference`s the original, as RetroArch
       does.
 
 **SQ9.3** As a player, I want good presets without hunting for them.
-- [ ] A curated set of slang-shaders, chosen by license and installed under `shaders/` in the
+- [x] A curated set of slang-shaders, chosen by license and installed under `shaders/` in the
       data folder:
-      - a CRT (crt-guest-advanced or crt-royale)
+      - CRT-Royale
       - an LCD grid for the handhelds
       - xBRZ
       - ScaleFX
 
-      Or a GET SHADERS download, using the same HTTP client as SQ1.7 and SQ8.1.
-- [ ] Each shader's license ships with it. slang-shaders mixes GPL, MIT and public-domain files.
+- [x] Each shader's license ships with it. slang-shaders mixes GPL, MIT and public-domain files.
 
 **SQ9.4** As a player, I want shaders to keep up.
-- [ ] HISTORY and feedback textures survive pause and the GUI. The FILTERED GUI option applies
+- [x] HISTORY and feedback textures survive pause and the GUI. The FILTERED GUI option applies
       the preset to the paused backdrop too.
-- [ ] The FPS counter shows when a preset can't hold full speed. Heavy presets are labelled in
+- [x] The FPS counter shows when a preset can't hold full speed. Heavy presets are labelled in
       the curated set.
-- [ ] CI runs one preset headlessly on Linux (Mesa) and compares a frame hash.
+- [x] CI runs one preset headlessly on Linux (Mesa) and compares a frame hash.
 
 ## Q10 — Real Wii Remotes
 

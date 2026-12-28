@@ -1,6 +1,7 @@
 #include "emu/Session.h"
 
 #include "emu/CoreAssets.h"
+#include "emu/Vfs.h"
 
 #include "platform/Platform.h"
 #include "util/Log.h"
@@ -17,7 +18,7 @@ namespace fs = std::filesystem;
 namespace retroz::emu {
 namespace {
 
-// The session whose core renders with OpenGL; libretro's callbacks carry no user pointer.
+// The session whose core renders with OpenGL or Vulkan; libretro's callbacks carry no user pointer.
 const Session* gHwSession = nullptr;
 // Where rumble goes; libretro's rumble callback carries no user pointer either.
 InputSource* gRumbleInput = nullptr;
@@ -26,6 +27,21 @@ HwRenderHost* gHwHost = nullptr;
 // Compares environment commands without the EXPERIMENTAL flag, which cores set inconsistently.
 constexpr unsigned envId(unsigned cmd) {
     return cmd & ~static_cast<unsigned>(RETRO_ENVIRONMENT_EXPERIMENTAL);
+}
+
+constexpr std::string_view kVulkan = "vulkan";
+
+// retroZ's own option, listed with those of a core that can draw with OpenGL or Vulkan.
+CoreOptions::Option rendererOption() {
+    CoreOptions::Option option;
+    option.key = systems::kRendererOption;
+    option.description = "Renderer";
+    option.info = "Which of the computer's graphics systems draws the game. Requires core RESTART.";
+    option.values = {"opengl", std::string(kVulkan)};
+    option.labels = {"OpenGL", "Vulkan"};
+    // Only listed where Vulkan can be used, and there Dolphin is far faster with it (hw-render.md).
+    option.defaultValue = kVulkan;
+    return option;
 }
 
 #if defined(__GNUC__)
@@ -56,6 +72,23 @@ void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
     }
 }
 
+// The most a core may raise the sound latency to, as libretro.h suggests.
+constexpr unsigned kMaxRequestedLatencyMs = 512;
+
+// Sets a value for as long as the object lives.
+template <typename T>
+class Scoped {
+public:
+    Scoped(T& target, T value) : target_(target), previous_(std::exchange(target, value)) {}
+    ~Scoped() { target_ = previous_; }
+    Scoped(const Scoped&) = delete;
+    Scoped& operator=(const Scoped&) = delete;
+
+private:
+    T& target_;
+    T previous_;
+};
+
 } // namespace
 
 Session::Session(SessionDirs dirs) { setDirs(std::move(dirs)); }
@@ -70,10 +103,83 @@ void Session::setDirs(SessionDirs dirs) {
     saveDirUtf8_ = platform::pathToUtf8(dirs_.saves);
 }
 
-Session::~Session() { unload(); }
+Session::~Session() {
+    unload();
+    CoreHost::closeKept();
+}
 
 std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
                           const ContentSelection* selection, bool coreOverride) {
+    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride);
+}
+
+std::string Session::loadSubsystem(const fs::path& corePath, std::string_view ident,
+                                   std::span<const fs::path> contentPaths) {
+    return start(corePath, contentPaths, ident, nullptr, false);
+}
+
+std::string Session::openSubsystemContent(const Subsystem& subsystem,
+                                          std::span<const fs::path> paths) {
+    if (paths.size() > subsystem.roms.size()) {
+        return std::format("{} takes {} files, not {}", subsystem.description,
+                           subsystem.roms.size(), paths.size());
+    }
+    if (!subsystem.roms.empty()) extraContents_.resize(subsystem.roms.size() - 1);
+    for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
+        const auto& rom = subsystem.roms[i];
+        if (i >= paths.size() || paths[i].empty()) {
+            if (!rom.required) continue;
+            return std::format("{} needs a file for: {}", subsystem.description, rom.description);
+        }
+        const auto accepts = [&](std::string_view ext) {
+            return std::ranges::find(rom.extensions, ext) != rom.extensions.end();
+        };
+        const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+            return overriddenFullpath(contentOverrides_, ext).value_or(rom.needFullpath);
+        };
+        auto& content = i == 0 ? content_ : extraContents_[i - 1];
+        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content, nullptr,
+                                     rom.blockExtract, autoPatch_);
+            !error.empty()) {
+            return error;
+        }
+    }
+    return {};
+}
+
+void Session::attachSubsystemSaves(const Subsystem& subsystem) {
+    for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
+        const auto& content = contentAt(i);
+        if (content.sourcePath.empty()) continue;
+        const auto* system = systems::forExtension(content.extension);
+        const auto dir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
+        for (const auto& memory : subsystem.roms[i].memory) {
+            const auto file = dir / content.sourcePath.stem().concat("." + memory.extension);
+            if (std::ranges::any_of(subsystemSram_,
+                                    [&](const Sram& s) { return s.file() == file; })) {
+                log::warn("Two cartridges would save to {}; only the first does",
+                          platform::pathToUtf8(file));
+                continue;
+            }
+            auto& sram = subsystemSram_.emplace_back();
+            sram.attach(core_->api().get_memory_data(memory.type),
+                        core_->api().get_memory_size(memory.type), file);
+            sram.load();
+        }
+    }
+}
+
+std::string Session::saveAllSram() {
+    std::string error = sram_.save();
+    for (auto& sram : subsystemSram_) {
+        if (auto err = sram.save(); error.empty()) error = std::move(err);
+    }
+    return error;
+}
+
+std::string Session::start(const fs::path& corePath, std::span<const fs::path> contentPaths,
+                           std::string_view ident, const ContentSelection* selection,
+                           bool coreOverride) {
     unload();
 
     std::string error;
@@ -85,16 +191,18 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
     const auto accepts = [&](std::string_view ext) {
         return std::ranges::find(extensions, ext) != extensions.end();
     };
-    if (selection && selection->zipIndex && coreOverride &&
-        (accepts("zip") || (!accepts(selection->extension) &&
-                            !accepts(systems::alternateExtension(selection->extension))))) {
+    if (selection && selection->archive && coreOverride &&
+        (accepts(selection->archive->extension()) ||
+         (!accepts(selection->extension) &&
+          !accepts(systems::alternateExtension(selection->extension))))) {
         selection = nullptr;
     }
-    // CHD can contain either a PS1 CD or a PSP UMD. An explicit PPSSPP choice also
-    // selects the PSP save and input profile when the container was ambiguous.
+    // Choosing PPSSPP for a disc image that no check recognizes (a damaged .chd, say) also
+    // selects the PSP's save and input profile.
     const auto* system = coreOverride && info.name == "PPSSPP"
                              ? systems::forId(systems::SystemId::PSP)
-                             : selection ? selection->system : nullptr;
+                         : selection ? selection->system
+                                     : nullptr;
     const auto saveDir = system ? dirs_.saves / system->dataSubdirectory() : dirs_.saves;
     std::error_code ec;
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);
@@ -113,22 +221,52 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
         unload();
         return error;
     }
-    error = openContent(contentPath, accepts, info.needFullpath, dirs_.temp, content_, selection,
-                        info.blockExtract, autoPatch_);
+    const bool special = !ident.empty();
+    Subsystem subsystem; // a copy: the core may set its list again while loading
+    if (special) {
+        const auto found = std::ranges::find(subsystems_, ident, &Subsystem::ident);
+        if (found == subsystems_.end()) {
+            error = std::format("{} has no \"{}\" subsystem", info.name, ident);
+            unload();
+            return error;
+        }
+        subsystem = *found;
+    }
+    const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+        return overriddenFullpath(contentOverrides_, ext).value_or(info.needFullpath);
+    };
+    error = special ? openSubsystemContent(subsystem, contentPaths)
+                    : openContent(contentPaths.front(), accepts, needFullpath, dirs_.temp, content_,
+                                  selection, info.blockExtract, autoPatch_);
     if (!error.empty()) {
         unload();
         return error;
     }
 
-    contentPathUtf8_ = platform::pathToUtf8(content_.corePath);
-    retro_game_info game{};
-    game.path = contentPathUtf8_.c_str();
-    game.data = content_.data.empty() ? nullptr : content_.data.data();
-    game.size = content_.data.size();
+    // One entry for the game, or one for each of a subsystem's ROMs, zeroed for those left out.
+    std::vector<retro_game_info> games(1 + extraContents_.size());
+    contentPathsUtf8_.assign(games.size(), {});
+    std::vector<const Content*> contents;
+    for (std::size_t i = 0; i < games.size(); ++i) {
+        const auto& content = contentAt(i);
+        contents.push_back(&content);
+        if (content.sourcePath.empty()) continue;
+        contentPathsUtf8_[i] = platform::pathToUtf8(content.corePath);
+        games[i].path = contentPathsUtf8_[i].c_str();
+        games[i].data = content.data.empty() ? nullptr : content.data.data();
+        games[i].size = content.data.size();
+    }
 
     hwRequested_ = false;
-    if (!core_->loadGame(&game)) {
-        error = std::format("{} could not load {}", info.name, platform::pathToUtf8(contentPath));
+    loadMessage_.clear();
+    gameInfoExt_.assign(contents);
+    const bool started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
+                                 : core_->loadGame(games.data());
+    gameInfoExt_.clear();
+    if (!started) {
+        error = std::format("{} could not load {}", info.name,
+                            platform::pathToUtf8(content_.sourcePath));
+        if (!loadMessage_.empty()) error += ": " + loadMessage_;
         unload();
         return error;
     }
@@ -140,8 +278,13 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
         const auto& g = avInfo_.geometry;
         if (!hwHost_->create(hwRequest_, std::max(g.max_width, g.base_width),
                              std::max(g.max_height, g.base_height))) {
-            error = std::format("{} needs an OpenGL {}.{} context, which couldn't be made",
-                                info.name, hwRequest_.version_major, hwRequest_.version_minor);
+            error =
+                vulkan()
+                    ? std::format("{} could not start Vulkan. Set retroz_renderer = opengl "
+                                  "in retroz.cfg to do without",
+                                  info.name)
+                    : std::format("{} needs an OpenGL {}.{} context, which couldn't be made",
+                                  info.name, hwRequest_.version_major, hwRequest_.version_minor);
             unload();
             return error;
         }
@@ -149,20 +292,30 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
         gHwSession = this;
         gHwHost = hwHost_;
         if (hwRequest_.context_reset) inCoreContext([&] { hwRequest_.context_reset(); });
-        log::info("Hardware rendering: OpenGL {}{}.{}",
-                  hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
-                  hwRequest_.version_major, hwRequest_.version_minor);
+        if (vulkan()) {
+            log::info("Hardware rendering: Vulkan");
+        } else {
+            log::info("Hardware rendering: OpenGL {}{}.{}",
+                      hwRequest_.context_type == RETRO_HW_CONTEXT_OPENGL ? "" : "core ",
+                      hwRequest_.version_major, hwRequest_.version_minor);
+        }
     }
     // The frontend's settings choose other devices once loaded (App, CONFIG > DEVICES).
     for (unsigned port = 0; port < devicePorts(); ++port) setPortDevice(port, RETRO_DEVICE_JOYPAD);
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
     const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
-    sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
-                 core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
-    sram_.load();
+    if (special) attachSubsystemSaves(subsystem);
+    if (subsystemSram_.empty()) {
+        sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                     core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
+        sram_.load();
+    } else {
+        sram_.attach(nullptr, 0, sramFile); // saved with the ROMs; the name is still the game's
+    }
     lastAutosave_ = std::chrono::steady_clock::now();
 
+    options_.markLoaded();
     frameCount_ = 0;
     frameUpdated_ = false;
     frame_ = video::Frame{};
@@ -180,9 +333,14 @@ std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
 void Session::unload() {
     if (!core_) return;
     if (core_->gameLoaded() && sramWritable_) {
-        if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
+        if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
     }
     sram_.detach();
+    subsystemSram_.clear();
+    if (core_->gameLoaded()) {
+        releaseKeys();
+        setAudioActive(false);
+    }
     if (hwActive_) {
         // context_destroy, then the rest of the unload, with the core's context current.
         inCoreContext([&] {
@@ -195,13 +353,29 @@ void Session::unload() {
         gHwHost = nullptr;
     }
     core_.reset(); // unload game, deinit, close library
+    closeMicrophones();
     if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
     hwRequested_ = false;
     hwFrame_ = false;
     hwStale_ = false;
     refreshDolphinTiming_ = false;
+    rotation_ = 0;
+    frameTime_ = {};
+    bufferStatus_ = {};
+    keyboard_ = {};
+    keysDown_.clear();
+    audioCallback_ = {};
+    audioActive_ = true;
+    audioStateSent_ = false;
+    audioDue_ = 0;
+    minimumAudioLatency_ = 0;
+    contentOverrides_.clear();
     releaseContent(content_);
     content_ = Content{};
+    for (auto& content : extraContents_) releaseContent(content);
+    extraContents_.clear();
+    contentPathsUtf8_.clear();
+    subsystems_.clear();
     system_ = nullptr;
     inputLabels_.clear();
     analogLabels_.clear();
@@ -220,10 +394,17 @@ void Session::unload() {
     }
 }
 
-void Session::runFrame() {
+void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
     if (!loaded()) return;
     inCoreContext([&] {
+        syncAudioState();
+        if (frameTime_.callback) frameTime_.callback(elapsedUsec.value_or(frameTime_.reference));
+        if (bufferStatus_.callback) {
+            const auto s = audioStatus ? audioStatus() : AudioBufferStatus{};
+            bufferStatus_.callback(s.active, s.occupancy, s.underrunLikely);
+        }
         core_->api().run();
+        pullAudio();
         if (std::exchange(refreshDolphinTiming_, false)) {
             retro_system_av_info info{};
             core_->api().get_system_av_info(&info);
@@ -231,6 +412,48 @@ void Session::runFrame() {
         }
     });
     ++frameCount_;
+}
+
+// Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
+// audio thread; here it follows the frames, so a run's sound is the same every time.
+void Session::pullAudio() {
+    if (!audioCallback_.callback || !audioActive_) return;
+    const auto& timing = avInfo_.timing;
+    if (timing.fps > 0) audioDue_ += timing.sample_rate / timing.fps;
+    constexpr int kMostCalls = 1000; // in case each call gives next to nothing
+    for (int i = 0; i < kMostCalls && audioDue_ >= 1.0 && audioCallback_.callback; ++i) {
+        const double before = audioDue_;
+        audioCallback_.callback(); // onAudioBatch counts what it gives
+        if (audioDue_ == before) break;
+    }
+    if (audioDue_ >= 1.0) audioDue_ = 0; // it has no more: don't ask for it later on top
+}
+
+void Session::syncAudioState() {
+    if (!audioCallback_.set_state || audioStateSent_ == audioActive_) return;
+    audioStateSent_ = audioActive_;
+    audioCallback_.set_state(audioActive_);
+}
+
+void Session::setAudioActive(bool active) {
+    if (!loaded()) return; // a game starts with its sound on
+    audioActive_ = active;
+    pauseMicrophones(!active);
+    inCoreContext([&] { syncAudioState(); });
+}
+
+void Session::keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers) {
+    if (!loaded() || !keyboard_.callback) return;
+    if (down) {
+        if (key != RETROK_UNKNOWN) keysDown_.insert(key);
+    } else if (keysDown_.erase(key) == 0) {
+        return;
+    }
+    inCoreContext([&] { keyboard_.callback(down, key, character, modifiers); });
+}
+
+void Session::releaseKeys() {
+    for (const unsigned key : std::set<unsigned>(keysDown_)) keyEvent(false, key, 0, 0);
 }
 
 void Session::updateTiming(retro_system_timing timing) {
@@ -308,7 +531,8 @@ std::size_t Session::stateSize() const {
 
 bool Session::supportsStates() const { return stateSize() > 0; }
 
-std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
+std::string Session::serializeState(std::vector<std::uint8_t>& out, StateUse use) const {
+    const Scoped context(stateUse_, use);
     const std::size_t size = stateSize();
     if (size == 0) return "The core doesn't support savestates";
     out.assign(size, 0);
@@ -318,7 +542,11 @@ std::string Session::serializeState(std::vector<std::uint8_t>& out) const {
     return {};
 }
 
-std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram) {
+std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram,
+                                      StateUse use) {
+    const Scoped context(stateUse_, use);
+    const Scoped throttle(throttle_, use == StateUse::Rewind ? Throttle{RETRO_THROTTLE_REWINDING, 0}
+                                                             : throttle_);
     if (!supportsStates()) return "The core doesn't support savestates";
     const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
     std::vector<std::uint8_t> kept;
@@ -357,8 +585,16 @@ std::span<std::uint8_t> Session::memory(unsigned id) const {
 
 double Session::aspectRatio() const {
     const auto& g = avInfo_.geometry;
+    // The core's own ratio is already the turned picture's; only the fallback needs turning.
     if (g.aspect_ratio > 0.0f) return g.aspect_ratio;
-    return g.base_height ? static_cast<double>(g.base_width) / g.base_height : 4.0 / 3.0;
+    const auto [width, height] = baseSize();
+    return width && height ? static_cast<double>(width) / height : 4.0 / 3.0;
+}
+
+std::pair<unsigned, unsigned> Session::baseSize() const {
+    const auto& g = avInfo_.geometry;
+    return (rotation_ & 1u) != 0 ? std::pair{g.base_height, g.base_width}
+                                 : std::pair{g.base_width, g.base_height};
 }
 
 std::string Session::frameHash() const {
@@ -373,10 +609,10 @@ std::string Session::frameHash() const {
 void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
     if (now - lastAutosave_ < interval || !sramWritable_) return;
     lastAutosave_ = now;
-    if (auto err = sram_.save(); !err.empty()) log::error("Could not save SRAM: {}", err);
+    if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
 }
 
-std::string Session::saveSram() { return sramWritable_ ? sram_.save() : std::string{}; }
+std::string Session::saveSram() { return sramWritable_ ? saveAllSram() : std::string{}; }
 
 void Session::setOptionOverride(std::string key, std::string value) {
     options_.set(key, value); // takes effect now if the core already declared it
@@ -384,6 +620,11 @@ void Session::setOptionOverride(std::string key, std::string value) {
 }
 
 void Session::applyOptionOverrides() {
+    // The choice of renderer is retroZ's, but it goes with the core's own video options.
+    if (core_ && systems::canUseVulkan(core_->info().name) && hwHost_ &&
+        hwHost_->supports(RETRO_HW_CONTEXT_VULKAN, 1, 0)) {
+        options_.add(rendererOption());
+    }
     for (const auto& [key, value] : optionOverrides_) {
         if (options_.find(key) && !options_.set(key, value)) {
             log::warn("Core option {} has no value \"{}\"; using the default", key, value);
@@ -398,6 +639,15 @@ std::string_view Session::analogLabel(unsigned port, unsigned index, unsigned id
 }
 
 std::vector<ControllerType> Session::deviceChoices(unsigned port) const {
+    if (port < 2 && system_ && system_->id == systems::SystemId::Sega32X && core_ &&
+        core_->info().name == "PicoDrive") {
+        const char* option = port == 0 ? "picodrive_input1" : "picodrive_input2";
+        if (options_.find(option))
+            return {{"Core Default", RETRO_DEVICE_JOYPAD},
+                    {"3 Button Pad", kSegaPad3},
+                    {"6 Button Pad", kSegaPad6},
+                    {"None", RETRO_DEVICE_NONE}};
+    }
     if (port >= controllerInfo_.size()) return {};
     return emu::deviceChoices(controllerInfo_[port]);
 }
@@ -413,6 +663,20 @@ void Session::setPortDevice(unsigned port, unsigned device) {
     if (portDevices_[port] == resolved) return;
     portDevices_[port] = resolved;
     log::debug("Port {} device: {:#x}", port + 1, resolved);
+    if (port < 2 && system_ && system_->id == systems::SystemId::Sega32X &&
+        core_->info().name == "PicoDrive") {
+        const char* option = port == 0 ? "picodrive_input1" : "picodrive_input2";
+        if (const auto* setting = options_.find(option)) {
+            const auto base = optionOverrides_.find(option);
+            const auto& fallback =
+                base == optionOverrides_.end() ? setting->defaultValue : base->second;
+            options_.set(option, resolved == kSegaPad6           ? "6 button pad"
+                                 : resolved == kSegaPad3         ? "3 button pad"
+                                 : resolved == RETRO_DEVICE_NONE ? "None"
+                                                                 : fallback);
+            return;
+        }
+    }
     core_->api().set_controller_port_device(port, resolved);
 }
 
@@ -501,6 +765,14 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         return true;
 
     // --- Video / timing ---
+    case envId(RETRO_ENVIRONMENT_SET_ROTATION): {
+        // Applies from the next frame the core presents.
+        const unsigned turns = *static_cast<const unsigned*>(data);
+        if (turns > 3) return false;
+        if (rotation_ != turns) log::debug("Core rotation: {} degrees", turns * 90);
+        rotation_ = turns;
+        return true;
+    }
     case envId(RETRO_ENVIRONMENT_GET_CAN_DUPE): *static_cast<bool*>(data) = true; return true;
     case envId(RETRO_ENVIRONMENT_SET_GEOMETRY): {
         const auto* g = static_cast<const retro_game_geometry*>(data);
@@ -527,15 +799,23 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
     case envId(RETRO_ENVIRONMENT_SET_HW_RENDER): {
         auto* request = static_cast<retro_hw_render_callback*>(data);
-        const bool gl = request->context_type == RETRO_HW_CONTEXT_OPENGL ||
-                        request->context_type == RETRO_HW_CONTEXT_OPENGL_CORE;
-        if (!gl || !hwHost_ ||
+        const bool known = request->context_type == RETRO_HW_CONTEXT_OPENGL ||
+                           request->context_type == RETRO_HW_CONTEXT_OPENGL_CORE ||
+                           request->context_type == RETRO_HW_CONTEXT_VULKAN;
+        if (!known || !hwHost_ ||
             !hwHost_->supports(request->context_type, request->version_major,
                                request->version_minor)) {
             log::warn("Core asked for hardware rendering (context type {}, {}.{}), which isn't "
                       "available here",
                       static_cast<int>(request->context_type), request->version_major,
                       request->version_minor);
+            if (!hwHost_) {
+                loadMessage_ = "it draws with the graphics card, which needs a window";
+            } else if (request->context_type == RETRO_HW_CONTEXT_VULKAN) {
+                loadMessage_ = "it needs Vulkan, which isn't available";
+                if (platform::currentOs() == platform::Os::MacOS)
+                    loadMessage_ += ". To install it, run: brew install molten-vk";
+            }
             return false;
         }
         request->get_current_framebuffer = &Session::hwFramebuffer;
@@ -548,7 +828,27 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER):
         if (!hwHost_) return false;
         *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGL_CORE;
+        if (const char* choice = options_.get(systems::kRendererOption);
+            choice && choice == kVulkan) {
+            *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN;
+        }
         return true;
+    case envId(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE):
+        return hwHost_ &&
+               hwHost_->setNegotiation(
+                   static_cast<const retro_hw_render_context_negotiation_interface*>(data));
+    case envId(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT): {
+        auto* asked = static_cast<retro_hw_render_context_negotiation_interface*>(data);
+        const bool vk =
+            asked->interface_type == RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN;
+        asked->interface_version = vk ? 2 : 0;
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE): {
+        const auto* interface = hwActive_ ? hwHost_->renderInterface() : nullptr;
+        *static_cast<const retro_hw_render_interface**>(data) = interface;
+        return interface != nullptr;
+    }
     case envId(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE): {
         auto* rumble = static_cast<retro_rumble_interface*>(data);
         rumble->set_rumble_state = [](unsigned port, retro_rumble_effect effect,
@@ -599,6 +899,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE): {
         const auto* cb = static_cast<const retro_disk_control_callback*>(data);
         disc_ = {};
+        if (!cb) return true;
         disc_.set_eject_state = cb->set_eject_state;
         disc_.get_eject_state = cb->get_eject_state;
         disc_.get_image_index = cb->get_image_index;
@@ -608,9 +909,11 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         disc_.add_image_index = cb->add_image_index;
         return true;
     }
-    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE):
-        disc_ = *static_cast<const retro_disk_control_ext_callback*>(data);
+    case envId(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE): {
+        const auto* cb = static_cast<const retro_disk_control_ext_callback*>(data);
+        disc_ = cb ? *cb : retro_disk_control_ext_callback{};
         return true;
+    }
     case envId(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS): {
         // 44 is two calls: with the EXPERIMENTAL flag (and no data) it's SET_HW_SHARED_CONTEXT.
         if ((cmd & RETRO_ENVIRONMENT_EXPERIMENTAL) != 0 || data == nullptr) {
@@ -654,6 +957,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         const auto* msg = static_cast<const retro_message*>(data);
         if (msg && msg->msg) {
             log::info("[core message] {}", msg->msg);
+            loadMessage_ = msg->msg;
             if (onMessage) onMessage(msg->msg, msg->frames);
         }
         return true;
@@ -671,6 +975,7 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         }
         if (msg && msg->msg) {
             log::info("[core message] {}", msg->msg);
+            if (msg->type != RETRO_MESSAGE_TYPE_PROGRESS) loadMessage_ = msg->msg;
             // Log-only messages (target LOG) and progress bars aren't for the screen.
             if (onMessage && msg->target != RETRO_MESSAGE_TARGET_LOG &&
                 msg->type != RETRO_MESSAGE_TYPE_PROGRESS) {
@@ -682,6 +987,9 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
 
     // --- Misc ---
+    case envId(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO):
+        subsystems_ = copySubsystems(static_cast<const retro_subsystem_info*>(data));
+        return true;
     case envId(RETRO_ENVIRONMENT_SET_MEMORY_MAPS): {
         // Kept for CHEAT SEARCH and RAM cheats (CheatMemory).
         const auto* map = static_cast<const retro_memory_map*>(data);
@@ -699,12 +1007,13 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         *static_cast<int*>(data) = 3; // bit 0: video wanted, bit 1: audio wanted
         return true;
     case envId(RETRO_ENVIRONMENT_GET_FASTFORWARDING):
-        *static_cast<bool*>(data) = fastForwarding_;
+        *static_cast<bool*>(data) = throttle_.mode == RETRO_THROTTLE_FAST_FORWARD;
         return true;
     case envId(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME):
     case envId(RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL): return true;
 
     default:
+        if (const auto answer = onServiceCall(cmd, data)) return *answer;
         if (reportedUnhandled_.insert(cmd).second) {
             log::debug("Unhandled environment call {} (0x{:x})", cmd & 0xFFFFu, cmd);
         }
@@ -712,24 +1021,110 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
     }
 }
 
+std::optional<bool> Session::onServiceCall(unsigned cmd, void* data) {
+    switch (envId(cmd)) {
+    // --- Files ---
+    case envId(RETRO_ENVIRONMENT_GET_VFS_INTERFACE):
+        return provideVfs(*static_cast<retro_vfs_interface_info*>(data));
+    case envId(RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE):
+        // Null only asks whether this and GET_GAME_INFO_EXT are supported.
+        if (data) {
+            contentOverrides_ =
+                copyContentOverrides(static_cast<const retro_system_content_info_override*>(data));
+        }
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT): {
+        const auto* infos = gameInfoExt_.data();
+        if (!infos || !data) return false; // only while loading
+        *static_cast<const retro_game_info_ext**>(data) = infos;
+        return true;
+    }
+
+    // --- Timing ---
+    case envId(RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK):
+        frameTime_ = *static_cast<const retro_frame_time_callback*>(data);
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_THROTTLE_STATE): {
+        auto& state = *static_cast<retro_throttle_state*>(data);
+        state.mode = throttle_.mode;
+        state.rate = static_cast<float>(avInfo_.timing.fps * throttle_.speed);
+        return true;
+    }
+    case envId(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT):
+        if (data) {
+            *static_cast<retro_savestate_context*>(data) =
+                stateUse_ == StateUse::Rewind ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+                                              : RETRO_SAVESTATE_CONTEXT_NORMAL;
+        }
+        return true;
+
+    // --- Sound ---
+    case envId(RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK):
+        if (data) {
+            audioCallback_ = *static_cast<const retro_audio_callback*>(data);
+            audioStateSent_ = false; // cores start out inactive; the next frame says otherwise
+            audioDue_ = 0;
+        }
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK):
+        bufferStatus_ = data ? *static_cast<const retro_audio_buffer_status_callback*>(data)
+                             : retro_audio_buffer_status_callback{};
+        return true;
+    case envId(RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY): {
+        const unsigned wanted =
+            data ? std::min(*static_cast<const unsigned*>(data), kMaxRequestedLatencyMs) : 0;
+        if (std::exchange(minimumAudioLatency_, wanted) != wanted && onAudioLatencyChanged) {
+            onAudioLatencyChanged();
+        }
+        return true;
+    }
+
+    case envId(RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE):
+        return data &&
+               provideMicrophone(*static_cast<retro_microphone_interface*>(data), openMicrophone);
+
+    // --- Keyboard, name and lights ---
+    case envId(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK):
+        keyboard_ = *static_cast<const retro_keyboard_callback*>(data);
+        keysDown_.clear();
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_USERNAME):
+        // No name, so cores use their default: the account's name isn't theirs to put online.
+        *static_cast<const char**>(data) = nullptr;
+        return true;
+    case envId(RETRO_ENVIRONMENT_GET_LED_INTERFACE):
+        if (data) static_cast<retro_led_interface*>(data)->set_led_state = [](int, int) {};
+        return true;
+
+    default: return std::nullopt;
+    }
+}
+
 void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, std::size_t pitch) {
     if (data == RETRO_HW_FRAME_BUFFER_VALID && hwActive_) {
-        hwHost_->frameReady(width, height);
-        hwWidth_ = width;
-        hwHeight_ = height;
+        hwHost_->frameReady(width, height, rotation_);
+        const bool swap = (rotation_ & 1u) != 0;
+        hwWidth_ = swap ? height : width;
+        hwHeight_ = swap ? width : height;
         hwFrame_ = true;
         hwStale_ = true;
         frameUpdated_ = true;
         return;
     }
     if (!data || data == RETRO_HW_FRAME_BUFFER_VALID) return; // dupe: keep the previous frame
-    video::convertFrame(data, width, height, pitch, pixelFormat_, frame_);
+    if (rotation_ == 0) {
+        video::convertFrame(data, width, height, pitch, pixelFormat_, frame_);
+    } else {
+        video::convertFrame(data, width, height, pitch, pixelFormat_, unrotated_);
+        video::rotateFrame(unrotated_, rotation_, frame_);
+    }
     hwFrame_ = false;
     frameUpdated_ = true;
 }
 
 std::size_t Session::onAudioBatch(const std::int16_t* data, std::size_t frames) {
     audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
+    if (audioCallback_.callback) audioDue_ -= static_cast<double>(frames);
     if (audioSink) audioSink(data, frames);
     return frames;
 }

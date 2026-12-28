@@ -6,6 +6,7 @@
 
 #include "config/Settings.h"
 #include "gui/Screen.h"
+#include "gui/screens/FileList.h"
 
 #include <string>
 
@@ -88,14 +89,36 @@ public:
     int cursor() const { return cursor_; }
 
 private:
+    void draw3d(Gui& gui, Painter& p);
+    void step3d(Gui& gui, int direction);
+    void click3d(Gui& gui, int x, int y);
+    void key3d(Gui& gui, GuiKey key);
     void drawResolution(Gui& gui, Painter& p);
     void clickResolution(Gui& gui, int x, int y);
     void stepResolution(Gui& gui, int direction);
+    void drawShader(Gui& gui, Painter& p);
+    void shaderButton(Gui& gui, int button);
+    void clickShader(Gui& gui, int x, int y);
+    void keyShader(Gui& gui, GuiKey key, char upper);
+    void listShaders(Gui& gui, std::filesystem::path dir);
+    void chooseShader(Gui& gui);
+    void stepShader(Gui& gui, int delta);
+    void adjustShader(Gui& gui, int direction);
+    bool wantsEscape() const override { return tab_ == 3 && browseShaders_; }
 
-    int tab_ = 0;     // GUIVideoTabs - 1: 0 = MODES, 1 = FILTERS, 2 = 3D (retroZ)
-    int resView_ = 0; // the 3D tab's first visible choice
-    int cursor_ = 0;  // GUIcurrentvideocursloc
-    int view_ = 0;    // GUIcurrentvideoviewloc
+    DirListing shaderList_;
+    int shaderCursor_ = 0;
+    int shaderView_ = 0;
+    int paramCursor_ = 0;
+    int paramView_ = 0;
+    bool browseShaders_ = false;
+
+    int tab_ = 0;      // MODES, FILTERS, 3D and SHADER
+    int resView_ = 0;  // the 3D tab's first visible choice
+    int cursor3d_ = 0; // the same tab's list of settings, for a core with many
+    int view3d_ = 0;
+    int cursor_ = 0; // GUIcurrentvideocursloc
+    int view_ = 0;   // GUIcurrentvideoviewloc
 };
 
 class CoreOptionsScreen final : public Screen {

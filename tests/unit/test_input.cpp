@@ -301,3 +301,39 @@ TEST_CASE("the mouse reaches port 1, and any port given a mouse, gun or pointer"
     CHECK(mgr.state(2, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X) == 0);
     CHECK(mgr.state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) == 600);
 }
+
+TEST_CASE("SDL keys map back to the libretro keys they came from") {
+    using retroz::input::retroKeyForScancode;
+    using retroz::input::scancodeForRetroKey;
+    CHECK(retroKeyForScancode(SDL_SCANCODE_A) == RETROK_a);
+    CHECK(retroKeyForScancode(SDL_SCANCODE_RETURN) == RETROK_RETURN);
+    CHECK(retroKeyForScancode(SDL_SCANCODE_KP_PLUS) == RETROK_KP_PLUS);
+    CHECK(retroKeyForScancode(SDL_SCANCODE_F15) == RETROK_F15);
+    CHECK(retroKeyForScancode(SDL_SCANCODE_UNKNOWN) == RETROK_UNKNOWN);
+    CHECK(retroKeyForScancode(SDL_SCANCODE_COUNT) == RETROK_UNKNOWN);
+    int mapped = 0;
+    for (unsigned key = 1; key < RETROK_LAST; ++key) {
+        const SDL_Scancode sc = scancodeForRetroKey(key);
+        if (sc == SDL_SCANCODE_UNKNOWN) continue;
+        CAPTURE(key);
+        CHECK(retroKeyForScancode(sc) == key); // so no two share a scancode
+        ++mapped;
+    }
+    CHECK(mapped == 111); // every one scancodeForRetroKey knows
+}
+
+TEST_CASE("key events carry libretro's modifiers and the character typed") {
+    using retroz::input::characterForKey;
+    using retroz::input::retroModifiers;
+    CHECK(retroModifiers(SDL_KMOD_NONE) == RETROKMOD_NONE);
+    CHECK(retroModifiers(SDL_KMOD_LSHIFT | SDL_KMOD_RCTRL) == (RETROKMOD_SHIFT | RETROKMOD_CTRL));
+    CHECK(retroModifiers(SDL_KMOD_LALT | SDL_KMOD_RGUI | SDL_KMOD_NUM | SDL_KMOD_CAPS |
+                         SDL_KMOD_SCROLL) == (RETROKMOD_ALT | RETROKMOD_META | RETROKMOD_NUMLOCK |
+                                              RETROKMOD_CAPSLOCK | RETROKMOD_SCROLLOCK));
+    // SDL's own US layout, as no window has set the keyboard's.
+    CHECK(characterForKey(SDL_SCANCODE_A, SDL_KMOD_NONE) == 'a');
+    CHECK(characterForKey(SDL_SCANCODE_A, SDL_KMOD_LSHIFT) == 'A');
+    CHECK(characterForKey(SDL_SCANCODE_1, SDL_KMOD_LSHIFT) == '!');
+    CHECK(characterForKey(SDL_SCANCODE_LEFT, SDL_KMOD_NONE) == 0);
+    CHECK(characterForKey(SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT) == 0);
+}

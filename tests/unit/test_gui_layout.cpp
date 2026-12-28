@@ -169,7 +169,7 @@ TEST_CASE("layout lint: long and non-ASCII names stay inside the Load window") {
     for (const char* name :
          {"A very long game name that goes on and on and on (Europe) (En,Fr,De,Es,It).sfc",
           "\xEF\xBD\xB1\xEF\xBD\xB2\xEF\xBD\xB3 caf\xC3\xA9 \xF0\x9F\x8E\xAE.smc", "Zelda.sfc"}) {
-        std::ofstream(dir / name) << "x";
+        std::ofstream(dir / retroz::platform::pathFromUtf8(name)) << "x";
     }
     std::filesystem::create_directory(dir / "A folder with a long name, much longer than eleven");
     GuiHarness h;

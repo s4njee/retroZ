@@ -1,10 +1,13 @@
 // BIOS manifest and checks (M7), and the MD5 they use.
 #include "TestUtil.h"
+#include "platform/Platform.h"
 #include "systems/Bios.h"
 #include "util/File.h"
 #include "util/Md5.h"
 
 #include <doctest.h>
+
+#include <string>
 
 namespace sys = retroz::systems;
 using retroz::test::bytes;
@@ -52,4 +55,40 @@ TEST_CASE("PSX needs one of its BIOS files; the check ignores case and reports b
     CHECK(sys::checkBios(dir.path(), usa) == sys::BiosStatus::BadHash);
     CHECK(sys::checkBios(dir.path(), sys::biosManifest()[0]) == sys::BiosStatus::Missing);
     CHECK(sys::biosStatusName(sys::BiosStatus::BadHash) == "BAD DUMP");
+}
+
+TEST_CASE("Sega CD asks for the BIOS that matches the disc region") {
+    TempDir dir;
+    const auto cd = sys::SystemId::SegaCD;
+    const auto us = sys::SegaCdRegion::USA;
+    const auto jp = sys::SegaCdRegion::Japan;
+    REQUIRE(retroz::file::writeAtomic(dir / "bios_CD_U.bin", bytes("test")).empty());
+    CHECK(sys::hasRequiredBios(dir.path(), cd, us));
+    CHECK_FALSE(sys::hasRequiredBios(dir.path(), cd, jp));
+    CHECK(sys::missingBiosMessage(dir.path(), cd, jp) ==
+          "Put bios_CD_J.bin (JAPAN) in " + retroz::platform::pathToUtf8(dir.path()));
+}
+
+TEST_CASE("a Wii U disc image needs a key beside it or in Cemu's keys.txt") {
+    TempDir dir;
+    const auto image = dir / "Game.wux";
+    const auto keys = dir / "Cemu/keys.txt";
+    std::filesystem::create_directories(dir / "Cemu");
+    CHECK_FALSE(sys::hasWiiUDiscKey(dir.path(), image));
+    const auto write = [](const std::filesystem::path& path, std::string_view text) {
+        REQUIRE(retroz::file::writeAtomic(path, bytes(std::string(text))).empty());
+    };
+    // What Cemu writes when there is no file: the example is no key.
+    write(keys, "# 1 key per line\r\n541b9889519b27d363cd21604b97c67a # example key\r\n");
+    CHECK_FALSE(sys::hasWiiUDiscKey(dir.path(), image));
+    write(keys, "# 1 key per line\r\n00112233445566778899aabbccddeeff0 # too long\r\n");
+    CHECK_FALSE(sys::hasWiiUDiscKey(dir.path(), image));
+    write(keys, "# 1 key per line\r\n00112233445566778899AABBCCDDEEFF # Game\r\n");
+    CHECK(sys::hasWiiUDiscKey(dir.path(), image));
+
+    std::filesystem::remove(keys);
+    CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::WiiU)); // other games need none
+
+    write(dir / "Game.key", "0123456789abcdef");
+    CHECK(sys::hasWiiUDiscKey(dir.path(), image));
 }

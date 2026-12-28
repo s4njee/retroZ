@@ -284,6 +284,135 @@ TEST_CASE("geometry changes from the core are applied mid-game") {
     CHECK(s.frame().height == 448);
 }
 
+TEST_CASE("frames, their size and their aspect ratio follow the core's rotation") {
+    struct Turn {
+        const char* degrees;
+        unsigned width, height;
+        // Where the core's top left corner lands, and the step to the next pixel of its top row.
+        unsigned x, y;
+        int dx, dy;
+    };
+    const Turn turns[] = {
+        {"0", 256, 224, 0, 0, 1, 0},
+        {"90", 224, 256, 0, 255, 0, -1},
+        {"180", 256, 224, 255, 223, -1, 0},
+        {"270", 224, 256, 223, 0, 0, 1},
+    };
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    for (const auto& t : turns) {
+        CAPTURE(t.degrees);
+        s.setOptionOverride("testcore_rotation", t.degrees);
+        REQUIRE(s.load(kTestCore, fx.rom).empty()); // the core sets its rotation while loading
+        CHECK(s.baseSize() == std::pair{t.width, t.height});
+        s.runFrame();
+        REQUIRE(s.frame().width == t.width);
+        REQUIRE(s.frame().height == t.height);
+        CHECK(s.frameSize() == std::pair{t.width, t.height});
+        const auto topRow = [&](int i) {
+            return s.frame().at(static_cast<unsigned>(static_cast<int>(t.x) + i * t.dx),
+                                static_cast<unsigned>(static_cast<int>(t.y) + i * t.dy));
+        };
+        CHECK(topRow(0) == 0xFFFF0000);
+        CHECK(topRow(1) == 0xFF00FF00);
+        CHECK(topRow(2) == 0xFF0000FF);
+        CHECK(topRow(3) == 0xFFFFFFFF);
+
+        // The core's aspect ratio is the displayed picture's; without one, the turned size's.
+        CHECK(s.aspectRatio() == doctest::Approx(4.0 / 3.0));
+        retro_game_geometry geometry = s.avInfo().geometry;
+        geometry.aspect_ratio = 0.0f;
+        REQUIRE(s.onEnvironment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry));
+        CHECK(s.aspectRatio() == doctest::Approx(static_cast<double>(t.width) / t.height));
+    }
+}
+
+TEST_CASE("rotation can change mid-game, rejects bad values and ends with the game") {
+    Fixture fx;
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+    CHECK(s.frame().width == 256);
+    REQUIRE(s.options().set("testcore_rotation", "90"));
+    s.runFrame();
+    CHECK(s.rotation() == 1);
+    CHECK(s.frame().width == 224);
+    unsigned bad = 4;
+    CHECK_FALSE(s.onEnvironment(RETRO_ENVIRONMENT_SET_ROTATION, &bad));
+    CHECK(s.rotation() == 1);
+    s.unload();
+    CHECK(s.rotation() == 0);
+}
+
+TEST_CASE("a subsystem runs two files, each with a save of its own") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const auto gameSave = fx.dir / "saves" / "Sample Game.srm";
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session s(fx.dirs());
+    REQUIRE(s.loadSubsystem(kTestCore, "pair", files).empty());
+    REQUIRE(s.subsystems().size() == 1);
+    const auto& pair = s.subsystems()[0];
+    CHECK(pair.description == "Game with add-on");
+    REQUIRE(pair.roms.size() == 2);
+    CHECK(pair.roms[0].required);
+    CHECK_FALSE(pair.roms[1].required);
+    CHECK(pair.roms[1].extensions == std::vector<std::string>{"rzadd"});
+    CHECK(pair.roms[1].memory == std::vector<emu::SubsystemMemory>{{"sav", 0x102}});
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 2);
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[201] == 'A');
+    CHECK(s.sramFile() == gameSave); // cheats and states are named after the first file
+    for (int i = 0; i < 3; ++i) s.runFrame();
+    CHECK(s.saveSram().empty());
+    CHECK(sramFrameCounter(gameSave) == 3);
+    s.runFrame();
+    s.unload();
+    CHECK(s.subsystems().empty());
+    CHECK(sramFrameCounter(gameSave) == 4);
+    auto save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->size() == 16);
+    CHECK((*save)[0] == 4);
+
+    // Both saves come back.
+    REQUIRE(s.loadSubsystem(kTestCore, "pair", files).empty());
+    s.runFrame();
+    s.unload();
+    CHECK(sramFrameCounter(gameSave) == 5);
+    save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK((*save)[0] == 5);
+}
+
+TEST_CASE("a subsystem's optional file can be left out, and mistakes are explained") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    emu::Session s(fx.dirs());
+    const auto load = [&](std::string_view ident, std::vector<std::filesystem::path> files) {
+        return s.loadSubsystem(kTestCore, ident, files);
+    };
+    REQUIRE(load("pair", {fx.rom}).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 1);
+    REQUIRE(load("pair", {fx.rom, {}}).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 1);
+    s.runFrame();
+    s.unload();
+    CHECK_FALSE(std::filesystem::exists(fx.dir / "saves" / "Extra.sav"));
+
+    CHECK(load("nosuch", {fx.rom}).find("nosuch") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+    CHECK(load("pair", {{}, addon}).find("Game") != std::string::npos); // the required one
+    CHECK(load("pair", {fx.rom, addon, addon}).find("2 files") != std::string::npos);
+    CHECK(load("pair", {fx.rom, fx.rom}).find(".rztest") != std::string::npos); // wrong kind
+    CHECK_FALSE(s.loaded());
+    // The same core still plays an ordinary game afterwards.
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    CHECK(s.memory(RETRO_MEMORY_SYSTEM_RAM)[200] == 0);
+}
+
 TEST_CASE("wrong extension is rejected before the core sees the file") {
     Fixture fx;
     const auto other = fx.dir / "game.sfc";
@@ -304,6 +433,32 @@ TEST_CASE("a core can be loaded, unloaded and loaded again in one process") {
         s.unload();
         CHECK_FALSE(s.loaded());
     }
+}
+
+TEST_CASE("Cemu stays initialized between games, and another core can run meanwhile") {
+    Fixture fx;
+    const auto frames = [](const emu::Session& s) { return s.memory(RETRO_MEMORY_SYSTEM_RAM)[0]; };
+    {
+        emu::Session s(fx.dirs());
+        REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+        s.runFrame();
+        s.runFrame();
+        s.unload();
+        REQUIRE(s.load(kTestCore, fx.rom).empty());
+        s.runFrame();
+        CHECK(frames(s) == 1);
+        // retro_init, which would have cleared the count, isn't called again.
+        REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+        CHECK(s.coreInfo()->name == "Cemu");
+        CHECK(frames(s) == 2);
+        s.runFrame();
+        CHECK(s.takeFrameUpdated());
+        CHECK(frames(s) == 3);
+    }
+    // The session's end shuts it down.
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(RETROZ_KEPTCORE_PATH, fx.rom).empty());
+    CHECK(frames(s) == 0);
 }
 
 TEST_CASE("only one core can be active at a time") {
@@ -332,7 +487,7 @@ TEST_CASE("sensors, input devices, state quirks and the output's rates reach the
     REQUIRE(session.onEnvironment(RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES, &devices));
     for (unsigned d : {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_MOUSE,
                        RETRO_DEVICE_POINTER, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_KEYBOARD}) {
-        CHECK((devices & (1u << d)) != 0);
+        CHECK((devices & (std::uint64_t{1} << d)) != 0);
     }
 
     std::uint64_t quirks = RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;

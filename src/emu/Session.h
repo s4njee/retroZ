@@ -2,10 +2,13 @@
 
 #include "emu/CheatMemory.h"
 #include "emu/Content.h"
+#include "emu/ContentInfo.h"
 #include "emu/Controllers.h"
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
+#include "emu/Microphone.h"
 #include "emu/Sram.h"
+#include "emu/Subsystem.h"
 #include "libretro/CoreHost.h"
 #include "libretro/CoreOptions.h"
 #include "util/Hash.h"
@@ -17,6 +20,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -29,6 +33,20 @@ struct SessionDirs {
     std::filesystem::path saves;  // .srm files (and savestates, from M5)
     std::filesystem::path system; // BIOS files, handed to cores as the system directory
     std::filesystem::path temp;   // extracted archive members
+};
+
+// How full the frontend's sound queue is (SET_AUDIO_BUFFER_STATUS_CALLBACK). A core may skip
+// drawing frames when `underrunLikely`.
+struct AudioBufferStatus {
+    bool active = false;    // sound is playing
+    unsigned occupancy = 0; // percent; 50 is the usual level
+    bool underrunLikely = false;
+};
+
+// What a savestate is for (GET_SAVESTATE_CONTEXT).
+enum class StateUse {
+    Disk,   // may be loaded by another run, or on another computer
+    Rewind, // stays in memory, for this run of the core only
 };
 
 // One running game: a core, its content, and everything the core talks to.
@@ -52,14 +70,25 @@ public:
     std::string load(const std::filesystem::path& corePath,
                      const std::filesystem::path& contentPath,
                      const ContentSelection* selection = nullptr, bool coreOverride = false);
+    // Starts the core's subsystem named `ident` (SET_SUBSYSTEM_INFO) with a file for each of its
+    // ROMs, in its order. An empty or missing path leaves an optional ROM out. Each ROM's own
+    // save memory goes where that game's saves go when it is played alone.
+    std::string loadSubsystem(const std::filesystem::path& corePath, std::string_view ident,
+                              std::span<const std::filesystem::path> contentPaths);
+    // The loaded core's subsystems, empty if it has none.
+    const std::vector<Subsystem>& subsystems() const { return subsystems_; }
     void unload();
     bool loaded() const { return core_ && core_->gameLoaded(); }
 
-    void runFrame();
+    // `elapsedUsec` is the time since the last frame, for cores that pace themselves by it
+    // (SET_FRAME_TIME_CALLBACK). Without it they get one frame's nominal time: at any speed but
+    // normal, and wherever runs must be repeatable.
+    void runFrame(std::optional<std::int64_t> elapsedUsec = std::nullopt);
     void reset();
 
     // --- Output ---------------------------------------------------------------------------
-    // The last frame. For a hardware-rendered core it is read back from the GPU on demand.
+    // The last frame, turned upright (SET_ROTATION). For a hardware-rendered core it is read back
+    // from the GPU on demand.
     const video::Frame& frame() const;
     // Whether the last frame came from the core's GL framebuffer (it's then in the
     // HwRenderHost's texture, not frame()).
@@ -74,7 +103,11 @@ public:
     bool takeFrameUpdated() { return std::exchange(frameUpdated_, false); }
     video::PixelFormat pixelFormat() const { return pixelFormat_; }
     const retro_system_av_info& avInfo() const { return avInfo_; }
-    double aspectRatio() const; // display aspect of the current geometry
+    double aspectRatio() const; // display aspect of the current geometry, upright
+    // The core's nominal picture size (base_width x base_height), upright.
+    std::pair<unsigned, unsigned> baseSize() const;
+    // Counter-clockwise quarter turns the core asked for (SET_ROTATION), 0-3.
+    unsigned rotation() const { return rotation_; }
     std::uint64_t frameCount() const { return frameCount_; }
 
     // Hashes of everything the core produced, for headless determinism checks.
@@ -85,6 +118,18 @@ public:
     std::function<void(const std::int16_t*, std::size_t frames)> audioSink;
     // Called when the core changes its sample rate (SET_SYSTEM_AV_INFO).
     std::function<void()> onSampleRateChanged;
+    // The sound queue's state, asked for before each frame if the core wants it.
+    std::function<AudioBufferStatus()> audioStatus;
+    // The least latency the core asked for in milliseconds (SET_MINIMUM_AUDIO_LATENCY), 0 for
+    // none, and a call when that changes.
+    unsigned minimumAudioLatency() const { return minimumAudioLatency_; }
+    std::function<void()> onAudioLatencyChanged;
+    // Sound output stopped or started again, for a core that makes its sound when asked
+    // (SET_AUDIO_CALLBACK). The core's microphones stop and start with it.
+    void setAudioActive(bool active);
+    // Makes the microphones a core opens (GET_MICROPHONE_INTERFACE). Without it the core is told
+    // there is no microphone support.
+    MicrophoneFactory openMicrophone;
 
     void setInput(InputSource* input) { input_ = input; }
     std::string_view inputLabel(unsigned port, unsigned button) const;
@@ -101,6 +146,14 @@ public:
     void setPortDevice(unsigned port, unsigned device);
     // The device `port` was last set to (RETRO_DEVICE_JOYPAD before any).
     unsigned portDevice(unsigned port) const;
+
+    // Whether the core wants key events (SET_KEYBOARD_CALLBACK).
+    bool wantsKeys() const { return keyboard_.callback != nullptr; }
+    // A key went down or up: a RETROK_* key, the character it types (UTF-32, 0 for none) and
+    // RETROKMOD_* flags. The release of a key the core never saw pressed is dropped.
+    void keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers);
+    // Releases every key the core saw go down (the GUI opens, GAME FOCUS ends).
+    void releaseKeys();
 
     // --- Saves ----------------------------------------------------------------------------
     // Writes SRAM if it changed and at least `interval` passed since the last check.
@@ -130,10 +183,11 @@ public:
     double targetRefreshRate = 0;
     unsigned targetSampleRate = 0;
     // The core's state (retro_serialize). Returns an error message, empty on success.
-    std::string serializeState(std::vector<std::uint8_t>& out) const;
+    std::string serializeState(std::vector<std::uint8_t>& out, StateUse use = StateUse::Disk) const;
     // Restores a state (retro_unserialize). With `keepSram`, the battery save in memory is put
     // back afterwards (SAVE OPTIONS > LOAD SRAM WITH STATE off). Returns an error message.
-    std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram);
+    std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram,
+                                 StateUse use = StateUse::Disk);
     // retro_cheat_reset, then retro_cheat_set for each enabled code in order.
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
@@ -151,8 +205,10 @@ public:
     bool insertDisc(unsigned index) const;
     // The disc's label or file name (the _EXT interface), or "DISC n".
     std::string discLabel(unsigned index) const;
-    // What GET_FASTFORWARDING reports.
-    void setFastForwarding(bool on) { fastForwarding_ = on; }
+    // How frames are being run, for GET_THROTTLE_STATE and GET_FASTFORWARDING: a
+    // RETRO_THROTTLE_* mode and the speed aimed for, as a multiple of the core's own (0 when
+    // there is none).
+    void setThrottle(unsigned mode, double speed) { throttle_ = {mode, speed}; }
     // A message the core wants shown (SET_MESSAGE), with how many frames to show it.
     std::function<void(std::string_view text, unsigned frames)> onMessage;
     const Content& content() const { return content_; }
@@ -170,18 +226,43 @@ private:
     SessionDirs dirs_;
     bool sramWritable_ = true;
     bool autoPatch_ = false;
-    bool fastForwarding_ = false;
+    struct Throttle {
+        unsigned mode = RETRO_THROTTLE_NONE;
+        double speed = 1.0;
+    } throttle_;
     std::string systemDirUtf8_;
     std::string saveDirUtf8_;
     std::string coreAssetsDirUtf8_; // the loaded core's directory
 
     std::unique_ptr<CoreHost> core_;
     Content content_;
+    std::vector<Content> extraContents_; // a subsystem's other ROMs
+    std::vector<Subsystem> subsystems_;
+    std::vector<ContentOverride> contentOverrides_;
+    GameInfoExt gameInfoExt_; // while the core loads its game
     const systems::System* system_ = nullptr;
-    std::string contentPathUtf8_;
+    std::vector<std::string> contentPathsUtf8_;
     CoreOptions options_;
     std::map<std::string, std::string> optionOverrides_;
     Sram sram_;
+    std::vector<Sram> subsystemSram_; // the save memory a subsystem's ROMs list
+
+    std::string start(const std::filesystem::path& corePath,
+                      std::span<const std::filesystem::path> contentPaths, std::string_view ident,
+                      const ContentSelection* selection, bool coreOverride);
+    std::string openSubsystemContent(const Subsystem& subsystem,
+                                     std::span<const std::filesystem::path> paths);
+    void attachSubsystemSaves(const Subsystem& subsystem);
+    std::string saveAllSram();
+
+    // Answers the calls about files, timing, sound and keys that cores can do without.
+    // Returns nullopt for any other command.
+    std::optional<bool> onServiceCall(unsigned cmd, void* data);
+    void pullAudio();
+    void syncAudioState();
+    const Content& contentAt(std::size_t i) const {
+        return i == 0 ? content_ : extraContents_[i - 1];
+    }
 
     void applyOptionOverrides();
     void updateTiming(retro_system_timing timing);
@@ -189,6 +270,8 @@ private:
     retro_system_av_info avInfo_{};
     bool refreshDolphinTiming_ = false;
     video::PixelFormat pixelFormat_ = video::PixelFormat::RGB1555;
+    unsigned rotation_ = 0;
+    video::Frame unrotated_; // the core's frame before turning it, kept to reuse its memory
     mutable video::Frame frame_;
     bool frameUpdated_ = false;
 
@@ -212,10 +295,24 @@ private:
         } restore{this};
         return f();
     }
+    bool vulkan() const { return hwRequest_.context_type == RETRO_HW_CONTEXT_VULKAN; }
     static std::uintptr_t hwFramebuffer();
     static retro_proc_address_t hwProcAddress(const char* symbol);
     std::uint64_t frameCount_ = 0;
     Fnv1a64 audioHash_;
+
+    // Callbacks the core registered; null when it didn't.
+    retro_frame_time_callback frameTime_{};
+    retro_audio_buffer_status_callback bufferStatus_{};
+    retro_keyboard_callback keyboard_{};
+    std::set<unsigned> keysDown_;
+    retro_audio_callback audioCallback_{};
+    bool audioActive_ = true;
+    bool audioStateSent_ = false; // what the core was last told
+    double audioDue_ = 0;         // frames of sound still to ask the core for
+    unsigned minimumAudioLatency_ = 0;
+    // Set while a state is saved or loaded for something other than the disk.
+    mutable StateUse stateUse_ = StateUse::Disk;
 
     InputSource* input_ = nullptr;
     std::map<unsigned, std::array<std::string, 16>> inputLabels_;
@@ -230,6 +327,7 @@ private:
     }
     std::vector<MemoryDescriptor> memoryMaps_;
     std::uint64_t quirks_ = 0;
+    std::string loadMessage_;                // the last message a core sent while loading
     std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line
     retro_disk_control_ext_callback disc_{}; // the plain interface fills the common fields
     std::chrono::steady_clock::time_point lastAutosave_{};

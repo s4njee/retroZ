@@ -33,6 +33,7 @@ std::unique_ptr<Screen> createScreen(WindowId id) {
     case WindowId::Cheat: return std::make_unique<CheatScreen>();
     case WindowId::Bios: return std::make_unique<BiosScreen>();
     case WindowId::Disc: return std::make_unique<DiscScreen>();
+    case WindowId::DiscSystem: return std::make_unique<DiscSystemScreen>();
     case WindowId::CheatSearch: return std::make_unique<CheatSearchScreen>();
     default: return nullptr;
     }

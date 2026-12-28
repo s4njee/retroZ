@@ -15,13 +15,18 @@ AppImage runtime is static, so the host needs no `libfuse2`. Where FUSE is unava
 (containers, some sandboxes), run it with `--appimage-extract-and-run` or set
 `APPIMAGE_EXTRACT_AND_RUN=1`.
 
+The Nintendo DS core also needs the system's `libOpenGL.so.0`. Most desktops have it already. If
+a DS game fails to load with that name in `retroz.log`, install `libopengl0` (Ubuntu, Debian) or
+`libglvnd-opengl` (Fedora). It isn't bundled because it has to match the system's graphics driver
+libraries.
+
 ### What is inside
 
 | Path in the image | Contents |
 | --- | --- |
 | `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
 | `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
-| `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz and snes_ntsc licenses, and each core's license with a link to its source. |
+| `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz, libchdr (with its decoders) and snes_ntsc licenses, and each core's license with a link to its source. |
 | `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |
 
 Settings, saves and states go to `~/.local/share/retroZ/` as usual; the image itself is
@@ -47,6 +52,8 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | PlayStation | swanstation | GPL-3.0 |
 | Nintendo 64 | mupen64plus_next | GPL-2.0 |
 | Nintendo DS | melondsds | GPL-3.0 |
+| Genesis / Mega Drive, Master System, Game Gear, Sega CD | genesis_plus_gx | Genesis Plus GX license (non-commercial) |
+| 32X | picodrive | PicoDrive license (non-commercial) |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.
@@ -71,7 +78,37 @@ The smoke test makes five tiny loop-forever ROMs with `tools/make-test-roms.py` 
 Game Boy, GBA and DS, written from scratch), runs each headless for 120 frames, and checks that the
 core was loaded from inside the image. With a display it also opens the GUI for 60 frames.
 
-### CI and releases
+## macOS app
+
+The macOS release is `retroZ-<version>-macos-arm64.zip`, which holds `retroZ.app` for Apple Silicon
+Macs. One command builds, tests and packs it, in CI and on your own Mac:
+
+```bash
+packaging/macos/package.sh build/macos-package
+```
+
+It builds the `macos-release` preset with SDL3 linked statically and runs the test suite, then gets
+the cores and tries cheats on them. It builds the shader runtime with Rust
+(`SKIP_SHADER_RUNTIME=1` leaves that out), puts the app together with
+`packaging/macos/build-app.sh`, packs it, unpacks it again and runs
+`packaging/macos/smoke-test.sh` on what came out.
+
+| Path in the app | Contents |
+| --- | --- |
+| `Contents/MacOS/retroz` | The program |
+| `Contents/PlugIns/cores/` | The bundled cores. Cores in the player's data folder take priority. |
+| `Contents/Frameworks/` | The shader runtime |
+| `Contents/Resources/core-licenses/` | Each core's license, and `CORES.md` with the date and SHA-256 of each core |
+
+- **The cores aren't pinned.** libretro's stable releases have no Apple Silicon cores, only the
+  latest nightly build at a fixed address. `cores.lock.json` names that address, and two apps built
+  on different days can have different cores.
+- **The app isn't notarized.** It is signed for local use, so macOS asks the player to allow it in
+  System Settings. Notarizing needs a paid Apple Developer account
+  ([plan](../plan.md), E8.3).
+- **Dolphin, PPSSPP and Cemu** aren't in it. Their installers put them in the player's data folder.
+
+## CI and releases
 
 `.github/workflows/package.yml`:
 
@@ -79,13 +116,50 @@ core was loaded from inside the image. With a display it also opens the GUI for 
    as the `appimage` artifact.
 2. **Run on …**: runs the smoke test on Ubuntu 24.04, Debian 12, Fedora and Arch containers
    with Xvfb and Mesa.
-3. **Publish** (pushes only):
+3. **macOS app**: builds and tests as above on an Apple Silicon runner, and uploads the `.zip` and
+   its `.sha256` as the `macos-app` artifact.
+4. **Publish** (pushes only, once all of these pass):
    - on `main`, replaces the files of the `continuous` prerelease, so the latest development
      build is always at
-     `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`;
+     `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`
+     and `retroZ-continuous-macos-arm64.zip` beside it;
    - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
 
-Pull requests run steps 1 and 2 only.
+Pull requests run steps 1 to 3 only.
+
+## Videos (`retroz-video`)
+
+The library's videos are played by `retroz-video`, a library of its own that retroZ opens when it
+starts. It holds the parts of FFmpeg that read MP4 files with H.264 video and AAC or MP3 sound.
+Without it, retroZ shows pictures, so a package can leave it out. Its source and license are in
+[`third_party/ffmpeg/`](../third_party/ffmpeg/README.md).
+
+```bash
+tools/build-video-runtime.sh build/retroz-video/lib
+```
+
+The script downloads FFmpeg once, checks it, and builds again only when something changed. It needs
+a C compiler, `make`, `curl` and, on x86 processors, `nasm`; on Windows, run it in an MSYS2 MinGW
+shell. Where the result goes:
+
+| Package | How it gets in |
+|---|---|
+| `./build.sh` | Builds it and puts it in the app |
+| `packaging/macos/build-app.sh` | Set `RETROZ_VIDEO_RUNTIME` to the file |
+| `packaging/linux/build-appimage.sh` | Set `RETROZ_VIDEO_RUNTIME` to the file |
+| `packaging/linux/build-in-container.sh` | `WITH_VIDEO_RUNTIME=1` builds, tests and adds it |
+| Anything else | Put it beside retroZ's program |
+
+`RETROZ_VIDEO_LIBRARY=FILE retroz_tests -tc='retroz-video*'` tries a build of it with the clips in
+`tests/data/video/`. H.264 has patents that FFmpeg's license doesn't cover: whether retroZ's
+downloads may include it has to be settled before a release ([plan](library-plan.md), section 8).
+
+## Cemu (Wii U)
+
+Cemu's core isn't bundled. libretro only has nightly builds of it, at an address whose contents
+change, so `cores.lock.json` can't pin one. `tools/install-cemu.py` fetches the latest build and
+writes its SHA-256 and date to `cemu_libretro.json` beside it. On macOS it needs MoltenVK and
+libusb, from the app's `Frameworks` folder or from Homebrew.
 
 ## Dolphin (GameCube and Wii)
 

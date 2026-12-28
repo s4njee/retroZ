@@ -49,7 +49,8 @@ retroz_embed_fonts("${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp"
 
 # stb_truetype, for the GUI themes' text. Its implementation is a C file of its own, built
 # without retroZ's warnings.
-add_library(retroz_stb STATIC src/gui/StbTruetype.c)
+add_library(retroz_stb STATIC src/gui/StbTruetype.c src/library/ui/StbImage.c)
+target_include_directories(retroz_stb PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(retroz_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
 if(UNIX)
     target_link_libraries(retroz_stb PUBLIC m)
@@ -69,16 +70,21 @@ add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
     src/app/InGame.cpp
+    src/app/LibraryScreen.cpp
     src/app/Lifecycle.cpp
     src/audio/AudioOutput.cpp
+    src/audio/MicrophoneCapture.cpp
     src/config/Ini.cpp
     src/config/Settings.cpp
+    src/emu/Archive.cpp
     src/emu/CheatCodes.cpp
     src/emu/CheatMemory.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
+    src/emu/ContentInfo.cpp
     src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
+    src/emu/Microphone.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
     src/emu/SaveState.cpp
@@ -86,6 +92,8 @@ add_library(retroz_lib STATIC
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
+    src/emu/Subsystem.cpp
+    src/emu/Vfs.cpp
     src/gui/Background.cpp
     src/gui/Canvas.cpp
     src/gui/DisplayList.cpp
@@ -114,15 +122,35 @@ add_library(retroz_lib STATIC
     src/gui/screens/StateScreens.cpp
     src/gui/themes/BlackbirdTheme.cpp
     src/gui/screens/VideoScreen.cpp
+    src/gui/screens/VideoShaderTab.cpp
     src/input/Binding.cpp
     src/input/Hotkeys.cpp
     src/input/InputManager.cpp
+    src/library/GameList.cpp
+    src/library/History.cpp
+    src/library/Library.cpp
+    src/library/Media.cpp
+    src/library/Names.cpp
+    src/library/Scan.cpp
+    src/library/Scraper.cpp
+    src/library/Shelf.cpp
+    src/library/Videos.cpp
+    src/library/ui/Consoles.cpp
+    src/library/ui/Icons.cpp
+    src/library/ui/Pen.cpp
+    src/library/ui/Pictures.cpp
+    src/library/ui/View.cpp
+    src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
     src/platform/Eden.cpp
     src/platform/Platform.cpp
+    src/platform/Program.cpp
+    src/platform/SharedSurface.cpp
     src/systems/Bios.cpp
+    src/systems/DiscImage.cpp
     src/systems/Systems.cpp
+    src/systems/VideoOptions.cpp
     src/util/File.cpp
     src/util/Log.cpp
     src/util/Md5.cpp
@@ -131,15 +159,27 @@ add_library(retroz_lib STATIC
     src/video/Frame.cpp
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp
+    src/video/PlanarPresenter.cpp
     src/video/Presenter.cpp
+    src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
+    src/video/VulkanCore.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz)
+target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro retroz::miniz
+    retroz::chdr retroz::7z retroz::pugixml)
+target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
+if(APPLE)
+    target_link_libraries(retroz_lib PRIVATE objc) # Platform.cpp asks AppKit about motion
+    # SharedSurface.cpp passes pictures from Vulkan to OpenGL
+    target_link_libraries(retroz_lib PRIVATE "-framework CoreFoundation" "-framework IOSurface"
+        "-framework OpenGL")
+endif()
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
 target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
 # The themes' pixels must not depend on whether the compiler fuses multiply-adds (ARM does by
@@ -147,6 +187,8 @@ target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/Emb
 if(NOT MSVC)
     set_source_files_properties(src/gui/Raster.cpp src/gui/Font.cpp src/gui/StbTruetype.c
         src/gui/RasterTheme.cpp src/gui/themes/BlackbirdTheme.cpp
+        src/library/ui/Icons.cpp src/library/ui/Pen.cpp src/library/ui/View.cpp
+        src/library/ui/ViewDraw.cpp
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 retroz_set_warnings(retroz_lib)
@@ -163,8 +205,22 @@ set_source_files_properties(src/emu/CoreAssets.cpp PROPERTIES COMPILE_DEFINITION
 # retroz: the application.
 # ---------------------------------------------------------------------------
 add_executable(retroz src/main.cpp)
+file(GLOB_RECURSE RETROZ_SHADER_ASSETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets/*")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets"
+            "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+    COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
+    DEPENDS ${RETROZ_SHADER_ASSETS} VERBATIM)
+add_custom_target(retroz_shader_assets DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp")
+add_dependencies(retroz retroz_shader_assets)
 target_link_libraries(retroz PRIVATE retroz_lib)
 retroz_set_warnings(retroz)
+if(APPLE)
+    # Cemu's core looks for MoltenVK and libusb in the program's own search path. The folders are
+    # those of platform::vulkanLibraries(), in its order: both must get the same MoltenVK.
+    target_link_options(retroz PRIVATE -Wl,-rpath,@executable_path/../Frameworks
+                        -Wl,-rpath,/opt/homebrew/lib -Wl,-rpath,/usr/local/lib)
+endif()
 
 if(TARGET SDL3::SDL3-shared AND WIN32)
     # Put SDL3.dll next to retroz.exe so it runs straight from the build tree.

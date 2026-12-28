@@ -53,6 +53,9 @@ A shortcut fires once each time its key or button goes down. Keys held while the
 | Chat, save SPC | T, none | Greyed out | | `chat`, `save_spc` |
 | Display battery | none | Requires core support | | `battery` |
 | Gamma up / down | none | Adjusts the video image from level 0 through 15 | | `gamma_up`, `gamma_down` |
+| Game focus (retroZ) | Scroll Lock | Gives the whole keyboard to the core, for computer systems. Until it is pressed again no other shortcut works (gamepad ones, Esc and the fullscreen key included), and keys bound to a player's controls don't press them | GAME FOCUS ON. SCR TURNS IT OFF. | `game_focus` |
+
+A core gets key events only while GAME FOCUS is on. On a Mac, F14 is Scroll Lock; a keyboard without either needs another key bound first.
 
 ZSNES's F1 menu and the Esc GUI aren't shortcuts in this sense: Esc opens the GUI as before. F1 does nothing yet.
 

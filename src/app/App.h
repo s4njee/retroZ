@@ -7,6 +7,9 @@
 
 namespace retroz {
 
+namespace config {
+struct Settings;
+}
 namespace emu {
 struct ContentSelection;
 }
@@ -23,11 +26,14 @@ private:
     int runHeadless();
     int runWindowed();
 
-    // Chooses the core for `rom`: --core if given, otherwise by the ROM's system.
+    // Finds the system `rom` is for, or the one the player chose for it before. With --core an
+    // unrecognized file isn't an error. Returns an error message, empty on success.
+    std::string detectGame(const std::filesystem::path& rom, const config::Settings& settings,
+                           emu::ContentSelection& selection) const;
+    // Chooses the core for a detected game: --core if given, otherwise by its system.
     // Returns an error message, empty on success.
     // `extraCoreDir` (SETUP PATHS > CORES) is searched first.
-    std::string resolveCore(const std::filesystem::path& rom, std::filesystem::path& core,
-                            emu::ContentSelection& selection,
+    std::string resolveCore(const emu::ContentSelection& selection, std::filesystem::path& core,
                             const std::filesystem::path& extraCoreDir) const;
 
     Options options_;

@@ -29,4 +29,8 @@ struct Frame {
 void convertFrame(const void* src, unsigned width, unsigned height, std::size_t pitch,
                   PixelFormat format, Frame& out);
 
+// Turns `in` counter-clockwise by `quarterTurns` (0-3, RETRO_ENVIRONMENT_SET_ROTATION's values)
+// into `out`, which must be another frame. Odd turns swap the width and height.
+void rotateFrame(const Frame& in, unsigned quarterTurns, Frame& out);
+
 } // namespace retroz::video

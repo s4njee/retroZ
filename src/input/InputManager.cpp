@@ -320,14 +320,16 @@ void InputManager::poll() {
     if (!enabled_) return;
 
     ++turboFrame_;
-    const auto pressed = [this](const Binding& b) { return held(b); };
+    const auto pressed = [this](const Binding& b) {
+        return !(keyboardToCore_ && b.kind == Binding::Kind::Key) && held(b);
+    };
+    const bool walking = !input_.walk.empty() && pressed(input_.walk);
     for (std::size_t port = 0; port < kMaxPorts; ++port) {
         // USE PL3/4 AS PL1/2 (pl12s34).
         std::size_t player = port;
         if (input_.swap12and34 && port < 4) player = (port + 2) % 4;
-        ports_[port] =
-            bindingState(input_.players[player], pressed, turboFrame_, input_.turbo30hz,
-                         input_.allowOpposite, !input_.walk.empty() && held(input_.walk));
+        ports_[port] = bindingState(input_.players[player], pressed, turboFrame_, input_.turbo30hz,
+                                    input_.allowOpposite, walking);
     }
 
     for (std::size_t i = 0; i < gamepads_.size(); ++i) {
@@ -367,11 +369,11 @@ void InputManager::poll() {
             if (player.device == 0 || stick[0] != 0 || stick[1] != 0) continue;
             const auto key = [&](config::Control c) {
                 const Binding& b = player[c];
-                return b.kind == Binding::Kind::Key && held(b);
+                return b.kind == Binding::Kind::Key && pressed(b);
             };
             using config::Control;
             stick = keyboardStick(key(Control::Up), key(Control::Down), key(Control::Left),
-                                  key(Control::Right), !input_.walk.empty() && held(input_.walk));
+                                  key(Control::Right), walking);
         }
     }
 
@@ -526,6 +528,9 @@ SDL_Scancode scancodeForRetroKey(unsigned key) {
     if (key >= RETROK_F1 && key <= RETROK_F12) {
         return static_cast<SDL_Scancode>(SDL_SCANCODE_F1 + (key - RETROK_F1));
     }
+    if (key >= RETROK_F13 && key <= RETROK_F15) {
+        return static_cast<SDL_Scancode>(SDL_SCANCODE_F13 + (key - RETROK_F13));
+    }
     if (key >= RETROK_KP1 && key <= RETROK_KP9) {
         return static_cast<SDL_Scancode>(SDL_SCANCODE_KP_1 + (key - RETROK_KP1));
     }
@@ -565,8 +570,56 @@ SDL_Scancode scancodeForRetroKey(unsigned key) {
     case RETROK_LALT: return SDL_SCANCODE_LALT;
     case RETROK_RALT: return SDL_SCANCODE_RALT;
     case RETROK_KP_ENTER: return SDL_SCANCODE_KP_ENTER;
+    case RETROK_KP_PERIOD: return SDL_SCANCODE_KP_PERIOD;
+    case RETROK_KP_DIVIDE: return SDL_SCANCODE_KP_DIVIDE;
+    case RETROK_KP_MULTIPLY: return SDL_SCANCODE_KP_MULTIPLY;
+    case RETROK_KP_MINUS: return SDL_SCANCODE_KP_MINUS;
+    case RETROK_KP_PLUS: return SDL_SCANCODE_KP_PLUS;
+    case RETROK_KP_EQUALS: return SDL_SCANCODE_KP_EQUALS;
+    case RETROK_NUMLOCK: return SDL_SCANCODE_NUMLOCKCLEAR;
+    case RETROK_CAPSLOCK: return SDL_SCANCODE_CAPSLOCK;
+    case RETROK_SCROLLOCK: return SDL_SCANCODE_SCROLLLOCK;
+    case RETROK_LSUPER: return SDL_SCANCODE_LGUI;
+    case RETROK_RSUPER: return SDL_SCANCODE_RGUI;
+    case RETROK_PRINT: return SDL_SCANCODE_PRINTSCREEN;
+    case RETROK_BREAK: return SDL_SCANCODE_PAUSE;
+    case RETROK_MENU: return SDL_SCANCODE_APPLICATION;
+    case RETROK_HELP: return SDL_SCANCODE_HELP;
+    case RETROK_UNDO: return SDL_SCANCODE_UNDO;
+    case RETROK_OEM_102: return SDL_SCANCODE_NONUSBACKSLASH;
     default: return SDL_SCANCODE_UNKNOWN;
     }
+}
+
+unsigned retroKeyForScancode(SDL_Scancode scancode) {
+    static const auto keys = [] {
+        std::array<unsigned, SDL_SCANCODE_COUNT> table{};
+        for (unsigned key = 1; key < RETROK_LAST; ++key) {
+            const SDL_Scancode sc = scancodeForRetroKey(key);
+            if (sc != SDL_SCANCODE_UNKNOWN) table[static_cast<std::size_t>(sc)] = key;
+        }
+        return table;
+    }();
+    const auto index = static_cast<std::size_t>(scancode);
+    return index < keys.size() ? keys[index] : static_cast<unsigned>(RETROK_UNKNOWN);
+}
+
+std::uint16_t retroModifiers(SDL_Keymod mod) {
+    unsigned out = RETROKMOD_NONE;
+    if (mod & SDL_KMOD_SHIFT) out |= RETROKMOD_SHIFT;
+    if (mod & SDL_KMOD_CTRL) out |= RETROKMOD_CTRL;
+    if (mod & SDL_KMOD_ALT) out |= RETROKMOD_ALT;
+    if (mod & SDL_KMOD_GUI) out |= RETROKMOD_META;
+    if (mod & SDL_KMOD_NUM) out |= RETROKMOD_NUMLOCK;
+    if (mod & SDL_KMOD_CAPS) out |= RETROKMOD_CAPSLOCK;
+    if (mod & SDL_KMOD_SCROLL) out |= RETROKMOD_SCROLLOCK;
+    return static_cast<std::uint16_t>(out);
+}
+
+std::uint32_t characterForKey(SDL_Scancode scancode, SDL_Keymod mod) {
+    const SDL_Keycode key = SDL_GetKeyFromScancode(scancode, mod, false);
+    // Keys that type nothing have codes above Unicode's last.
+    return key <= 0x10FFFF ? key : 0;
 }
 
 } // namespace retroz::input

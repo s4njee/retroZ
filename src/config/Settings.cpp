@@ -56,6 +56,7 @@ void visit(S& s, V&& v) {
     v.boolean("gui", "filtered_gui", g.filteredGui);
     v.boolean("gui", "custom_font", g.customFont);
     v.boolean("gui", "save_window_positions", g.saveWindowPositions);
+    v.named("gui", "frontend", g.frontend, kFrontendNames);
     v.named("gui", "theme", g.theme, kGuiThemeNames);
     v.named("gui", "blackbird_mode", g.blackbirdMode, kThemeModeNames);
     v.named("gui", "blackbird_accent", g.blackbirdAccent, kThemeAccentNames);
@@ -68,6 +69,16 @@ void visit(S& s, V&& v) {
 
     auto& l = s.load;
     v.string("load", "dir", l.dir);
+    auto& library = s.library;
+    v.string("library", "place", library.place);
+    v.named("library", "sort", library.sort, kLibrarySortNames);
+    v.integer("library", "tile_size", library.tileSize, 140, 320);
+    v.boolean("library", "details", library.details);
+    v.integer("library", "interface_size", library.interfaceSize, 100, 200);
+    v.named("library", "videos", library.videos, kLibraryVideosNames);
+    v.boolean("library", "video_sound", library.videoSound);
+    v.integer("library", "window_width", library.windowWidth, 480, 16384);
+    v.integer("library", "window_height", library.windowHeight, 360, 16384);
     v.boolean("load", "show_all_extensions", l.showAllExtensions);
     v.integer("load", "name_type", l.nameType, 0, 1);
     v.integer("load", "force_timing", l.forceTiming, 0, 2);
@@ -111,6 +122,7 @@ void visit(S& s, V&& v) {
     v.integer("video", "gamma", vi.effects.gamma, 0, 15);
     v.boolean("video", "grayscale", vi.effects.grayscale);
     v.boolean("video", "bilinear", vi.bilinear);
+    v.string("video", "shader_preset", vi.shaderPreset);
 
     auto& so = s.sound;
     v.boolean("sound", "enabled", so.enabled);
@@ -127,6 +139,7 @@ void visit(S& s, V&& v) {
     v.string("paths", "bios", p.bios);
     v.string("paths", "cores", p.cores);
     v.string("paths", "eden", p.eden);
+    v.string("paths", "skyscraper", p.skyscraper);
 
     auto& sa = s.saves;
     v.boolean("saves", "no_save_sram", sa.noSaveSram);
@@ -357,14 +370,15 @@ std::string_view hotkeyKey(Hotkey h) {
                                                                       "frame_advance",
                                                                       "disc_eject",
                                                                       "disc_next",
-                                                                      "disc_previous"};
+                                                                      "disc_previous",
+                                                                      "game_focus"};
     return kKeys[static_cast<std::size_t>(h)];
 }
 
 std::array<input::Binding, kHotkeyCount> defaultHotkeys() {
     // cfg.psr's defaults, as SDL scancodes: 1..6 and 8..0 for the BG and misc toggles,
     // F5..F12 for the sound channels, F2/F3/F4 for save/pick/load state, ` for fast forward,
-    // P for pause and T for chat.
+    // P for pause and T for chat. retroZ adds Scroll Lock for GAME FOCUS.
     std::array<input::Binding, kHotkeyCount> h{};
     const auto set = [&](Hotkey k, int scancode) {
         h[static_cast<std::size_t>(k)] = input::Binding::key(scancode);
@@ -388,6 +402,7 @@ std::array<input::Binding, kHotkeyCount> defaultHotkeys() {
     set(Hotkey::FastForward, 53);                                                 // `
     set(Hotkey::Pause, 19);                                                       // P
     set(Hotkey::Chat, 23);                                                        // T
+    set(Hotkey::GameFocus, 71);                                                   // Scroll Lock
     return h;
 }
 
@@ -420,6 +435,10 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
 
 // Core options live in sections named "core <name>".
 constexpr std::string_view kCorePrefix = "core ";
+// Disc images' systems: "disc0 = psp /games/Game.chd".
+constexpr std::string_view kDiscSystems = "disc_systems";
+// The library's folders: "folder0 = /games".
+constexpr std::string_view kLibrary = "library";
 
 std::vector<std::string> apply(const Ini& ini, Settings& settings) {
     std::vector<std::string> warnings;
@@ -429,6 +448,22 @@ std::vector<std::string> apply(const Ini& ini, Settings& settings) {
         auto& values = settings.coreOptions[section.name.substr(kCorePrefix.size())];
         for (const auto& e : section.entries) values[e.key] = e.value;
     }
+    if (const auto* discs = ini.section(kDiscSystems)) {
+        for (const auto& [key, value] : discs->entries) {
+            const auto space = value.find(' ');
+            if (space == 0 || space == std::string::npos) {
+                warnings.push_back(
+                    std::format("[{}] {}: expected a system and a file", kDiscSystems, key));
+                continue;
+            }
+            settings.discSystems[value.substr(space + 1)] = value.substr(0, space);
+        }
+    }
+    std::vector<std::string> folders;
+    for (int i = 0; const auto folder = ini.get(kLibrary, std::format("folder{}", i)); ++i) {
+        if (!folder->empty()) folders.emplace_back(*folder);
+    }
+    if (!folders.empty()) settings.library.folders = std::move(folders);
     return warnings;
 }
 
@@ -438,6 +473,12 @@ Ini toIni(const Settings& settings) {
     for (const auto& [core, values] : settings.coreOptions) {
         for (const auto& [key, value] : values)
             ini.set(std::string(kCorePrefix) + core, key, value);
+    }
+    for (int i = 0; const auto& [file, system] : settings.discSystems) {
+        ini.set(kDiscSystems, std::format("disc{}", i++), system + " " + file);
+    }
+    for (int i = 0; const auto& folder : settings.library.folders) {
+        ini.set(kLibrary, std::format("folder{}", i++), folder);
     }
     return ini;
 }

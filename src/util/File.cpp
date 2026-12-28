@@ -12,6 +12,9 @@ namespace fs = std::filesystem;
 namespace retroz::file {
 
 std::optional<std::vector<std::uint8_t>> readAll(const fs::path& path) {
+    // Linux opens a folder as well, and gives it an enormous size.
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) return std::nullopt;
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
     const std::streamoff size = in.tellg();
@@ -54,6 +57,21 @@ std::string extensionLower(const fs::path& path) {
     std::ranges::transform(ext, ext.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return ext;
+}
+
+Handle open(const fs::path& path, Mode mode) {
+    const char* how = mode == Mode::Read ? "rb" : mode == Mode::Create ? "w+b" : "r+b";
+    return Handle(platform::openStream(path, how));
+}
+
+bool seek(std::FILE* file, std::int64_t offset, int origin) {
+    return platform::seekStream(file, offset, origin);
+}
+
+std::int64_t tell(std::FILE* file) { return platform::tellStream(file); }
+
+bool truncate(std::FILE* file, std::int64_t length) {
+    return std::fflush(file) == 0 && platform::resizeStream(file, length);
 }
 
 } // namespace retroz::file

@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <tuple>
 
 namespace fs = std::filesystem;
 namespace gui = retroz::gui;
@@ -105,6 +106,22 @@ TEST_CASE("golden: GBA input bindings and core label") {
     const auto [x, y] = h.g.windowPosition(WindowId::Input);
     h.g.mouseMoved(x + 89, y + 104);
     render(h.g, "window_input_gba");
+}
+
+TEST_CASE("golden: Sega input bindings") {
+    using enum retroz::systems::SystemId;
+    for (const auto& [system, name, image, width, height] :
+         {std::tuple{Genesis, "Genesis / Mega Drive", "window_input_genesis", 320u, 224u},
+          std::tuple{MasterSystem, "Master System", "window_input_sms", 256u, 192u},
+          std::tuple{GameGear, "Game Gear", "window_input_gg", 160u, 144u}}) {
+        GuiHarness h;
+        const auto game = fakeGame(width, height);
+        h.g.setGameInfo({"Genesis Plus GX", "", "NON-COMMERCIAL", name, system});
+        h.g.open(&game, true, retroz::video::ScaleMode::Integer);
+        h.g.openWindow(WindowId::Input);
+        h.g.mouseMoved(240, 200);
+        render(h.g, image);
+    }
 }
 
 TEST_CASE("golden: GUI over a paused game, each menu") {
@@ -364,14 +381,16 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         render(h.g, "window_video_3d_none");
     }
     {
-        // The 3D tab with Dolphin's internal resolution, at 2x.
+        // The 3D tab with a core's internal resolution, at 2x.
         retroz::test::V2Options v2;
+        v2.defs[1].key = "ppsspp_internal_resolution"; // no list of settings for this core
+        v2.defs[2].key = "another_option";
         retroz::CoreOptions options;
         options.setFromV2(v2.v2());
-        options.set("dolphin_efb_scale", "2");
+        options.set("ppsspp_internal_resolution", "2");
         GuiHarness h;
         h.host.options = &options;
-        h.host.core = "Dolphin";
+        h.host.core = "PPSSPP";
         windowScene(h, WindowId::Video, "window_video_modes");
         const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
         h.g.mouseMoved(wx + 100, wy + 15);
@@ -379,6 +398,25 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         h.g.mouseButton(false);
         h.g.mouseMoved(250, 215);
         render(h.g, "window_video_3d");
+    }
+    {
+        // The same tab with Dolphin's settings, one of which waits for APPLY.
+        retroz::CoreOptions options;
+        retroz::test::setDolphinVideoOptions(options);
+        options.set("dolphin_efb_scale", "4");
+        options.set("dolphin_anti_aliasing", "2");
+        options.set("dolphin_shader_compilation_mode", "2");
+        GuiHarness h;
+        h.host.options = &options;
+        h.host.core = "dolphin-emu";
+        windowScene(h, WindowId::Video, "window_video_modes");
+        const auto [wx, wy] = h.g.windowPosition(WindowId::Video);
+        h.g.mouseMoved(wx + 100, wy + 15);
+        h.g.mouseButton(true);
+        h.g.mouseButton(false);
+        h.g.mouseMoved(250, 215);
+        for (int i = 0; i < 3; ++i) h.g.key(GuiKey::Down);
+        render(h.g, "window_video_3d_settings");
     }
     {
         GuiHarness h;
@@ -428,6 +466,22 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         }
         checkGolden("window_about", frame);
     }
+}
+
+TEST_CASE("golden: VIDEO shader parameters") {
+    GuiHarness h;
+    h.settings.video.shaderPreset = "crt-royale.slangp";
+    h.host.shaderParams = {
+        {"MASK", "Mask Strength", 2, 0, 4, 0.5, 2, 2},
+        {"SCANLINE", "Scanline Strength", 0.5, 0, 1, 0.25, 0.75, 0.5},
+    };
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Video);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    h.g.key(GuiKey::Tab);
+    h.g.render();
+    retroz::test::checkGolden("window_video_shader", h.g.frame());
 }
 
 TEST_CASE("golden: CORE OPTIONS window") {
@@ -651,6 +705,8 @@ TEST_CASE("golden: BIOS") {
     // The folder differs between machines; only the status column matters here.
     h.settings.paths.bios = "/tmp/bios";
     render(h.g, "window_bios_bad");
+    h.g.key(GuiKey::End);
+    render(h.g, "window_bios_sega");
 }
 
 TEST_CASE("golden: DISC") {
@@ -659,6 +715,13 @@ TEST_CASE("golden: DISC") {
                     "Final Fantasy VII (Disc 3)"};
     h.host.disc = 1;
     windowScene(h, WindowId::Disc, "window_disc");
+}
+
+TEST_CASE("golden: DISC SYSTEM") {
+    GuiHarness h;
+    h.g.askDiscSystem("/games/A homebrew disc with a long name.iso",
+                      retroz::systems::identifyFile("missing.iso", "iso").choices);
+    windowScene(h, WindowId::DiscSystem, "window_disc_system");
 }
 
 TEST_CASE("golden: the GUI over a 640x480 3D frame keeps its 256x224 size and fills the backdrop") {

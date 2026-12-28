@@ -59,8 +59,9 @@ enum class WindowId : std::uint8_t {
     CoreOptions,
     Bios,
     Disc,
+    DiscSystem,
 };
-inline constexpr std::size_t kWindowCount = 25; // ids 1..24
+inline constexpr std::size_t kWindowCount = 26; // ids 1..25
 
 class Screen {
 public:

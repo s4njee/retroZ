@@ -1,4 +1,5 @@
 // The running game's hotkeys, states, speed and picker (app/InGame), through the test core.
+#include "../testcore/services.h"
 #include "TestUtil.h"
 #include "app/InGame.h"
 #include "emu/Session.h"
@@ -6,6 +7,7 @@
 
 #include <doctest.h>
 
+#include <cstring>
 #include <set>
 
 using retroz::InGame;
@@ -59,6 +61,13 @@ struct Harness {
         step();
         keys.erase(code);
         step();
+    }
+    testcore_services services() const {
+        testcore_services s{};
+        const auto memory = session.memory(TESTCORE_SERVICES);
+        REQUIRE(memory.size() == sizeof(s));
+        std::memcpy(&s, memory.data(), sizeof(s));
+        return s;
     }
     void bind(Hotkey h, int scancode) {
         settings.hotkeys[static_cast<std::size_t>(h)] = Binding::key(scancode);
@@ -332,4 +341,85 @@ TEST_CASE("auto-patching says what it did when the game starts") {
     CHECK(InGame::patchMessage(c) == "BPS PATCH IS FOR ANOTHER ROM.");
     c.patchStatus.reset();
     CHECK(InGame::patchMessage(c).empty());
+}
+
+TEST_CASE("GAME FOCUS turns every other hotkey off until it is pressed again") {
+    Harness h(false);
+    h.session.setOptionOverride("testcore_services", "enabled");
+    h.start();
+    h.press(Hotkey::GameFocus);
+    CHECK(h.game.gameFocus());
+    CHECK(h.game.osd().message() == "GAME FOCUS ON. SCR TURNS IT OFF.");
+    h.press(Hotkey::Pause);
+    CHECK_FALSE(h.game.paused());
+    const auto at = h.session.frameCount();
+    h.keys.insert(h.settings.hotkeys[static_cast<std::size_t>(Hotkey::FastForward)].code);
+    h.step(3);
+    CHECK(h.session.frameCount() == at + 3); // normal speed
+
+    h.session.keyEvent(true, RETROK_p, 'p', 0);
+    CHECK(h.services().keys_down == 1);
+    const int focus = h.settings.hotkeys[static_cast<std::size_t>(Hotkey::GameFocus)].code;
+    h.keys.insert(focus);
+    h.step();
+    CHECK_FALSE(h.game.gameFocus());
+    CHECK(h.game.osd().message() == "GAME FOCUS OFF.");
+    CHECK(h.services().keys_down == 0); // the core isn't left with a key stuck down
+    h.keys.erase(focus);
+    h.press(Hotkey::Pause);
+    CHECK(h.game.paused());
+}
+
+TEST_CASE("GAME FOCUS ends with the game, or when its key is unbound") {
+    Harness h;
+    h.press(Hotkey::GameFocus);
+    REQUIRE(h.game.gameFocus());
+    h.game.resumed();
+    CHECK(h.game.gameFocus()); // opening the GUI doesn't end it
+    h.settings.hotkeys[static_cast<std::size_t>(Hotkey::GameFocus)] = {};
+    h.game.resumed();
+    CHECK_FALSE(h.game.gameFocus());
+
+    h.bind(Hotkey::GameFocus, 71);
+    h.press(Hotkey::GameFocus);
+    REQUIRE(h.game.gameFocus());
+    h.start();
+    CHECK_FALSE(h.game.gameFocus());
+}
+
+TEST_CASE("the core is told the speed it runs at and the time its frames take") {
+    Harness h(false);
+    h.session.setOptionOverride("testcore_services", "enabled");
+    h.start();
+    h.step(2);
+    CHECK(h.services().throttle_mode == RETRO_THROTTLE_NONE);
+    CHECK(h.services().frame_usec == 16'666); // measured, from step()'s clock
+    h.clockNs += 5'000'000;
+    h.step();
+    CHECK(h.services().frame_usec == 21'666);
+    h.clockNs += 900'000'000; // a stall isn't the game's time
+    h.step();
+    CHECK(h.services().frame_usec == TESTCORE_FRAME_USEC);
+    h.step();
+    h.game.resumed();
+    h.step();
+    CHECK(h.services().frame_usec == TESTCORE_FRAME_USEC);
+
+    const int ff = h.settings.hotkeys[static_cast<std::size_t>(Hotkey::FastForward)].code;
+    h.keys.insert(ff);
+    h.step(2);
+    CHECK(h.services().throttle_mode == RETRO_THROTTLE_FAST_FORWARD);
+    CHECK(h.services().throttle_rate == doctest::Approx(600.0));
+    CHECK(h.services().frame_usec == TESTCORE_FRAME_USEC);
+    h.keys.erase(ff);
+    h.settings.speed.emuSpeed = 28; // half speed
+    h.step(2);
+    CHECK(h.services().throttle_mode == RETRO_THROTTLE_SLOW_MOTION);
+    CHECK(h.services().throttle_rate == doctest::Approx(30.0));
+    h.settings.speed.emuSpeed = 29;
+    h.bind(Hotkey::FrameAdvance, 33);
+    h.press(Hotkey::Pause);
+    h.press(Hotkey::FrameAdvance);
+    CHECK(h.services().throttle_mode == RETRO_THROTTLE_FRAME_STEPPING);
+    CHECK(h.services().throttle_rate == 0.0f);
 }

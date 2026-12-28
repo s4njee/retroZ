@@ -38,7 +38,7 @@ struct MemoryRegion {
 };
 
 // The searchable RAM: regions in address order, seen as one run of bytes ("offsets") for the
-// search. Values are big-endian on N64 and little-endian elsewhere.
+// search. Values use the emulated system's byte order.
 class CheatMemory {
 public:
     CheatMemory() = default;
@@ -48,7 +48,10 @@ public:
     const std::vector<MemoryRegion>& regions() const { return regions_; }
     bool empty() const { return size_ == 0; }
     std::size_t size() const { return size_; } // bytes in all regions
-    bool bigEndian() const { return system_ == systems::SystemId::N64; }
+    bool bigEndian() const {
+        return system_ &&
+               (*system_ == systems::SystemId::N64 || systems::usesSega16BitPad(*system_));
+    }
     bool snes() const { return !system_ || system_ == systems::SystemId::SNES; }
 
     // Offset <-> system address; nullopt outside the regions.

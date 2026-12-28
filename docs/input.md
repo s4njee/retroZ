@@ -1,6 +1,6 @@
 # Default controls
 
-Player 1 uses the arrow keys for the D-pad, Enter for Start and Right Shift for Select on every system. On a gamepad, use the D-pad, Start and Back. Gamepads are assigned to player slots in connection order.
+Player 1 uses the arrow keys for the D-pad, Enter for Start and Right Shift for Select on systems with those buttons. On a gamepad, use the D-pad, Start and Back. Gamepads are assigned to player slots in connection order.
 
 | System | Button | Keyboard | Gamepad by position |
 |---|---|---|---|
@@ -13,6 +13,24 @@ The core can use extra RetroPad buttons for features such as changing the Game B
 Edit bindings with no game loaded to change the shared defaults in `retroz.cfg`. While a game is loaded, changes apply to its system and are saved in `systems/<system>.cfg` in the data directory. Enable **GAME SPECIFIC** to save bindings just for the current game. Those bindings are restored when you load that game again, including from the recent-games list.
 
 For SNES, the default layout follows ZSNES 1.51. [ZSNES keyboard reference](zsnes-reference/input.md)
+
+## Sega
+
+Genesis / Mega Drive, Sega CD and 32X share the same pad layout.
+
+| Sega button | Keyboard (player 1) | Gamepad by position |
+|---|---|---|
+| A / B / C | A / Z / X | West / South / East |
+| X / Y / Z | D / S / C | Left shoulder / North / Right shoulder |
+| Start / Mode | Enter / Right Shift | Start / Back |
+
+The default is a three-button pad. To use a six-button pad for one title, open CONFIG → INPUT
+and turn on **GAME SPECIFIC**, then choose **6 BUTTON PAD** for the player in CONFIG → DEVICES.
+Choose **3 BUTTON PAD** for titles that have trouble with six buttons. With GAME SPECIFIC off,
+changes in DEVICES apply to the system. On 32X, **CORE DEFAULT** follows PicoDrive's input option.
+
+Master System and Game Gear use Z / X (gamepad South / East) for buttons 1 / 2.
+Enter or Start pauses the Master System and presses Start on the Game Gear.
 
 ## Nintendo DS
 
@@ -28,8 +46,14 @@ right stick moves that cursor and R2 touches.
 |---|---|---|
 | L2 | Left trigger | Speeds up or slows the stick cursor; held, Y closes the lid |
 | R2 | Right trigger | Touches at the stick cursor |
-| L3 | Left stick click | Microphone (silence: retroZ doesn't pass a microphone through yet) |
+| L3 | Left stick click | Microphone: the game hears yours while this is held |
 | R3 | Right stick click | Next screen layout |
+
+**Microphone.** retroZ listens to the system's default microphone, and only while the core asks
+for it: with melonDS DS's usual settings, while L3 is held. It stops while the game is paused or
+the GUI is open. macOS asks for permission the first time; if you refuse, games hear silence.
+CONFIG → CORE OPTS can make L3 a switch, or replace the microphone with blowing, noise or
+silence. Without a microphone, blowing is the one to pick.
 
 On the keyboard they're on CONFIG → INPUT's MORE KEYS page: L2 is Q and R2 is W for player 1,
 and L3 and R3 start unbound. The screen layout can always be changed in CONFIG → CORE OPTS.
@@ -63,3 +87,14 @@ Set that option in CORE OPTS to "Mouse controls pointer" to aim with the mouse o
 for player 1. Shake is R2 (or the middle mouse button), tilt is on the left stick for an upright
 Wii Remote, and a gamepad with a motion sensor moves the remote too. The other buttons follow Dolphin's mappings for each layout; point at a box in
 CONFIG → INPUT to see what it does. Real Wii Remotes aren't supported.
+
+## Wii U
+
+**Buttons.** Cemu maps the Wii U GamePad by the buttons' names, as on a SNES pad: A is the right
+button and B the bottom one. Start is + and Select is −; L2 and R2 are ZL and ZR.
+
+**The GamePad's screen.** The game's TV picture is shown by default. CONFIG → CORE OPTS chooses
+another layout for it: the GamePad's picture alone, both side by side, one above the other, or the
+GamePad's in a corner of the TV's. It also chooses the buttons that switch between two of them
+while you play, which are L, R, L2, R2, L3 and R3 together by default. The mouse touches the
+GamePad's screen wherever that is shown.
