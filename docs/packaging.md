@@ -116,6 +116,31 @@ the cores and tries cheats on them. It builds the shader runtime with Rust
   ([plan](../plan.md), E8.3).
 - **Dolphin, PPSSPP and Cemu** aren't in it. Their installers put them in the player's data folder.
 
+## Signed core downloads
+
+Packaging uses OpenSSL to sign `core-catalog.ini` with a temporary release key and
+embeds the public key into the executable. The catalog contains each core's version,
+source archive, archive and library SHA-256 hashes, and the SHA-256 of its accompanying
+license. The private key stays in a temporary build directory. Linux uses the
+system libcurl and libcrypto, macOS uses NSURLSession and Security, and Windows uses
+WinHTTP and Windows cryptography. The release packages do not include a TLS library.
+
+Linux x86-64 and Windows x86-64 use the fixed libretro 1.22.2 stable archives. The
+buildbot currently publishes Apple Silicon cores only under `latest`. The Apple
+Silicon package accepts a download only while its archive matches the signed list.
+When the nightly changes, use a newer retroZ build with the new signed list.
+
+Linux and macOS build their full packages by default. Set `SKIP_BUNDLED_CORES=1` for a
+small package that still includes all the catalog and license files.
+
+### Windows x86-64 ZIP
+
+From an x64 MSVC developer shell with PowerShell 7, CMake, Ninja, Python, 7-Zip and
+OpenSSL on PATH, run `pwsh -File packaging/windows/package.ps1 out`. Add `-Small`
+for a download-only package. The full package includes the fixed Windows cores.
+The macOS package's hardened runtime uses `disable-library-validation` so it can
+load verified downloaded cores and cores installed by the player.
+
 ## CI and releases
 
 `.github/workflows/package.yml`:

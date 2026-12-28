@@ -36,7 +36,10 @@
 
 namespace retroz {
 class CoreOptions;
+namespace emu {
+class CoreDownloads;
 }
+} // namespace retroz
 
 namespace retroz::gui {
 
@@ -75,6 +78,7 @@ public:
     virtual void openUrl(std::string_view) {} // the About window's buttons
     // The loaded core's options (CORE OPTIONS window); null without a core.
     virtual CoreOptions* coreOptions() { return nullptr; }
+    virtual emu::CoreDownloads* coreDownloads() { return nullptr; }
     virtual std::string coreName() { return {}; }
     virtual std::string_view inputLabel(unsigned, unsigned) { return {}; }
     // The core's name for a stick axis (port, RETRO_DEVICE_INDEX_ANALOG_*,

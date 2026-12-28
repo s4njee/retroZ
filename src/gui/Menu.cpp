@@ -110,16 +110,15 @@ MenuBar::MenuBar() {
                   separator(),
                   {"QUIT        ", N}}};
 
-    // retroZ adds CORE OPTS and BIOS below a separator, so the list ends at row 13, and the
-    // drop-down is one character wider than ZSNES's (9, not 8) to fit CORE OPTS.
+    // The core and firmware windows follow the original settings rows.
     menus_[2] = {MenuId::Config,
                  52,
                  9,
                  54,
                  57,
                  42,
-                 13,
-                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 2},
+                 14,
+                 {3, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 2},
                  {{"INPUT       ", N},
                   separator(),
                   {"DEVICES     ", N},
@@ -133,7 +132,8 @@ MenuBar::MenuBar() {
                   {"SPEED       ", N},
                   separator(),
                   {"CORE OPTS   ", N},
-                  {"BIOS        ", N}}};
+                  {"BIOS        ", N},
+                  {"CORES       ", N}}};
 
     menus_[3] = {MenuId::Cheat,
                  99,

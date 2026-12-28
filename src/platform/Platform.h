@@ -16,6 +16,7 @@
 namespace retroz::platform {
 
 enum class Os { Linux, Windows, MacOS };
+std::string_view coreCatalogPlatform();
 
 constexpr Os currentOs() {
 #if defined(_WIN32)

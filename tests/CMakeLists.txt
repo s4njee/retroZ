@@ -55,6 +55,7 @@ add_executable(retroz_tests
     unit/test_content.cpp
     unit/test_controllers.cpp
     unit/test_core_assets.cpp
+    unit/test_core_catalog.cpp
     unit/test_core_cheats.cpp
     unit/test_video_options.cpp
     unit/test_core_options.cpp
@@ -70,6 +71,7 @@ add_executable(retroz_tests
     unit/test_gui_screens.cpp
     unit/test_gui_theme.cpp
     unit/test_history.cpp
+    unit/test_https.cpp
     unit/test_config.cpp
     unit/test_file_list.cpp
     unit/test_gui_palette.cpp
@@ -107,6 +109,7 @@ target_compile_definitions(retroz_tests PRIVATE
     RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>"
     RETROZ_TESTVIDEO_PATH="$<TARGET_FILE:retroz_testvideo>"
     RETROZ_TESTSKYSCRAPER_PATH="$<TARGET_FILE:retroz_testskyscraper>"
+    RETROZ_TEST_CORE_CATALOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/core-catalog"
     RETROZ_TEST_VIDEOS="${CMAKE_CURRENT_SOURCE_DIR}/data/video"
     RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
@@ -187,6 +190,9 @@ endif()
 # the generated header no longer matches them.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME https_loopback COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/test-https.py" $<TARGET_FILE:retroz_tests>)
+    set_tests_properties(https_loopback PROPERTIES TIMEOUT 25)
     add_test(NAME blackbird_tokens
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/gen-blackbird-tokens.py" --check)
     add_test(NAME xxplorer_tokens

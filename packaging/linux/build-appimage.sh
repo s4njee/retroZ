@@ -32,7 +32,9 @@ HERE="$SOURCE_DIR/packaging/linux"
 die() { echo "build-appimage: $*" >&2; exit 1; }
 command -v mksquashfs >/dev/null || die "mksquashfs not found (install squashfs-tools)"
 [[ -x "$BUILD_DIR/retroz" ]] || die "$BUILD_DIR/retroz not found; build the linux-package preset first"
-compgen -G "$CORES_DIR/*_libretro.so" >/dev/null || die "no cores in $CORES_DIR"
+if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
+    compgen -G "$CORES_DIR/*_libretro.so" >/dev/null || die "no cores in $CORES_DIR"
+fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -50,7 +52,14 @@ APPDIR="$WORK/retroZ.AppDir"
 install -Dm755 "$BUILD_DIR/retroz" "$APPDIR/usr/bin/retroz"
 strip --strip-unneeded "$APPDIR/usr/bin/retroz"
 install -d "$APPDIR/usr/lib/retroz/cores"
-install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
+    install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+fi
+if [[ -n "${RETROZ_CORE_CATALOG_DIR:-}" ]]; then
+    install -d "$APPDIR/usr/share/retroz"
+    install -m644 "$RETROZ_CORE_CATALOG_DIR"/core-catalog.{ini,sig} "$APPDIR/usr/share/retroz/"
+    ln -s ../licenses/retroz/cores "$APPDIR/usr/share/retroz/core-licenses"
+fi
 install -d "$APPDIR/usr/share/retroz/shaders"
 cp -R "$SOURCE_DIR/shaders/presets/." "$APPDIR/usr/share/retroz/shaders/"
 if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then

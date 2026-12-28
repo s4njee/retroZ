@@ -77,13 +77,13 @@ jobs:
       matrix:
         include:
           - image: ubuntu:24.04
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3
           - image: debian:12
-            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 xvfb xauth libgl1-mesa-dri libgl1 libopengl0 zlib1g libcurl4 libssl3
           - image: fedora:latest
-            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which
+            install: dnf install -y -q python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers mesa-libGL libglvnd-opengl zlib which libcurl openssl-libs
           - image: archlinux:latest
-            install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which
+            install: pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth mesa zlib which curl openssl
     steps:
       - name: Install a virtual display and Mesa
         run: ${{ matrix.install }}

@@ -99,6 +99,7 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 
 | Key | Default | Values |
 |---|---:|---|
+| `[options] allow_network_access` | `0` | Enables retroZ's HTTPS client. Downloads start when the player selects INSTALL or UPDATE in CONFIG → CORES. Turning this off cancels the active request |
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
 | `[super_game_boy] game0`, `game1`... | none | Full paths of games that use bsnes in Super Game Boy mode. **GAME → LOAD → SUPER GAME BOY** toggles it for the highlighted Game Boy game |
 | `[disc_systems] disc0`, `disc1`... | none | The system chosen for a disc image that doesn't show which one it is for: a system (`psx`, `psp`, `gamecube` or `wii`), a space and the file's full path. Delete a line while retroZ is closed to be asked again |
@@ -178,3 +179,14 @@ userCreds="NAME:PASSWORD"
 | `[cheats] auto_load` | `0` | `1` loads the game's `.cht` file when it opens (CHEAT → AUTO-LOAD .CHT FILE) |
 
 Bindings are written `key N` (an SDL scancode), `pad P button B` or `pad P axis A +` / `-`.
+
+### Downloading cores
+
+Enable **ALLOW NETWORK ACCESS** in **CONFIG → OPTIONS**, then open **CONFIG → CORES**.
+Select a system and choose **INSTALL** or **UPDATE**. For GPLv3 or non-commercial cores,
+the license appears before the download starts. **CANCEL** stops the current download.
+
+The core and its license go to the folder selected by **CONFIG → PATHS → CORES**.
+retroZ checks the release's signed list, the downloaded archive, the library and the
+license before replacing a core. A rejected download leaves the previous library in place.
+Normal startup and opening the CORES window do not make network requests.

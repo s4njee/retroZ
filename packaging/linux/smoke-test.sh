@@ -22,56 +22,59 @@ python3 "$SOURCE_DIR/tools/make-test-roms.py" "$WORK/roms"
 "$APPIMAGE" --version
 
 status=0
-for boot in 'sega-cd.cue:bios_CD_U.bin (USA)' 'pce-cd.cue:syscard3.pce (CD)'; do
-    rom=${boot%%:*}
-    if "$APPIMAGE" --headless --frames 1 "$WORK/roms/$rom" >"$WORK/bios.log" 2>&1 ||
-        ! grep -Fq "${boot#*:}" "$WORK/bios.log"; then
-        echo "FAIL $rom BIOS check" >&2
-        cat "$WORK/bios.log" >&2
-        status=1
-    fi
-done
-data="$XDG_DATA_HOME/retroZ/retroZ"
-mkdir -p "$data/system"
-cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$WORK/roms/pce-cd-system/syscard3.pce" \
-    "$data/system/"
-cp "$WORK/roms/snes-addon-system/"* "$data/system/"
-printf '[super_game_boy]\ngame0 = %s\n' "$WORK/roms/sgb-loop.gb" > "$data/retroz.cfg"
-for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x \
-    sega-cd.cue loop.pce loop.sgx pce-cd.cue loop.ngp loop.ngc loop.ws loop.wsc loop.vb \
-    loop.a26 loop.a78 loop.lnx sufami-a.st loop.bs sgb-loop.gb; do
-    case "$rom" in
-        loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
-        loop.32x) core=picodrive ;;
-        loop.pce|loop.sgx|pce-cd.cue) core=mednafen_pce ;;
-        loop.ngp|loop.ngc) core=mednafen_ngp ;;
-        loop.ws|loop.wsc) core=mednafen_wswan ;;
-        loop.vb) core=mednafen_vb ;;
-        loop.a26) core=stella ;;
-        loop.a78) core=prosystem ;;
-        loop.lnx) core=handy ;;
-        sufami-a.st|loop.bs) core=snes9x ;;
-        sgb-loop.gb) core=bsnes ;;
-        *) core='[a-z0-9_]+' ;;
-    esac
-    log="$WORK/${rom}.log"
-    if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
-        echo "FAIL $rom: retroZ exited with an error" >&2
-        cat "$log" >&2
-        status=1
-    elif grep -q "Error screen initialized" "$log"; then
-        # melonDS DS loads a ROM it can't run and shows an error screen instead.
-        echo "FAIL $rom: the core showed its error screen" >&2
-        cat "$log" >&2
-        status=1
-    elif ! grep -E "Core: .*/usr/lib/retroz/cores/${core}_libretro\.so" "$log"; then
-        echo "FAIL $rom: the core was not loaded from the AppImage" >&2
-        cat "$log" >&2
-        status=1
-    else
-        echo "ok   $rom"
-    fi
-done
+if [[ "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
+    for boot in 'sega-cd.cue:bios_CD_U.bin (USA)' 'pce-cd.cue:syscard3.pce (CD)'; do
+        rom=${boot%%:*}
+        if "$APPIMAGE" --headless --frames 1 "$WORK/roms/$rom" >"$WORK/bios.log" 2>&1 ||
+            ! grep -Fq "${boot#*:}" "$WORK/bios.log"; then
+            echo "FAIL $rom BIOS check" >&2
+            cat "$WORK/bios.log" >&2
+            status=1
+        fi
+    done
+    data="$XDG_DATA_HOME/retroZ/retroZ"
+    mkdir -p "$data/system"
+    cp "$WORK/roms/sega-cd-system/bios_CD_U.bin" "$WORK/roms/pce-cd-system/syscard3.pce" \
+        "$data/system/"
+    cp "$WORK/roms/snes-addon-system/"* "$data/system/"
+    printf '[super_game_boy]\ngame0 = %s\n' "$WORK/roms/sgb-loop.gb" > "$data/retroz.cfg"
+    for rom in loop.sfc loop.nes loop.gb loop.gba loop.nds loop.md loop.sms loop.gg loop.32x \
+        sega-cd.cue loop.pce loop.sgx pce-cd.cue loop.ngp loop.ngc loop.ws loop.wsc loop.vb \
+        loop.a26 loop.a78 loop.lnx sufami-a.st loop.bs sgb-loop.gb; do
+        case "$rom" in
+            loop.md|loop.sms|loop.gg|sega-cd.cue) core=genesis_plus_gx ;;
+            loop.32x) core=picodrive ;;
+            loop.pce|loop.sgx|pce-cd.cue) core=mednafen_pce ;;
+            loop.ngp|loop.ngc) core=mednafen_ngp ;;
+            loop.ws|loop.wsc) core=mednafen_wswan ;;
+            loop.vb) core=mednafen_vb ;;
+            loop.a26) core=stella ;;
+            loop.a78) core=prosystem ;;
+            loop.lnx) core=handy ;;
+            sufami-a.st|loop.bs) core=snes9x ;;
+            sgb-loop.gb) core=bsnes ;;
+            *) core='[a-z0-9_]+' ;;
+        esac
+        log="$WORK/${rom}.log"
+        if ! "$APPIMAGE" --headless --frames 120 --verbose "$WORK/roms/$rom" >"$log" 2>&1; then
+            echo "FAIL $rom: retroZ exited with an error" >&2
+            cat "$log" >&2
+            status=1
+        elif grep -q "Error screen initialized" "$log"; then
+            # melonDS DS loads a ROM it can't run and shows an error screen instead.
+            echo "FAIL $rom: the core showed its error screen" >&2
+            cat "$log" >&2
+            status=1
+        elif ! grep -E "Core: .*/usr/lib/retroz/cores/${core}_libretro\.so" "$log"; then
+            echo "FAIL $rom: the core was not loaded from the AppImage" >&2
+            cat "$log" >&2
+            status=1
+        else
+            echo "ok   $rom"
+        fi
+    done
+
+fi
 
 if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     if "$APPIMAGE" --frames 60 --verbose >"$WORK/gui.log" 2>&1; then
@@ -93,7 +96,7 @@ if [[ "${RETROZ_SMOKE_VIDEO:-0}" == 1 ]]; then
     fi
 fi
 
-if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 ]]; then
+if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 && "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
     mkdir -p "$XDG_DATA_HOME/retroZ/retroZ"
     printf '[video]\nshader_preset = %s\n' "$SOURCE_DIR/tests/data/slang/test.slangp" \
         >"$XDG_DATA_HOME/retroZ/retroZ/retroz.cfg"

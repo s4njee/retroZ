@@ -20,22 +20,27 @@ out=$(cd "$1" && pwd)
 name=${APP_ZIP_NAME:-retroZ-macos-arm64.zip}
 cd "$(dirname "$0")/../.."
 
-cmake --preset macos-release -B "$out/build" -DRETROZ_FETCH_SDL3=ON \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 -DRETROZ_WARNINGS_AS_ERRORS=ON
-cmake --build "$out/build"
-ctest --test-dir "$out/build" --output-on-failure
-
-# The app is put together in a new folder each time.
+# Prepare the signed catalog before compiling its verification key into the app.
 stage=$(mktemp -d "$out/stage.XXXXXX")
 python3 tools/fetch-cores.py --platform macos-arm64 --cache "$out/cache" \
-    --out "$stage/cores" --licenses "$stage/core-licenses"
+    --out "$stage/cores" --licenses "$stage/core-licenses" --catalog "$stage/catalog"
+cmake --preset macos-release -B "$out/build" -DRETROZ_FETCH_SDL3=ON \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DRETROZ_WARNINGS_AS_ERRORS=ON \
+    -DRETROZ_CORE_CATALOG_KEY="$stage/catalog/public.der"
+cmake --build "$out/build"
+ctest --test-dir "$out/build" --output-on-failure
 python3 tools/make-test-roms.py "$stage/test-roms"
 RETROZ_CORES_DIR="$stage/cores" RETROZ_SEGA_TEST_ROMS="$stage/test-roms" \
     RETROZ_PCE_TEST_ROMS="$stage/test-roms" RETROZ_CLASSIC_TEST_ROMS="$stage/test-roms" \
     RETROZ_SNES_ADDON_TEST_ROMS="$stage/test-roms" \
     "$out/build/tests/retroz_tests" -tc='bundled cores*'
 
-export RETROZ_CORES_DIR="$stage/cores" RETROZ_CORE_LICENSES_DIR="$stage/core-licenses"
+export RETROZ_CORE_CATALOG_DIR="$stage/catalog" RETROZ_CORE_LICENSES_DIR="$stage/core-licenses"
+if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
+    export RETROZ_CORES_DIR="$stage/cores"
+else
+    unset RETROZ_CORES_DIR
+fi
 if [[ "${SKIP_SHADER_RUNTIME:-0}" != 1 ]]; then
     tools/build-shader-runtime.sh "$out/shader" "$out/shader-build"
     export RETROZ_SHADER_RUNTIME="$out/shader/librashader.dylib"
@@ -45,7 +50,8 @@ packaging/macos/build-app.sh "$out/build" "$stage/retroZ.app"
 # The .zip is what a player gets, so that is what is tested. ditto keeps the signature intact.
 ditto -c -k --keepParent "$stage/retroZ.app" "$stage/$name"
 ditto -x -k "$stage/$name" "$stage/unpacked"
-RETROZ_SMOKE_SHADER=$((1 - ${SKIP_SHADER_RUNTIME:-0})) \
+RETROZ_SMOKE_CORES=$((1 - ${SKIP_BUNDLED_CORES:-0})) \
+    RETROZ_SMOKE_SHADER=$((1 - ${SKIP_SHADER_RUNTIME:-0})) \
     packaging/macos/smoke-test.sh "$stage/unpacked/retroZ.app"
 mv -f "$stage/$name" "$out/$name"
 echo "Built $out/$name"

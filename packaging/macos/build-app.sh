@@ -66,13 +66,21 @@ if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
     install -m 644 "$repo/third_party/ffmpeg/README.md" "$contents/Resources/FFmpeg-source.md"
 fi
 if [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
-    mkdir -p "$contents/PlugIns/cores" "$contents/Resources/core-licenses"
+    mkdir -p "$contents/PlugIns/cores"
     for core in "$RETROZ_CORES_DIR"/*_libretro.dylib; do
         install -m 755 "$core" "$contents/PlugIns/cores/"
         codesign --force --sign - "$contents/PlugIns/cores/$(basename "$core")"
     done
-    install -m 644 "${RETROZ_CORE_LICENSES_DIR:?the cores need their licenses}"/* \
-        "$contents/Resources/core-licenses/"
+fi
+if [[ -n "${RETROZ_CORE_LICENSES_DIR:-}" ]]; then
+    mkdir -p "$contents/Resources/core-licenses"
+    install -m 644 "$RETROZ_CORE_LICENSES_DIR/"* "$contents/Resources/core-licenses/"
+elif [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
+    echo "The cores need their licenses." >&2
+    exit 1
+fi
+if [[ -n "${RETROZ_CORE_CATALOG_DIR:-}" ]]; then
+    install -m 644 "$RETROZ_CORE_CATALOG_DIR"/core-catalog.{ini,sig} "$contents/Resources/"
 fi
 version=$("$binary" --version | awk 'NR == 1 {print $2}')
 minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')
@@ -101,7 +109,8 @@ for side in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/retroZ.icns"
 plutil -lint "$contents/Info.plist"
-codesign --force --sign - "$bundle"
+codesign --force --options runtime --entitlements "$repo/packaging/macos/entitlements.plist" \
+    --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
 mv "$bundle" "$app"
 printf 'Built %s\n' "$app"

@@ -279,4 +279,20 @@ NoDownloads::~NoDownloads() {
 #endif
 }
 
+std::string_view coreCatalogPlatform() {
+#if defined(__APPLE__) && defined(__aarch64__)
+    return "macos-arm64";
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return "macos-x86_64";
+#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+    return "windows-x86_64";
+#elif defined(__linux__) && defined(__x86_64__)
+    return "linux-x86_64";
+#elif defined(__linux__) && defined(__aarch64__)
+    return "linux-arm64";
+#else
+    return {};
+#endif
+}
+
 } // namespace retroz::platform

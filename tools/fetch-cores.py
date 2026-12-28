@@ -3,7 +3,7 @@
 
 Usage:
     python3 tools/fetch-cores.py --out DIR [--licenses DIR] [--platform linux-x86_64]
-                                 [--cache DIR] [--lock cores.lock.json]
+                                 [--cache DIR] [--lock cores.lock.json] [--catalog DIR]
     python3 tools/fetch-cores.py --print-hashes [--platform linux-x86_64]
 
 For Linux the cores come from a fixed libretro buildbot release archive, so every run produces the
@@ -16,6 +16,10 @@ mismatch stops the script with an error, and nothing unverified is written to --
 --licenses writes each core's license text as <core>.txt plus a README listing the cores,
 their licenses and where their source code is.
 
+--catalog writes a signed download list, its detached signature, and a DER
+verification key for CMake to embed. The transient signing key is removed
+after the list is signed. This option needs --licenses and the OpenSSL CLI.
+
 --print-hashes downloads the pinned archive and prints the SHA-256 of every core it lists,
 for updating cores.lock.json after changing the archive URL and its hash.
 
@@ -23,6 +27,7 @@ Extracting a .7z archive needs the 7z, 7za or 7zz command (p7zip or 7-Zip).
 """
 
 import argparse
+import ctypes
 import hashlib
 import io
 import json
@@ -112,6 +117,7 @@ def extract(archive, member_dir, filenames, dest):
 def fetch_latest(base, filenames, dest):
     """Puts the latest build of each core in dest; returns a line about each."""
     built = []
+    downloads = {}
     for filename in filenames:
         url = f"{base}/{filename}.zip"
         print(f"fetch-cores: downloading {url}", file=sys.stderr)
@@ -131,7 +137,8 @@ def fetch_latest(base, filenames, dest):
             fail(f"{url} doesn't hold a libretro core for Apple Silicon")
         (Path(dest) / filename).write_bytes(core)
         built.append(f"- `{filename}`: {date}, SHA-256 `{hashlib.sha256(core).hexdigest()}`")
-    return built
+        downloads[filename] = (url, hashlib.sha256(data).hexdigest(), len(data), filename)
+    return built, downloads
 
 
 def load_lock(path):
@@ -180,10 +187,64 @@ def install(folder, filenames, out):
         print(f"fetch-cores: {out / filename}", file=sys.stderr)
 
 
+def get_version(path):
+    class SystemInfo(ctypes.Structure):
+        _fields_ = [
+            ("name", ctypes.c_char_p), ("version", ctypes.c_char_p),
+            ("extensions", ctypes.c_char_p), ("need_fullpath", ctypes.c_bool),
+            ("block_extract", ctypes.c_bool),
+        ]
+
+    try:
+        library = ctypes.CDLL(str(path.resolve()))
+        get_info = library.retro_get_system_info
+        get_info.argtypes = [ctypes.POINTER(SystemInfo)]
+        get_info.restype = None
+        info = SystemInfo()
+        get_info(ctypes.byref(info))
+        return " ".join((info.version or b"").decode("utf-8", errors="replace").split())
+    except (AttributeError, OSError):
+        return ""
+
+
+def write_catalog(args, cores, filenames, downloads):
+    """Sign the exact archives and libraries the package was built from."""
+    directory = args.catalog
+    directory.mkdir(parents=True, exist_ok=True)
+    catalog = directory / "core-catalog.ini"
+    sections = ["[catalog]", "version = 1", f"platform = {args.platform}"]
+    for core, filename in zip(cores, filenames):
+        url, digest, size, member = downloads[filename]
+        binary = args.out / filename
+        version = get_version(binary) if args.platform == host_platform() else ""
+        sections += [
+            "", f"[{core['name']}]", f"url = {url}",
+            f"archive_sha256 = {digest}", f"archive_bytes = {size}", f"archive_member = {member}",
+            f"binary_sha256 = {sha256_file(binary)}", f"version = {version or 'Buildbot package'}",
+            f"license = {core['license']}",
+            f"license_sha256 = {sha256_file(args.licenses / (core['name'] + '.txt'))}",
+        ]
+    catalog.write_bytes(("\n".join(sections) + "\n").encode("utf-8"))
+
+    with tempfile.TemporaryDirectory(prefix="retroz-catalog-key-") as temp:
+        key = str(Path(temp) / "private.pem")
+        subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                        "rsa_keygen_bits:3072", "-out", key], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        command = ["openssl", "rsa" if args.platform.startswith("macos-") else "pkey",
+                   "-in", key, "-outform", "DER", "-out", str(directory / "public.der")]
+        command.append("-RSAPublicKey_out" if args.platform.startswith("macos-") else "-pubout")
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", key, "-out",
+                        str(directory / "core-catalog.sig"), str(catalog)], check=True)
+    print(f"fetch-cores: signed {catalog}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, help="directory to put the verified cores in")
     parser.add_argument("--licenses", type=Path, help="directory to put the core licenses in")
+    parser.add_argument("--catalog", type=Path, help="sign a download list into this directory")
     parser.add_argument("--platform", default=host_platform(),
                         help="target platform, e.g. linux-x86_64 (default: this machine)")
     parser.add_argument("--cache", type=Path,
@@ -196,6 +257,8 @@ def main():
     if not args.out and not args.print_hashes:
         parser.error("--out or --print-hashes is required")
 
+    if args.catalog and (not args.licenses or not args.out or args.print_hashes):
+        parser.error("--catalog needs --out and --licenses")
     lock = load_lock(args.lock)
     source = lock.get("sources", {}).get(args.platform)
     if not source:
@@ -210,12 +273,14 @@ def main():
         if args.print_hashes:
             fail(f"the cores for {args.platform} aren't pinned")
         with tempfile.TemporaryDirectory(prefix="retroz-cores-") as temp:
-            built = fetch_latest(latest, filenames, temp)
+            built, downloads = fetch_latest(latest, filenames, temp)
             install(Path(temp), filenames, args.out)
         if args.licenses:
             write_licenses([f"The binaries are libretro's builds from {latest}. Only their "
                             "signatures were replaced, to go into the app:", "", *built],
                            cores, args.cache, args.licenses)
+        if args.catalog:
+            write_catalog(args, cores, filenames, downloads)
         return
 
     archive = args.cache / f"{source['sha256']}{Path(source['url']).suffix}"
@@ -245,6 +310,10 @@ def main():
     if args.licenses:
         write_licenses([f"The binaries are taken unmodified from {source['url']}."], cores,
                        args.cache, args.licenses)
+    if args.catalog:
+        downloads = {filename: (source["url"], source["sha256"], archive.stat().st_size,
+                                f"{source['member_dir']}/{filename}") for filename in filenames}
+        write_catalog(args, cores, filenames, downloads)
 
 
 if __name__ == "__main__":

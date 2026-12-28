@@ -233,29 +233,38 @@ file. The fixtures use original test programs and boot images.
 
 ## X7 — Network foundation and core downloads
 
-retroZ makes no network connections today. Three planned features need one (the cheat
-database download in SQ1.7, RetroAchievements in Q8, netplay in X14), and so does getting
-cores onto Windows and macOS without a 270 MB download. Build the client once.
+The HTTPS client is shared infrastructure for the cheat
+database download (SQ1.7), RetroAchievements (Q8), netplay (X14) and core downloads.
 
 **SX7.1** As a developer, I want one audited way to make HTTPS requests.
-- [ ] An HTTPS client in `platform/` using each OS's TLS (WinHTTP, NSURLSession) and libcurl
+- [x] An HTTPS client in `platform/` using each OS's TLS (WinHTTP, NSURLSession) and libcurl
       on Linux, so no TLS library is bundled. Requests run off the main thread and can be
       cancelled.
-- [ ] Nothing is fetched unless the player starts it. A single "ALLOW NETWORK ACCESS" setting,
+- [x] Nothing is fetched unless the player starts it. A single "ALLOW NETWORK ACCESS" setting,
       off by default, gates every caller; documented in `docs/config.md`.
-- [ ] Unit tests run against a local server; CI needs no outside network.
+- [x] Unit tests run against a local server; CI needs no outside network.
 
 **SX7.2** As a player, I want to install and update cores from inside retroZ.
-- [ ] CONFIG gets a CORES window in ZSNES's style: each system, the core found for it, its
+- [x] CONFIG gets a CORES window in ZSNES's style: each system, the core found for it, its
       version and license, and INSTALL or UPDATE.
-- [ ] Downloads come from the libretro buildbot, pinned by SHA-256 in a signed core list that
+- [x] Downloads come from the libretro buildbot, pinned by SHA-256 in a signed core list that
       ships with each retroZ release (an extension of `cores.lock.json` to Windows and macOS).
       A file whose hash doesn't match is deleted and never loaded.
-- [ ] The core's license is shown before a non-commercial or GPLv3 core is installed, and
+- [x] The core's license is shown before a non-commercial or GPLv3 core is installed, and
       saved beside it.
-- [ ] On macOS, downloaded cores need the `disable-library-validation` entitlement. This
+- [x] On macOS, downloaded cores need the `disable-library-validation` entitlement. This
       settles plan.md's open question 3; record the decision there.
-- [ ] Release builds can then ship small (no bundled cores) or full.
+- [x] Release builds can then ship small (no bundled cores) or full.
+
+The macOS and Linux loopback tests cover consent, certificate rejection, timeouts and
+cancellation. The signed-list tests reject a changed manifest, archive, library and license.
+The macOS build installed Gambatte from the signed list over real HTTPS. WinHTTP and
+Windows signature verification cross-compiled. Native Windows execution and the Windows
+ZIP build still need verification on Windows.
+
+Apple Silicon buildbot archives come from the rolling feed. A package accepts the exact
+archives it signed, so a changed nightly requires a newer retroZ package. The Windows and
+Linux x86-64 lists reference fixed stable archives.
 
 ## X8 — ARM Linux, Flatpak and Steam Deck
 

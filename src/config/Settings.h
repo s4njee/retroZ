@@ -248,8 +248,8 @@ struct Settings {
         bool win32SystemColors = false; // Windows only: the system's colors and dialog font
         // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
         // 0,0 = never moved).
-        std::array<int, 26> windowX{};
-        std::array<int, 26> windowY{};
+        std::array<int, 27> windowX{};
+        std::array<int, 27> windowY{};
     } gui;
 
     struct Load {
@@ -266,7 +266,8 @@ struct Settings {
     } recent;
 
     struct Options {
-        bool pauseInBackground = false;   // PauseFocusChange
+        bool pauseInBackground = false; // PauseFocusChange
+        bool allowNetworkAccess = false;
         bool disableScreenSaver = true;   // DisableScreenSaver
         int screenshotFormat = 1;         // ScreenShotFormat: 0 = BMP, 1 = PNG
         bool autoPatch = true;            // AutoPatch (IPS/UPS/BPS)

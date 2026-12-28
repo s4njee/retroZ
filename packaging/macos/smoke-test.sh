@@ -31,39 +31,42 @@ fail() {
     status=1
 }
 log="$work/log"
-for test in snes9x:loop.sfc mesen:loop.nes gambatte:loop.gb mgba:loop.gba melondsds:loop.nds \
-    genesis_plus_gx:loop.md genesis_plus_gx:loop.sms genesis_plus_gx:loop.gg \
-    genesis_plus_gx:sega-cd.cue picodrive:loop.32x \
-    mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue \
-    mednafen_ngp:loop.ngp mednafen_ngp:loop.ngc mednafen_wswan:loop.ws mednafen_wswan:loop.wsc \
-    mednafen_vb:loop.vb stella:loop.a26 prosystem:loop.a78 handy:loop.lnx \
-    snes9x:sufami-a.st snes9x:loop.bs bsnes:sgb-loop.gb; do
-    core="$app/Contents/PlugIns/cores/${test%%:*}_libretro.dylib"
-    rom=${test#*:}
-    if [[ ! -f "$core" ]]; then
-        echo "     $rom: ${test%%:*} isn't in this app"
-    elif ! "$retroz" --headless --frames 120 --verbose "$work/roms/$rom" >"$log" 2>&1; then
-        fail "$rom: retroZ exited with an error" "$log"
-    elif grep -q "melonDS DS (Error)" "$log"; then
-        fail "$rom: the core showed its error screen" "$log"
-    elif ! grep -Fq "($core)" "$log"; then
-        fail "$rom: the core was not loaded from the app" "$log"
-    else
-        echo "ok   $rom"
-    fi
-done
-# These two need a BIOS or a graphics card, so only see that they are there and signed.
-for core in swanstation mupen64plus_next; do
-    codesign --verify "$app/Contents/PlugIns/cores/${core}_libretro.dylib"
-    echo "ok   $core is there"
-done
+if [[ "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
+    for test in snes9x:loop.sfc mesen:loop.nes gambatte:loop.gb mgba:loop.gba melondsds:loop.nds \
+        genesis_plus_gx:loop.md genesis_plus_gx:loop.sms genesis_plus_gx:loop.gg \
+        genesis_plus_gx:sega-cd.cue picodrive:loop.32x \
+        mednafen_pce:loop.pce mednafen_pce:loop.sgx mednafen_pce:pce-cd.cue \
+        mednafen_ngp:loop.ngp mednafen_ngp:loop.ngc mednafen_wswan:loop.ws mednafen_wswan:loop.wsc \
+        mednafen_vb:loop.vb stella:loop.a26 prosystem:loop.a78 handy:loop.lnx \
+        snes9x:sufami-a.st snes9x:loop.bs bsnes:sgb-loop.gb; do
+        core="$app/Contents/PlugIns/cores/${test%%:*}_libretro.dylib"
+        rom=${test#*:}
+        if [[ ! -f "$core" ]]; then
+            echo "     $rom: ${test%%:*} isn't in this app"
+        elif ! "$retroz" --headless --frames 120 --verbose "$work/roms/$rom" >"$log" 2>&1; then
+            fail "$rom: retroZ exited with an error" "$log"
+        elif grep -q "melonDS DS (Error)" "$log"; then
+            fail "$rom: the core showed its error screen" "$log"
+        elif ! grep -Fq "($core)" "$log"; then
+            fail "$rom: the core was not loaded from the app" "$log"
+        else
+            echo "ok   $rom"
+        fi
+    done
+    # These two need a BIOS or a graphics card, so only see that they are there and signed.
+    for core in swanstation mupen64plus_next; do
+        codesign --verify "$app/Contents/PlugIns/cores/${core}_libretro.dylib"
+        echo "ok   $core is there"
+    done
+
+fi
 
 if "$retroz" --frames 60 --verbose >"$log" 2>&1; then
     echo "ok   GUI window"
 else
     fail "GUI window" "$log"
 fi
-if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 ]]; then
+if [[ "${RETROZ_SMOKE_SHADER:-0}" == 1 && "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
     printf '[video]\nshader_preset = %s\n' "$source_dir/tests/data/slang/test.slangp" \
         >"$data/retroz.cfg"
     if "$retroz" --frames 30 --verbose "$work/roms/loop.sfc" >"$log" 2>&1 &&

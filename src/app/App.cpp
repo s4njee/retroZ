@@ -8,6 +8,7 @@
 #include "audio/AudioOutput.h"
 #include "audio/MicrophoneCapture.h"
 #include "config/Settings.h"
+#include "emu/CoreCatalog.h"
 #include "emu/Session.h"
 #include "gui/Gui.h"
 #include "gui/Screen.h"
@@ -192,6 +193,8 @@ struct GuiActions final : gui::GuiHost {
     std::function<bool(const fs::path&)> onLoad, onLinkSufami, superGameBoyFn;
     std::function<void(const fs::path&)> onToggleSuperGameBoy;
     std::function<bool(const fs::path&, systems::SystemId)> onLoadDisc;
+    emu::CoreDownloads* downloads = nullptr;
+    emu::CoreDownloads* coreDownloads() override { return downloads; }
     std::function<CoreOptions*()> coreOptionsFn;
     std::function<std::string()> coreNameFn;
     std::function<std::string_view(unsigned, unsigned)> inputLabelFn;
@@ -845,7 +848,10 @@ int App::runWindowed() {
     bool running = true;
     SpeedMeter speed;
 
+    emu::CoreDownloads downloads;
+    downloads.setAllowed(settings.options.allowNetworkAccess);
     GuiActions actions;
+    actions.downloads = &downloads;
     actions.shader = &shader;
     gui::Gui gui(actions, settings,
                  platform::currentOs() == platform::Os::Windows ? gui::WindowButtons::Windows
@@ -1381,6 +1387,7 @@ int App::runWindowed() {
         }
     };
     actions.onSettingsChanged = [&] {
+        downloads.setAllowed(settings.options.allowNetworkAccess);
         inGame.settingsChanged();
         if (settings.options.disableScreenSaver == SDL_ScreenSaverEnabled()) applyScreenSaver();
         if (settings.video.vsync != appliedVsync ||

@@ -814,3 +814,9 @@ TEST_CASE("golden: GameCube input on the MORE KEYS page, and the DEVICES window"
         render(h.g, "window_devices_no_game");
     }
 }
+
+TEST_CASE("golden: core downloads window without a signed catalog") {
+    GuiHarness h;
+    h.settings.paths.cores = "/nonexistent-retroz-cores-for-golden";
+    windowScene(h, WindowId::Cores, "window_cores");
+}

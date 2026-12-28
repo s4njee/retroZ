@@ -95,6 +95,7 @@ void visit(S& s, V&& v) {
     auto& o = s.options;
     v.boolean("options", "pause_in_background", o.pauseInBackground);
     v.boolean("options", "disable_screen_saver", o.disableScreenSaver);
+    v.boolean("options", "allow_network_access", o.allowNetworkAccess);
     v.integer("options", "screenshot_format", o.screenshotFormat, 0, 1);
     v.boolean("options", "auto_patch", o.autoPatch);
     v.boolean("options", "show_rom_info", o.showRomInfo);

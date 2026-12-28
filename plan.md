@@ -867,6 +867,9 @@ anyone can download is ordered in [backlog.md](backlog.md).
 
 1. **Exact ZSNES version:** 1.51 (proposed) or 1.42 (the classic DOS era, which looks slightly different)?
 2. **Behind the GUI on 3D systems:** keep the frozen frame dimmed like SNES, or use a different treatment for high-resolution output?
-3. **User-supplied cores on macOS:** support them? (This requires the `disable-library-validation` entitlement, which weakens hardened runtime.)
+3. **User-supplied cores on macOS:** supported. The app is signed with the hardened runtime
+   and `disable-library-validation` so it can load cores signed by other developers or
+   supplied by the player. CONFIG → CORES verifies downloads against the signed release
+   list before installing them.
 4. **Default NES core:** Mesen (GPLv3, most accurate) or FCEUmm (GPLv2, simpler licensing)?
 5. **GB vs GBC:** should one core (Gambatte) handle both, or should GB games optionally run in GBC mode for colorization?
