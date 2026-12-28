@@ -789,6 +789,8 @@ int App::runWindowed() {
     double presentHz = 60.0;
     std::string_view syncMode = "timer";
     PresentMeter presentMeter;
+    SwapWatch swapWatch;
+    bool vsyncWrong = false; // it doesn't wait for the window's display
     std::uint64_t nextFrameNs = 0;
 
     // Chooses VSync or timer pacing for the current core and display.
@@ -811,7 +813,8 @@ int App::runWindowed() {
         pacedCoreFps = coreFps;
         session.targetRefreshRate = displayHz;
         frameSeconds = 1.0 / (coreFps > 0.0 ? coreFps : 60.0);
-        const bool match = settings.video.vsync && shouldSyncToVsync(displayHz, coreFps);
+        const bool match =
+            settings.video.vsync && !vsyncWrong && shouldSyncToVsync(displayHz, coreFps);
         const bool fullscreen = (SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_FULLSCREEN) != 0;
         const bool adaptive = settings.video.vsync && fullscreen && settings.video.adaptiveSync &&
                               (match || displayHz >= coreFps) && SDL_GL_SetSwapInterval(-1);
@@ -824,6 +827,7 @@ int App::runWindowed() {
         nextFrameNs = SDL_GetTicksNS();
         presentHz = vsync ? displayHz : 1.0 / frameSeconds;
         presentMeter.reset();
+        swapWatch.reset();
         log::info("Pacing: {} (display {:.3f} Hz, core {:.4f} fps)", syncMode, displayHz, coreFps);
     };
 
@@ -1841,7 +1845,10 @@ int App::runWindowed() {
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
             case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-            case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: configurePacing(); break;
+            case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                vsyncWrong = false;
+                configurePacing();
+                break;
             case SDL_EVENT_SYSTEM_THEME_CHANGED: gui.systemAppearanceChanged(); break;
             default: break;
             }
@@ -2037,6 +2044,11 @@ int App::runWindowed() {
             }
         }
         const bool swapped = SDL_GL_SwapWindow(sdl.window);
+        if (vsync && swapped && swapWatch.tooFast(SDL_GetTicksNS(), presentHz)) {
+            log::warn("VSync doesn't wait for this display; pacing with the timer");
+            vsyncWrong = true;
+            configurePacing();
+        }
         if (options_.verbose && swapped && life.state() == AppState::Running && session.loaded() &&
             !backgroundPaused && !inGame.muted() && !inGame.pickerOpen()) {
             if (const auto timing =

@@ -44,3 +44,19 @@ TEST_CASE("VSync pacing only when the display is within 1% of the core rate") {
     CHECK_FALSE(retroz::shouldSyncToVsync(50.0, 60.0988));
     CHECK_FALSE(retroz::shouldSyncToVsync(0.0, 60.0)); // unknown refresh rate
 }
+
+TEST_CASE("VSync that runs at another display's rate is noticed") {
+    const auto notices = [](double hz, double expected) {
+        retroz::SwapWatch watch;
+        for (int i = 1; i <= static_cast<int>(hz); ++i) {
+            if (watch.tooFast(static_cast<std::uint64_t>(i * 1e9 / hz), expected)) return true;
+        }
+        return false;
+    };
+    CHECK(notices(165.0, 60.0));
+    CHECK(notices(75.0, 60.0));
+    CHECK_FALSE(notices(60.0, 60.0));
+    CHECK_FALSE(notices(60.6, 60.0));
+    CHECK_FALSE(notices(30.0, 60.0));
+    CHECK_FALSE(notices(165.0, 165.0));
+}
