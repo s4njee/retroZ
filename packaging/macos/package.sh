@@ -8,7 +8,7 @@
 # Needs Xcode's command line tools, CMake, Ninja, Python 3 and Rust. SKIP_SHADER_RUNTIME=1 does
 # without Rust and the shader runtime.
 #
-# The app is signed for local use only, not notarized (docs/packaging.md).
+# See docs/packaging.md for Developer ID signing and notarization of stable builds.
 set -euo pipefail
 
 if [[ $(uname -sm) != "Darwin arm64" || $# != 1 ]]; then
@@ -51,6 +51,18 @@ packaging/macos/build-app.sh "$out/build" "$stage/retroZ.app"
 
 # The .zip is what a player gets, so that is what is tested. ditto keeps the signature intact.
 ditto -c -k --keepParent "$stage/retroZ.app" "$stage/$name"
+if [[ -n "${RETROZ_NOTARY_PROFILE:-}" ]]; then
+    notary_args=(--keychain-profile "$RETROZ_NOTARY_PROFILE")
+    if [[ -n "${RETROZ_SIGN_KEYCHAIN:-}" ]]; then
+        notary_args+=(--keychain "$RETROZ_SIGN_KEYCHAIN")
+    fi
+    xcrun notarytool submit "$stage/$name" "${notary_args[@]}" --wait
+    xcrun stapler staple "$stage/retroZ.app"
+    xcrun stapler validate "$stage/retroZ.app"
+    spctl --assess --type execute "$stage/retroZ.app"
+    ditto -c -k --keepParent "$stage/retroZ.app" "$stage/notarized-$name"
+    mv -f "$stage/notarized-$name" "$stage/$name"
+fi
 ditto -x -k "$stage/$name" "$stage/unpacked"
 RETROZ_SMOKE_CORES=$((1 - ${SKIP_BUNDLED_CORES:-0})) \
     RETROZ_SMOKE_SHADER=$((1 - ${SKIP_SHADER_RUNTIME:-0})) \

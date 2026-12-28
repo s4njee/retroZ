@@ -1,0 +1,15 @@
+cask "retroz" do
+  version "@VERSION@"
+  sha256 "@MAC_SHA@"
+
+  url "@MAC_URL@"
+  name "retroZ"
+  desc "Desktop frontend for libretro emulators"
+  homepage "https://github.com/s4njee/retroZ"
+
+  depends_on arch: :arm64, macos: :ventura
+
+  app "retroZ.app"
+
+  zap trash: "~/Library/Application Support/retroZ"
+end

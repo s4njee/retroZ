@@ -5,6 +5,15 @@
 # RETROZ_CORES_DIR can point to a folder of cores to bundle, with their licenses in
 # RETROZ_CORE_LICENSES_DIR (tools/fetch-cores.py writes both).
 set -euo pipefail
+identity=${RETROZ_SIGN_IDENTITY:--}
+sign_args=(--force --sign "$identity")
+if [[ "$identity" != - ]]; then
+    sign_args+=(--timestamp)
+    if [[ -n "${RETROZ_SIGN_KEYCHAIN:-}" ]]; then
+        sign_args+=(--keychain "$RETROZ_SIGN_KEYCHAIN")
+    fi
+fi
+
 
 if [[ $(uname -s) != Darwin || $# != 2 || $2 != *.app ]]; then
     echo "Usage on macOS: $0 BUILD_DIR OUTPUT.app" >&2
@@ -52,7 +61,7 @@ install -m 644 "$repo/third_party/librashader/librashader.h" "$contents/Resource
 if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
     mkdir -p "$contents/Frameworks"
     install -m 755 "$RETROZ_SHADER_RUNTIME" "$contents/Frameworks/librashader.dylib"
-    codesign --force --sign - "$contents/Frameworks/librashader.dylib"
+    codesign "${sign_args[@]}" "$contents/Frameworks/librashader.dylib"
     install -m 644 "$repo/third_party/librashader/LICENSE.MPL-2.0" \
         "$contents/Resources/librashader-MPL-2.0.txt"
     install -m 644 "$repo/third_party/librashader/README.md" \
@@ -61,7 +70,7 @@ fi
 if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
     mkdir -p "$contents/Frameworks"
     install -m 755 "$RETROZ_VIDEO_RUNTIME" "$contents/Frameworks/libretroz-video.dylib"
-    codesign --force --sign - "$contents/Frameworks/libretroz-video.dylib"
+    codesign "${sign_args[@]}" "$contents/Frameworks/libretroz-video.dylib"
     install -m 644 "$repo/third_party/ffmpeg/COPYING.LGPL-2.1" "$contents/Resources/FFmpeg-LGPL-2.1.txt"
     install -m 644 "$repo/third_party/ffmpeg/README.md" "$contents/Resources/FFmpeg-source.md"
 fi
@@ -69,7 +78,7 @@ if [[ -n "${RETROZ_CORES_DIR:-}" ]]; then
     mkdir -p "$contents/PlugIns/cores"
     for core in "$RETROZ_CORES_DIR"/*_libretro.dylib; do
         install -m 755 "$core" "$contents/PlugIns/cores/"
-        codesign --force --sign - "$contents/PlugIns/cores/$(basename "$core")"
+        codesign "${sign_args[@]}" "$contents/PlugIns/cores/$(basename "$core")"
     done
 fi
 if [[ -n "${RETROZ_CORE_LICENSES_DIR:-}" ]]; then
@@ -112,8 +121,8 @@ for side in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/retroZ.icns"
 plutil -lint "$contents/Info.plist"
-codesign --force --options runtime --entitlements "$repo/packaging/macos/entitlements.plist" \
-    --sign - "$bundle"
+codesign "${sign_args[@]}" --options runtime \
+    --entitlements "$repo/packaging/macos/entitlements.plist" "$bundle"
 codesign --verify --deep --strict "$bundle"
 mv "$bundle" "$app"
 printf 'Built %s\n' "$app"

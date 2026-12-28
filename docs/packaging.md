@@ -2,13 +2,14 @@
 
 ## Linux AppImage
 
-The Linux release is an AppImage containing retroZ and its default cores. Choose
+Linux releases use AppImage. Tagged releases contain the frontend and accept
+player-installed cores. Development builds include the default cores. Choose
 `retroZ-<version>-x86_64.AppImage` for Intel and AMD PCs or
 `retroZ-<version>-aarch64.AppImage` for 64-bit ARM Linux. Make it executable and run it:
 
 ```bash
 chmod +x retroZ-*-x86_64.AppImage
-./retroZ-*-x86_64.AppImage path/to/game.sfc
+./retroZ-*-x86_64.AppImage
 ```
 
 x86-64 CI tests Ubuntu 22.04, Debian 12, Fedora and Arch. The ARM64 build uses the
@@ -28,7 +29,7 @@ libraries.
 | Path in the image | Contents |
 | --- | --- |
 | `usr/bin/retroz` | The app. SDL3 and libstdc++ are linked in statically; it needs only glibc 2.35+. SDL loads the X11, Wayland, ALSA, PulseAudio and PipeWire libraries at run time, and uses whichever the system has. |
-| `usr/lib/retroz/cores/` | The bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
+| `usr/lib/retroz/cores/` | Development builds include the bundled cores (below). retroZ looks here when its executable is in a `bin/` directory. Cores in the user's `~/.local/share/retroZ/retroZ/cores` take priority, and `/usr/lib/libretro` and friends are searched after. |
 | `usr/share/licenses/retroz/` | retroZ's license, the ZSNES provenance note, SDL3, miniz, libchdr (with its decoders) and snes_ntsc licenses, and each core's license with a link to its source. |
 | `retroz.desktop`, `retroz.png` | Desktop entry (with MIME types for ROM files) and icon, for AppImage desktop integration tools. |
 
@@ -161,9 +162,9 @@ the cores and tries cheats on them. It builds the shader runtime with Rust
 - **The cores aren't pinned.** libretro's stable releases have no Apple Silicon cores, only the
   latest nightly build at a fixed address. `cores.lock.json` names that address, and two apps built
   on different days can have different cores.
-- **The app isn't notarized.** It is signed for local use, so macOS asks the player to allow it in
-  System Settings. Notarizing needs a paid Apple Developer account
-  ([plan](../plan.md), E8.3).
+- **Signing:** the local script and continuous build sign for local use. Tagged builds
+  use Developer ID signing and notarization. The credentials are listed under
+  [distribution channels](#distribution-channels).
 - **Dolphin, PPSSPP and Cemu** aren't in it. Their installers put them in the player's data folder.
 
 ## Signed core downloads
@@ -279,3 +280,48 @@ docker run --init --rm --shm-size=1g -v "$PWD:/src:ro" -v "$PWD/build/appimage:/
 
 The core needs only libudev besides the C and C++ runtimes. Its other libraries are Dolphin's
 bundled copies (`cores/dolphin/options.cmake`).
+
+
+## Distribution channels
+
+A push of a stable `vMAJOR.MINOR.PATCH` tag runs the release workflow. Match the
+version in `CMakeLists.txt` before tagging. The workflow builds core-free Linux
+AppImages for x86-64 and ARM64, a Developer ID signed and notarized Apple Silicon
+app, and an Authenticode-signed Windows x64 portable ZIP. It archives the tagged
+source and checks the published SHA-256 values against the bytes before generating
+the four submissions. It signs the release checksum list with the release OpenPGP
+key. The generated files are in `retroZ-VERSION-distribution.tar.gz` and the
+`tagged-distribution` workflow artifact.
+
+| Channel | Generated files | Maintainer and submission |
+| --- | --- | --- |
+| Flathub | `flathub/io.github.s4njee.retroz.yml` and versioned AppStream metadata. The X8 build recipe uses the source archive and its checksum. | The retroZ release maintainer submits the initial application and verifies the GitHub account in Flathub. Subsequent manifests go through the Flathub application repository. [Submission](https://docs.flathub.org/docs/for-app-authors/submission) · [Maintenance](https://docs.flathub.org/docs/for-app-authors/updates/) |
+| AUR | `aur/PKGBUILD` and `aur/.SRCINFO`. Builds retroZ from the tagged source archive with system SDL3. | The registered AUR package maintainer commits both files to the `retroz` AUR repository. Set `AUR_MAINTAINER` to the maintainer's contact line before submitting. [AUR submission guidelines](https://wiki.archlinux.org/title/AUR_submission_guidelines) |
+| Homebrew | `homebrew/Casks/r/retroz.rb`. Installs the Apple Silicon app from the signed ZIP. | The retroZ release maintainer audits the cask and submits the version and checksum update to the Homebrew tap that accepts the package. [Cask contribution guide](https://github.com/Homebrew/homebrew-cask/blob/main/CONTRIBUTING.md) |
+| winget | `winget/manifests/s/s4njee/retroZ/VERSION/`. Installs the Windows portable ZIP and creates the `retroz` command alias. | The retroZ release maintainer runs `winget validate --manifest <directory>`, checks installation on Windows, and submits the manifests to `microsoft/winget-pkgs`. [Microsoft submission guide](https://learn.microsoft.com/en-us/windows/package-manager/package/repository) |
+
+Each registry's maintainer account and first submission need to be set up. The
+release workflow produces submission-ready files. Registry review and publication
+happen in those repositories.
+
+The signing steps use these GitHub Actions settings.
+
+| Platform | Repository secrets | Repository variables |
+| --- | --- | --- |
+| macOS | `MACOS_SIGNING_P12` (base64 Developer ID Application certificate), `MACOS_SIGNING_PASSWORD`, `APPLE_NOTARY_KEY` (base64 App Store Connect key) | `MACOS_SIGNING_IDENTITY`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER` |
+| Windows | `WINDOWS_SIGNING_PFX` (base64 code-signing PFX), `WINDOWS_SIGNING_PASSWORD` | |
+| Release checksum list | `RELEASE_GPG_KEY` (base64 private key export), `RELEASE_GPG_PASSPHRASE` | `RELEASE_GPG_FINGERPRINT` |
+
+The workflow verifies Mac notarization and the Windows signature before publication.
+The release owner publishes the OpenPGP fingerprint through a trusted channel so
+players can verify `SHA256SUMS.asc`. The `continuous` prerelease follows its existing
+development packaging workflow.
+
+### Core distribution decision
+
+These registry submissions and tagged assets omit core binaries. retroZ's distributed
+frontend contains GPL-2.0-only ZSNES-derived code and data. Some optional cores have
+GPLv3 or additional redistribution terms. Dynamic loading by itself does not resolve
+whether a particular distribution combines the works. Bundling those cores remains
+a separate release decision that requires a licensing review. Players can supply
+compatible cores through the configured **CORES** directory. [GNU GPL FAQ on plug-ins](https://www.gnu.org/licenses/gpl-faq.html#GPLPlugins) · [GNU GPL FAQ on GPL version compatibility](https://www.gnu.org/licenses/gpl-faq.html#v2v3Compatibility)

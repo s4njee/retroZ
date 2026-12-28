@@ -148,7 +148,8 @@ jobs:
         run: |
           B=./build/${{ matrix.preset }}
           export SDL_VIDEODRIVER=x11
-          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          export VK_DRIVER_FILES
           test -f "$VK_DRIVER_FILES"
           xvfb-run -a -s "-screen 0 1920x1200x24" "$B/tests/retroz_vulkan_tests"
           xvfb-run -a "$B/retroz" --renderer vulkan --frames 60 --verbose |& tee "$B/vulkan-smoke.log"

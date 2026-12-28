@@ -114,6 +114,12 @@ if [[ "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
             status=1
         fi
     fi
+else
+    (cd "$WORK" && "$APPIMAGE" --appimage-extract >/dev/null)
+    if [[ -n $(find "$WORK/squashfs-root" -iname '*_libretro.so' -print -quit) ]]; then
+        echo "FAIL core-free AppImage contains a libretro library" >&2
+        status=1
+    fi
 fi
 
 if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then

@@ -835,7 +835,11 @@ anyone can download is ordered in [backlog.md](backlog.md).
 - **ZSNES-derived assets** (font glyphs, palette values, cursor, layout metrics) come from the GPLv2 ZSNES source. Provenance is recorded in `assets/*/PROVENANCE.md`.
 - **Bundled fonts and libraries:** IBM Plex Sans (SIL OFL 1.1, `assets/fonts/plex-sans/`) is built into the binary for the GUI themes, and stb_truetype (MIT or public domain) draws it. Both licenses ship in the AppImage.
 - **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
-- **Open question:** shipping GPLv3 cores alongside GPLv2-only ZSNES-derived assets. Get a review before the first public release; if needed, prefer GPLv2-compatible default cores.
+- **Distribution channels:** the tagged Flathub, AUR, Homebrew and winget packages
+  contain retroZ without libretro core binaries. The tagged release uses the same
+  policy. Any proposal to bundle GPLv3 cores with the GPLv2-only ZSNES-derived frontend,
+  or to redistribute other cores with additional terms, needs a separate licensing
+  review. See [distribution channels](docs/packaging.md#distribution-channels).
 - **Never shipped:** BIOS files and ROMs.
 
 ---

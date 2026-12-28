@@ -53,6 +53,7 @@ jobs:
         env:
           APPIMAGE_NAME: ${{ steps.name.outputs.name }}
           WITH_SHADER_RUNTIME: 1
+          SKIP_BUNDLED_CORES: ${{ github.ref_type == 'tag' && '1' || '0' }}
         run: packaging/linux/build-in-container.sh out
 
       - name: Checksum
@@ -93,6 +94,7 @@ jobs:
         env:
           APPIMAGE_NAME: ${{ steps.name.outputs.name }}
           WITH_SHADER_RUNTIME: 1
+          SKIP_BUNDLED_CORES: ${{ github.ref_type == 'tag' && '1' || '0' }}
         run: packaging/linux/build-in-container.sh out
 
       - name: Checksum
@@ -133,6 +135,8 @@ jobs:
           name: appimage
           path: out
       - name: Smoke test
+        env:
+          RETROZ_SMOKE_CORES: ${{ github.ref_type == 'tag' && '0' || '1' }}
         run: |
           chmod +x "out/${{ needs.appimage.outputs.name }}"
           xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "out/${{ needs.appimage.outputs.name }}"
@@ -161,10 +165,23 @@ jobs:
           path: out/build/_deps
           key: macos-package-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
 
-      - name: Build, test and package
+      - name: Build, test and package the development app
+        if: github.ref_type != 'tag'
         env:
           APP_ZIP_NAME: ${{ steps.name.outputs.name }}
         run: packaging/macos/package.sh out
+
+      - name: Build and notarize the tagged application
+        if: github.ref_type == 'tag'
+        env:
+          APP_ZIP_NAME: ${{ steps.name.outputs.name }}
+          MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ vars.APPLE_NOTARY_ISSUER }}
+        run: packaging/macos/package-tag.sh out
 
       - name: Checksum
         working-directory: out
@@ -178,10 +195,82 @@ jobs:
             out/${{ steps.name.outputs.name }}.sha256
           if-no-files-found: error
 
+  windows:
+    name: Windows signed release
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and sign the tagged application
+        env:
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $name = "retroZ-$version-windows-x86_64.zip"
+          $env:Path += ";$env:ProgramFiles/7-Zip;$env:ProgramFiles/Git/usr/bin"
+          & ./packaging/windows/package.ps1 -OutDir out -Small -Sign -AssetName $name
+          $digest = (Get-FileHash "out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $name" | Set-Content "out/$name.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: |
+            out/*.zip
+            out/*.sha256
+          if-no-files-found: error
+
+  channels:
+    name: Generate tagged distribution manifests
+    if: github.ref_type == 'tag'
+    needs: [appimage, appimage-arm64, macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Archive the corresponding source
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          grep -Fx "    VERSION $version" CMakeLists.txt
+          name="retroZ-$version-source.tar.gz"
+          git archive --format=tar --prefix="retroZ-$version/" HEAD | gzip -n > "out/$name"
+          (cd out && sha256sum "$name" > "$name.sha256")
+      - name: Verify checksums and generate channel manifests
+        env:
+          AUR_MAINTAINER: ${{ vars.AUR_MAINTAINER }}
+        run: |
+          python3 packaging/channels/generate.py --tag "$GITHUB_REF_NAME" --assets out \
+            --out submissions --release-date "$(git show -s --format=%cs HEAD)" \
+            --aur-maintainer "${AUR_MAINTAINER:-retroZ release maintainers}"
+          docker run --rm --user 65534:65534 -v "$PWD/submissions/aur:/pkg:ro" \
+            archlinux:base-devel bash -euc 'work=$(mktemp -d); cp /pkg/PKGBUILD "$work"; cd "$work"; makepkg --printsrcinfo' \
+            > submissions/aur/.SRCINFO
+          tar -C submissions -czf "out/retroZ-${GITHUB_REF_NAME#v}-distribution.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tagged-distribution
+          path: |
+            out/*-source.tar.gz
+            out/*-source.tar.gz.sha256
+            out/*-distribution.tar.gz
+          if-no-files-found: error
+
   publish:
     name: Publish
-    needs: [appimage, appimage-arm64, distros, macos]
-    if: github.event_name == 'push'
+    needs: [appimage, appimage-arm64, distros, macos, windows, channels]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+      needs.appimage.result == 'success' && needs.appimage-arm64.result == 'success' &&
+      needs.distros.result == 'success' && needs.macos.result == 'success' &&
+      (github.ref_type != 'tag' ||
+      (needs.windows.result == 'success' && needs.channels.result == 'success')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -203,6 +292,37 @@ jobs:
         with:
           name: macos-app
           path: out
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: windows-app
+          path: out
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: tagged-distribution
+          path: out
+
+      - name: Sign the release checksums
+        if: github.ref_type == 'tag'
+        working-directory: out
+        env:
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: |
+          test -n "$RELEASE_GPG_KEY" && test -n "$RELEASE_GPG_FINGERPRINT"
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          printf '%s' "$RELEASE_GPG_KEY" | base64 --decode | gpg --batch --import
+          sha256sum ./*.AppImage ./*.zip ./*.tar.gz > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          printf '%s\n' "$RELEASE_GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --local-user "$RELEASE_GPG_FINGERPRINT" --armor --detach-sign SHA256SUMS
+          gpg --verify SHA256SUMS.asc SHA256SUMS
+          gpg --armor --export "$RELEASE_GPG_FINGERPRINT" > release-signing-key.asc
 
       - name: Release ${{ github.ref_name }}
         if: github.ref_type == 'tag'

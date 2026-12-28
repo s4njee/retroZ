@@ -441,7 +441,9 @@ librashader runtime. Native Linux ARM64 passed the OpenGL and Vulkan suites on M
 llvmpipe/lavapipe, including the existing GUI and library golden images. Both platforms
 ran the original N64 program for 120 frames through ParaLLEl-RDP and produced
 `d57113ba479e9a5f`. The Linux run used the ARM64 core built from the pinned source.
-Native Windows Vulkan and physical GPU performance still need device testing.
+When MoltenVK was unavailable, the macOS app switched to OpenGL and completed a
+15-frame window smoke test. Native Windows Vulkan and physical GPU performance
+still need device testing.
 
 ## X14 — Netplay
 
@@ -474,14 +476,28 @@ two-machine Internet session and native Windows networking still need field test
 
 ## X15 — Distribution channels
 
-Once M8 produces signed builds for all three OSes, put them where players look.
-
 **SX15.1** As a player, I want to install retroZ the way I install everything else.
-- [ ] Flathub (from X8's manifest), an AUR package, a Homebrew cask and a winget manifest,
-      each updated by the release workflow from the tag's checksums.
-- [ ] `docs/packaging.md` lists who maintains each and how a release reaches it.
-- [ ] plan.md §8's open licensing question (GPLv3 cores beside GPL-2.0-only ZSNES code) is
-      settled before any of these ships bundled cores.
+- [x] The tagged release workflow generates Flathub, AUR, Homebrew and winget submissions
+      from verified release assets and produces a signed checksum list.
+- [x] [Packaging](docs/packaging.md#distribution-channels) records each maintenance handoff
+      and the signing configuration for the first tagged release.
+- [ ] Configure the release signing credentials and publish a signed tag. Set up the
+      maintainers' accounts and submit the generated manifests to the four registries.
+- [ ] Review GPLv3 and other core redistribution terms before any future bundled-core
+      submission. The tagged and registry packages are core-free under plan.md §8.
+
+The generated core-free Flatpak built from the source archive, installed on ARM64
+and opened the GUI for 60 frames. Arch's `makepkg` generated `.SRCINFO`, verified
+the source checksum, built the x86-64 package and ran its installed executable.
+The ARM64 AppImage passed its GUI smoke test. The x86-64 AppImage's extracted payload
+passed the same GUI check under translation. The locally signed Mac archive passed
+its GUI smoke test and the Homebrew cask passed Ruby syntax checks.
+
+A disposable OpenPGP key signed and verified the checksum list. The generator
+rejected a tampered checksum before writing any submissions. All three winget
+documents passed Microsoft's schemas using a placeholder Windows ZIP. Native
+Windows installation, production signing, notarization and registry acceptance
+depend on the release owner and registry maintainers.
 
 ---
 
