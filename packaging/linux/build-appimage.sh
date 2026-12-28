@@ -60,6 +60,9 @@ install -d "$APPDIR/usr/lib/retroz/cores"
 if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
     install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
 fi
+if [[ -f "$CORES_DIR/fbneo-arcade.txt" ]]; then
+    install -Dm644 "$CORES_DIR/fbneo-arcade.txt" "$APPDIR/usr/share/retroz/fbneo-arcade.txt"
+fi
 if [[ -n "${RETROZ_CORE_CATALOG_DIR:-}" ]]; then
     install -d "$APPDIR/usr/share/retroz"
     install -m644 "$RETROZ_CORE_CATALOG_DIR"/core-catalog.{ini,sig} "$APPDIR/usr/share/retroz/"

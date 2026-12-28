@@ -24,6 +24,33 @@ std::string lower(std::string s) {
     return s;
 }
 
+bool knownArcadeRomset(const fs::path& archive) {
+    static const auto drivers = [] {
+        auto dirs = platform::coreSearchPaths();
+        const auto program = platform::executableDir();
+        dirs.insert(dirs.begin(), program);
+        if (platform::currentOs() == platform::Os::Linux && program.filename() == "bin") {
+            dirs.insert(dirs.begin(), program.parent_path() / "share" / "retroz");
+        }
+        std::vector<std::string> names;
+        for (const auto& dir : dirs) {
+            const auto list = dir / "fbneo-arcade.txt";
+            std::error_code ec;
+            const auto size = fs::file_size(list, ec);
+            if (dir.empty() || ec || size > 512 * 1024) continue;
+            std::ifstream stream(list);
+            for (std::string line; std::getline(stream, line);) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (!line.empty()) names.push_back(std::move(line));
+            }
+            if (!names.empty()) break;
+        }
+        std::ranges::sort(names);
+        return names;
+    }();
+    return std::ranges::binary_search(drivers, lower(platform::pathToUtf8(archive.stem())));
+}
+
 std::string acceptedExtension(std::string_view ext,
                               const std::function<bool(std::string_view)>& accepts) {
     if (accepts(ext)) return std::string(ext);
@@ -331,6 +358,11 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         }
     }
     if (!error.empty()) return error;
+    if (extension == "zip" && knownArcadeRomset(path)) {
+        out.system = systems::forId(systems::SystemId::Arcade);
+        out.extension = extension;
+        return {};
+    }
     return std::string(kUnsupportedFile);
 }
 

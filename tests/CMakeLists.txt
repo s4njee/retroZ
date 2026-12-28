@@ -119,6 +119,8 @@ add_dependencies(retroz_tests retroz_testcore retroz_keptcore retroz_badcore ret
 target_include_directories(retroz_tests SYSTEM PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/libchdr/deps/lzma/include")
 retroz_set_warnings(retroz_tests)
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:retroz_tests>/fbneo-arcade.txt"
+    CONTENT "retroz-arcade-fixture\n")
 
 add_test(NAME unit COMMAND retroz_tests)
 

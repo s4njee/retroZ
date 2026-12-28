@@ -873,6 +873,12 @@ int App::runWindowed() {
     audio::AudioOutput audio;
     input::InputManager input;
     emu::Session session(sessionDirs(dataDir_, options_, settings.paths));
+    const auto arcadeRotation = [&] {
+        return !session.hardwareFrame() && session.system() &&
+                       session.system()->id == systems::SystemId::Arcade
+                   ? session.rotation()
+                   : 0u;
+    };
     session.setInput(&input);
     session.setHwRenderHost(&hw);
     session.loadOptions = [&](const CoreInfo& info) { return coreSettings(settings, info); };
@@ -943,7 +949,10 @@ int App::runWindowed() {
     };
 
     auto setWindowedSize = [&](int scale) {
-        const auto [baseWidth, baseHeight] = session.baseSize();
+        auto [baseWidth, baseHeight] = session.baseSize();
+        if ((arcadeRotation() & 1u) != 0 && !settings.video.arcadePortraitWindow) {
+            std::swap(baseWidth, baseHeight);
+        }
         const int width =
             session.loaded() && baseWidth > 0 ? static_cast<int>(baseWidth) : kBaseWidth;
         const int height =
@@ -1327,7 +1336,8 @@ int App::runWindowed() {
         }
         configureAudio();
         const int scale = config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].scale;
-        if (scale > 0 && !withLibrary) setWindowedSize(scale); // the library's window stays
+        const bool portrait = settings.video.arcadePortraitWindow && (arcadeRotation() & 1u) != 0;
+        if (scale > 0 && (!withLibrary || portrait)) setWindowedSize(scale);
         classicMenus = false;
         configurePacing();
         inGame.gameLoaded(rom, loadedSystem);
@@ -1818,7 +1828,7 @@ int App::runWindowed() {
     };
     bool filterWarning = false;
     const auto drawFiltered = [&](const video::Presenter& layer, int width, int height,
-                                  const video::Rect& viewport) {
+                                  const video::Rect& viewport, unsigned rotation = 0) {
         // A hardware-rendered frame is in the HwRenderer's texture, not the presenter's.
         const bool hwFrame = &layer == &presenter && session.hardwareFrame();
         const auto filtered =
@@ -1834,7 +1844,7 @@ int App::runWindowed() {
         filterWarning = filtered.failed;
         const bool linear = settings.video.bilinear && !filtered.failed &&
                             settings.video.effects.filter != video::Filter::Ntsc;
-        layer.draw(width, height, viewport, filtered.image, linear);
+        layer.draw(width, height, viewport, filtered.image, linear, rotation);
     };
     std::uint64_t pickerClockNs = SDL_GetTicksNS();
 
@@ -2093,8 +2103,10 @@ int App::runWindowed() {
         };
         const auto renderShader = [&](const video::Rect& rect, bool paused) {
             std::string error;
+            const bool turned = (arcadeRotation() & 1u) != 0;
             const auto image =
-                shader.render(gameTexture(), rect.width, rect.height,
+                shader.render(gameTexture(), turned ? rect.height : rect.width,
+                              turned ? rect.width : rect.height,
                               static_cast<std::size_t>(session.frameCount()),
                               static_cast<float>(session.avInfo().timing.fps), paused, error);
             if (!error.empty()) showShaderError(error);
@@ -2106,9 +2118,10 @@ int App::runWindowed() {
                 auto image =
                     shader.active() ? renderShader(gameRect, paused) : video::TextureView{};
                 if (!image.valid()) image = gameTexture();
-                presenter.draw(drawableWidth, drawableHeight, gameRect, image, false);
+                presenter.draw(drawableWidth, drawableHeight, gameRect, image, false,
+                               arcadeRotation());
             } else {
-                drawFiltered(presenter, drawableWidth, drawableHeight, gameRect);
+                drawFiltered(presenter, drawableWidth, drawableHeight, gameRect, arcadeRotation());
             }
         };
         bool newGameFrame = false;
@@ -2131,7 +2144,13 @@ int App::runWindowed() {
                                       : video::TextureView{};
             if (backdrop.valid() && backdrop.revision != backdropShaderRevision) {
                 const auto filtered = shader.readOutput();
-                gui.updateBackdrop(&filtered);
+                if (const auto rotation = arcadeRotation(); rotation != 0) {
+                    video::Frame upright;
+                    video::rotateFrame(filtered, rotation, upright);
+                    gui.updateBackdrop(&upright);
+                } else {
+                    gui.updateBackdrop(&filtered);
+                }
                 backdropShaderRevision = backdrop.revision;
             } else if (!backdrop.valid() && backdropShaderRevision != 0) {
                 gui.updateBackdrop(session.loaded() ? &session.frame() : nullptr);
@@ -2162,7 +2181,9 @@ int App::runWindowed() {
                 // Set the swap interval with the frontend's GL context current.
                 if (session.avInfo().timing.fps != pacedCoreFps) configurePacing();
                 newGameFrame = session.takeFrameUpdated();
-                if (newGameFrame && !session.hardwareFrame()) presenter.upload(session.frame());
+                if (newGameFrame && !session.hardwareFrame()) {
+                    presenter.upload(arcadeRotation() ? session.unrotatedFrame() : session.frame());
+                }
                 audio.update();
                 // SRAM CHECK+SAVE (SRAMSave5Sec) saves every 5 seconds instead of 30.
                 session.autosave(std::chrono::steady_clock::now(),

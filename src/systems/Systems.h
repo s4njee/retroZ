@@ -39,7 +39,8 @@ enum class SystemId {
     VirtualBoy,
     Atari2600,
     Atari7800,
-    Lynx
+    Lynx,
+    Arcade
 };
 
 bool usesSega16BitPad(SystemId id);

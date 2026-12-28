@@ -163,7 +163,8 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
     case SystemId::Lynx:
     case SystemId::PCECD: return std::nullopt; // libretro cheat callbacks are stubs
     case SystemId::Saturn:
-    case SystemId::Dreamcast: return std::nullopt;
+    case SystemId::Dreamcast:
+    case SystemId::Arcade: return std::nullopt;
     case SystemId::PSP:                        // PPSSPP reads its own CWCheat files.
     case SystemId::WiiU: return std::nullopt;  // Cemu has graphic packs instead.
     case SystemId::SNES: single = snesPart; break;
@@ -231,6 +232,7 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     case SystemId::PCECD: return "USE RAM CHEATS";
     case SystemId::Saturn:
     case SystemId::Dreamcast: return "CHEAT CODES UNAVAILABLE";
+    case SystemId::Arcade: return "USE FBNEO CHEAT FILES";
     case SystemId::PSP: return "USE PPSSPP CWCHEAT FILES";
     case SystemId::WiiU: return "USE CEMU GRAPHIC PACKS";
     case SystemId::SNES: return "GAME GENIE AND PAR";

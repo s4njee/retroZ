@@ -10,7 +10,8 @@
 namespace retroz::library::ui {
 
 std::span<const Console> consoles() {
-    static constexpr std::array<Console, 28> kConsoles = {{
+    static constexpr std::array<Console, 29> kConsoles = {{
+        {"arcade", "Arcade", Icon::Arcade, 0, false},
         {"atari2600", "Atari 2600", Icon::Atari2600, 1977, false},
         {"nes", "NES", Icon::Nes, 1983, false},
         {"sms", "Master System", Icon::MasterSystem, 1985, false},
@@ -50,6 +51,7 @@ const Console* console(std::string_view key) {
 }
 
 std::string extensionList(std::string_view key) {
+    if (key == "arcade") return ".zip";
     std::vector<std::string_view> extensions{"nsp", "xci"};
     if (key != kSwitch) {
         extensions.clear();

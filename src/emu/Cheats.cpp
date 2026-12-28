@@ -229,6 +229,7 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
         case SystemId::PCECD:
         case SystemId::Saturn:
         case SystemId::Dreamcast:
+        case SystemId::Arcade:
         case SystemId::PSP: // no frontend-generated cheat codes for these
         case SystemId::WiiU: return {};
         case SystemId::SNES: codes.push_back(std::format("{:06X}{:02X}", a, v)); break;

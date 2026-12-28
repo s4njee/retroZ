@@ -289,6 +289,7 @@ struct Settings {
         bool adaptiveSync = true;   // use SDL's adaptive swap interval in fullscreen when supported
         bool keep43 = true;         // Keep4_3Ratio
         bool integerScale = false;
+        bool arcadePortraitWindow = false;
         video::FilterOptions effects;
         std::string shaderPreset; // UTF-8 path to the global .slangp selection
         bool bilinear = false;    // BilinearFilter

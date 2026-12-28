@@ -78,6 +78,8 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     // Dreamcast: square lid and four front controller ports
     "M5 4h14l2 7v8H3v-8zM3 14h18M7 16.5h.01M10.3 16.5h.01M13.7 16.5h.01M17 16.5h.01"
     "M12 6a4 3 0 0 1 0 6a4 3 0 0 1 0-6",
+    // Arcade: cabinet, control panel, and coin door
+    "M6 3h12l-2 8 4 4v6H4v-6l4-4zM9 6h6l-1 5h-4zM4 15h16M9 13h.01M15 13h.01M11 18h2",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

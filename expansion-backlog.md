@@ -335,21 +335,27 @@ be checked.
 ## X10 — Arcade
 
 **SX10.1** As a player, I want to play arcade games.
-- [ ] FinalBurn Neo as the core. Arcade games are `.zip` romsets named by the core, so they
+- [x] FinalBurn Neo as the core. Arcade games are `.zip` romsets named by the core, so they
       can't be sniffed: a `.zip` is an arcade game when it holds no file another system
       claims and its name is in the core's game list (a text list generated from the pinned
       core at build time).
-- [ ] The zip goes to the core unopened, as it already does for cores that take archives.
-- [ ] A missing parent set or BIOS set (`neogeo.zip`) is reported by name from the core's log
+- [x] The zip goes to the core unopened, as it already does for cores that take archives.
+- [x] A missing parent set or BIOS set (`neogeo.zip`) is reported by name from the core's log
       message instead of a bare "COULD NOT LOAD".
-- [ ] Vertical games turn the picture (SX1.1), with a setting to turn the window instead for
-      a rotated monitor.
-- [ ] Scanline filters and CRT presets run down the picture in vertical games, as on the
+- [x] Vertical games turn the picture (SX1.1), with a setting to open them in a portrait
+      window.
+- [x] Scanline filters and CRT presets run down the picture in vertical games, as on the
       cabinet's turned monitor, which means turning the picture after the filters.
-- [ ] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
-- [ ] FBNeo's license is non-commercial; treat it as Snes9x's is.
-- [ ] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
+- [x] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
+- [x] FBNeo's license is non-commercial; treat it as Snes9x's is.
+- [x] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
       file and play".
+
+Verified with original placeholder ZIPs on macOS. FinalBurn Neo reported `puckman.zip`
+as the missing parent and `neogeo.zip` as the missing BIOS. The OpenGL test checks
+the scanline output at every rotation. The pinned ARM64 core built successfully and
+the DAT generated 8,034 arcade names. A complete player-owned set for gameplay,
+DIP and service button testing, and a physical portrait display remain to be checked.
 
 ## X11 — Movies and recording
 

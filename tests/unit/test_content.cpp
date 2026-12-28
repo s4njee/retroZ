@@ -1,12 +1,14 @@
 #include "DiscFixture.h"
 #include "TestUtil.h"
 #include "emu/Content.h"
+#include "emu/Session.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "util/File.h"
 
 #include <doctest.h>
 #include <miniz.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -138,6 +140,55 @@ TEST_CASE("PC Engine CD retains the chooser for an unclaimed CHD in an archive")
     CHECK(selection.system->id == PCECD);
     REQUIRE(selection.choices.size() == 6);
     CHECK(selection.choices.front()->id == PCECD);
+}
+
+TEST_CASE("an arcade romset is passed to the core whole, after checking for console games") {
+    using enum retroz::systems::SystemId;
+    TempDir dir;
+    const auto zip = dir / "RETROZ-ARCADE-FIXTURE.zip";
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"chip.bin", "test fixture"}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == Arcade);
+    CHECK(selection.extension == "zip");
+    CHECK_FALSE(selection.archive);
+    emu::Content content;
+    REQUIRE(emu::openContent(zip, [](std::string_view ext) { return ext == "zip"; }, true,
+                             dir.path(), content, &selection, true).empty());
+    CHECK(content.corePath == zip);
+    CHECK(content.data.empty());
+
+    const auto unknown = dir / "not-a-driver.zip";
+    REQUIRE(retroz::file::writeAtomic(unknown, makeZip({{"chip.bin", "test fixture"}})).empty());
+    CHECK_FALSE(emu::detectContent(unknown, selection).empty());
+
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"cartridge.sfc", "test fixture"}})).empty());
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == SNES);
+}
+
+TEST_CASE("bundled cores: FBNeo names a missing parent and BIOS archive") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    if (!cores) return;
+    TempDir dir;
+    emu::Session session{{dir / "saves", dir / "system", dir / "temp"}};
+    const auto* arcade = retroz::systems::forId(retroz::systems::SystemId::Arcade);
+    emu::ContentSelection selection;
+    selection.system = arcade;
+    selection.extension = "zip";
+    const auto core = std::filesystem::path(cores) / retroz::systems::coreFileName(
+                                                        "fbneo", retroz::platform::currentOs());
+    for (const auto& [name, missing] : {std::pair{"pacman.zip", "puckman.zip"},
+                                        std::pair{"mslug.zip", "neogeo.zip"}}) {
+        const auto archive = dir / name;
+        REQUIRE(retroz::file::writeAtomic(archive, makeZip({{"fixture.bin", "original fixture"}}))
+                    .empty());
+        const auto error = session.load(core, archive, &selection);
+        CHECK_MESSAGE(error.find(missing) != std::string::npos, error);
+        CHECK_FALSE(session.loaded());
+    }
 }
 
 TEST_CASE("a bare PC Engine CD ISO gets a cue with the track's sector format") {

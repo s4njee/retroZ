@@ -13,6 +13,7 @@ modules:
     buildsystem: simple
     build-commands:
       - install -m755 verified-cores/*_libretro.so "${FLATPAK_DEST}/"
+      - install -m644 verified-cores/fbneo-arcade.txt "${FLATPAK_DEST}/"
       - install -d "${FLATPAK_DEST}/licenses"
       - install -m644 core-licenses/* "${FLATPAK_DEST}/licenses/"
     sources:

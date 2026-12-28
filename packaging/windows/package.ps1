@@ -30,6 +30,7 @@ try {
     Copy-Item (Join-Path $catalog 'core-catalog.sig') $payload
     Copy-Item -Recurse $licenses $payload
     if (!$Small) { Copy-Item -Recurse $cores $payload }
+    Copy-Item (Join-Path $cores 'fbneo-arcade.txt') $payload
     & (Join-Path $payload 'retroz.exe') --version
 
     $name = if ($Small) { 'retroZ-windows-x86_64-small.zip' } else { 'retroZ-windows-x86_64.zip' }

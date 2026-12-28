@@ -6,7 +6,7 @@
 
 **A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
 NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari
-2600, Atari 7800 and Atari Lynx behind the blue ZSNES GUI. Switch games open separately in Eden.
+2600, Atari 7800, Atari Lynx, Saturn, Dreamcast and FinalBurn Neo arcade games behind the blue ZSNES GUI. Switch games open separately in Eden.
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
@@ -21,7 +21,7 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 
 > **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
 
-> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PC Engine, SuperGrafx, PC Engine CD, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Atari Lynx support savestates, rewind and RAM cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS support savestates, rewind, cheats, fast-forward and video filters. The DS touchscreen works with the mouse. Sega 8- and 16-bit systems, PC Engine and SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy and the Atari systems also support savestates and rewind. PlayStation and Nintendo 64 have been tested with OpenGL in their bundled cores. Saturn supports disc playlists and per-game backup memory, and Dreamcast uses Flycast with per-game VMUs. FinalBurn Neo supports arcade ZIPs and vertical video. See the [roadmap](#roadmap).
 
 ## Contents
 
@@ -117,6 +117,8 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Game Gear | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
 | Sega CD / Mega-CD | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
 | Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
+| Saturn | `.cue` `.chd` `.iso` `.bin` `.m3u` | **mednafen_saturn** (Beetle Saturn) | `kronos` on Linux and Windows | `sega_101.bin` or `mpr-17933.bin` |
+| Dreamcast | `.gdi` `.cdi` `.chd` | **flycast** | — | built-in replacement, optional `dc/dc_boot.bin` and `dc/dc_flash.bin` |
 | PC Engine / TurboGrafx-16, SuperGrafx | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
 | PC Engine CD / TurboGrafx-CD | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
 | Neo Geo Pocket / Color | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |
@@ -125,6 +127,7 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | Atari 2600 | `.a26` | **stella** | — | none |
 | Atari 7800 | `.a78` and headered `.bin` | **prosystem** | — | optional `7800 BIOS (U).rom` or `7800 BIOS (E).rom` |
 | Atari Lynx | `.lnx` `.lyx` | **handy** | — | optional `lynxboot.img` |
+| Arcade | named `.zip` sets | **fbneo** (FinalBurn Neo) | — | board-specific BIOS archives such as `neogeo.zip` |
 
 Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If retroZ can read the data track but can't identify the disc, it offers PC Engine CD first in the system chooser and remembers your answer ([changing it](docs/config.md#games)).
 
@@ -153,6 +156,16 @@ The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro b
 | swanstation | GPL-3.0 | [libretro/swanstation](https://github.com/libretro/swanstation) |
 | mupen64plus_next | GPL-2.0 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
 | melondsds | GPL-3.0 | [JesseTG/melonds-ds](https://github.com/JesseTG/melonds-ds) |
+| fbneo | FinalBurn Neo license (non-commercial) | [finalburnneo/FBNeo](https://github.com/finalburnneo/FBNeo) |
+
+### Arcade controls and vertical games
+
+Open each arcade set under its FBNeo ZIP filename. Bind **Coin**, **Start** and any
+service or test inputs provided by the board in **CONFIG → INPUT**. **CONFIG → CORE
+OPTS** shows DIP switches and the **Diagnostic Input** button combination for the
+loaded board. **CONFIG → VIDEO → FILTERS → ARCADE PORTRAIT WINDOW** resizes the window
+when you open a vertical game. Scanlines and shaders follow the orientation of the game.
+See [BIOS placement and parent sets](docs/packaging.md#bundled-cores).
 
 ### SNES add-on cartridges
 

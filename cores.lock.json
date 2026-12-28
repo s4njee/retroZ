@@ -462,6 +462,27 @@
           }
         ]
       }
+    },
+    {
+      "name": "fbneo",
+      "license": "FBNeo license (non-commercial)",
+      "source": "https://github.com/finalburnneo/FBNeo",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/finalburnneo/FBNeo/01e29d5020880990cff42ac43bc6f016fc048761/src/license.txt",
+        "sha256": "2e6aba9897352fa1c00d1b42af3b9179b7185ec50a2ef1a3c3cb79a93810aba6"
+      },
+      "files": {
+        "linux-x86_64": "d735207c7b0acff80556edaea84d911315b3231f53669f48d5a8913e9b597595",
+        "windows-x86_64": "b03c2ab6465c8cf5d6101d85abe871dafb9a74a437a58956414699e965b0d76e"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/finalburnneo/FBNeo/tar.gz/01e29d5020880990cff42ac43bc6f016fc048761",
+        "sha256": "770d55596a25881ff02d2f1f34f4844bfa0c508e5f8f418e3a26677d8046e239"
+      },
+      "arcade_dat": {
+        "url": "https://raw.githubusercontent.com/finalburnneo/FBNeo/01e29d5020880990cff42ac43bc6f016fc048761/dats/FinalBurn%20Neo%20%28ClrMame%20Pro%20XML%2C%20Arcade%20only%29.dat",
+        "sha256": "b8219a82234642d49f8c7283be7ea625889d0770b6bcf5951e34368fa5c67bf0"
+      }
     }
   ]
 }

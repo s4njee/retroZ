@@ -88,6 +88,7 @@ const std::vector<System>& table() {
         {SystemId::Atari2600, "Atari 2600", "atari2600", {"a26"}, {"stella"}},
         {SystemId::Atari7800, "Atari 7800", "atari7800", {"a78", "bin"}, {"prosystem"}},
         {SystemId::Lynx, "Atari Lynx", "lynx", {"lnx", "lyx"}, {"handy"}},
+        {SystemId::Arcade, "Arcade", "arcade", {}, {"fbneo"}},
     };
     return systems;
 }
@@ -608,7 +609,8 @@ std::filesystem::path gameName(const std::filesystem::path& file) {
 }
 
 std::string_view knownCoreLicense(std::string_view libraryName) {
-    if (libraryName == "Snes9x" || libraryName == "Genesis Plus GX" || libraryName == "PicoDrive")
+    if (libraryName == "Snes9x" || libraryName == "Genesis Plus GX" || libraryName == "PicoDrive" ||
+        libraryName == "FinalBurn Neo")
         return "NON-COMMERCIAL";
     if (libraryName == "bsnes") return "GPLV3";
     if (libraryName == "Mesen") return "GPLV3";

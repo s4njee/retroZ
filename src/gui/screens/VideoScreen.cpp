@@ -180,6 +180,7 @@ void VideoScreen::draw(Gui& gui, Painter& p) {
     p.textYellow(13, 170, "DISPLAY OPTIONS:");
     p.checkbox(18, 175, v.keep43, "USE 4:3 RATIO", 8);
     p.checkbox(128, 175, v.integerScale, "INTEGER SCALE", 0);
+    p.checkbox(18, 185, v.arcadePortraitWindow, "ARCADE PORTRAIT WINDOW", 0);
 }
 
 void VideoScreen::click(Gui& gui, int x, int y) {
@@ -236,6 +237,7 @@ void VideoScreen::click(Gui& gui, int x, int y) {
     if (v.vsync && hitsCheckbox(x, y, 128, 145)) v.adaptiveSync = !v.adaptiveSync;
     if (hitsCheckbox(x, y, 18, 175)) v.keep43 = !v.keep43;
     if (hitsCheckbox(x, y, 128, 175)) v.integerScale = !v.integerScale;
+    if (hitsCheckbox(x, y, 18, 185)) v.arcadePortraitWindow = !v.arcadePortraitWindow;
     gui.host().settingsChanged();
 }
 

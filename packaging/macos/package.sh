@@ -36,6 +36,7 @@ RETROZ_CORES_DIR="$stage/cores" RETROZ_SEGA_TEST_ROMS="$stage/test-roms" \
     "$out/build/tests/retroz_tests" -tc='bundled cores*'
 
 export RETROZ_CORE_CATALOG_DIR="$stage/catalog" RETROZ_CORE_LICENSES_DIR="$stage/core-licenses"
+export RETROZ_ARCADE_LIST="$stage/cores/fbneo-arcade.txt"
 if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
     export RETROZ_CORES_DIR="$stage/cores"
 else

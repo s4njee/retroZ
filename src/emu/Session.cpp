@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <format>
 #include <random>
+#include <set>
 #include <string_view>
 #include <system_error>
 
@@ -24,6 +25,42 @@ const Session* gHwSession = nullptr;
 // Where rumble goes; libretro's rumble callback carries no user pointer either.
 InputSource* gRumbleInput = nullptr;
 HwRenderHost* gHwHost = nullptr;
+
+struct ArcadeLoadLog {
+    std::set<std::string> searched;
+    std::set<std::string> found;
+    bool incomplete = false;
+
+    void record(std::string_view line) {
+        constexpr std::string_view missing = "[FBNeo] No romset found at ";
+        constexpr std::string_view present = "[FBNeo] Romset found at ";
+        if (line.starts_with(missing) || line.starts_with(present)) {
+            const bool available = line.starts_with(present);
+            const auto path = platform::pathFromUtf8(line.substr(available ? present.size() : missing.size()));
+            auto name = platform::pathToUtf8(path.filename());
+            if (name.ends_with(".zip") || name.ends_with(".7z")) name.resize(name.rfind('.'));
+            if (!name.empty()) (available ? found : searched).insert(std::move(name));
+        }
+        if (line.starts_with("[FBNeo] ROM at index ") ||
+            line == "[FBNeo] None of those archives was found in your paths") {
+            incomplete = true;
+        }
+    }
+
+    std::string error() const {
+        if (!incomplete) return {};
+        std::string names;
+        for (const auto& name : searched) {
+            if (found.contains(name)) continue;
+            if (!names.empty()) names += ", ";
+            names += name + ".zip";
+        }
+        return names.empty() ? "The FBNeo ROM set is missing required files"
+                             : "FBNeo could not find " + names;
+    }
+};
+
+thread_local ArcadeLoadLog* gArcadeLoadLog = nullptr;
 
 // Compares environment commands without the EXPERIMENTAL flag, which cores set inconsistently.
 constexpr unsigned envId(unsigned cmd) {
@@ -63,6 +100,7 @@ void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
         rest = newline == std::string_view::npos ? std::string_view{} : rest.substr(newline + 1);
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
         if (line.empty()) continue;
+        if (gArcadeLoadLog) gArcadeLoadLog->record(line);
 
         switch (level) {
         case RETRO_LOG_DEBUG: log::debug("[core] {}", line); break;
@@ -310,9 +348,18 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     hwRequested_ = false;
     loadMessage_.clear();
     gameInfoExt_.assign(contents);
-    const bool started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
-                                 : core_->loadGame(games.data());
+    ArcadeLoadLog arcadeLog;
+    bool started = false;
+    {
+        Scoped capture(gArcadeLoadLog, info.name == "FinalBurn Neo" ? &arcadeLog : nullptr);
+        started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
+                          : core_->loadGame(games.data());
+    }
     gameInfoExt_.clear();
+    if (auto issue = arcadeLog.error(); !issue.empty()) {
+        unload();
+        return issue;
+    }
     if (!started) {
         error = std::format("{} could not load {}", info.name,
                             platform::pathToUtf8(content_.sourcePath));

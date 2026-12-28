@@ -50,6 +50,7 @@ enum class Icon : std::uint8_t {
     Lynx,
     Saturn,
     Dreamcast,
+    Arcade,
     Cartridge, // any other
     Count
 };

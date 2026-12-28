@@ -67,6 +67,7 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | Atari 7800 | prosystem | GPL-2.0 |
 | Atari Lynx | handy | Zlib |
 | Super Game Boy | bsnes | GPL-3.0-or-later |
+| Arcade | fbneo | FinalBurn Neo license (non-commercial) |
 
 To move to a newer release, change the archive `url`, `sha256` and `size` in the lock file,
 run `tools/fetch-cores.py --print-hashes` to get the new core hashes, and update them.
@@ -89,6 +90,13 @@ Dreamcast opens `.gdi`, `.cdi` and `.chd` with Flycast's OpenGL renderer. Its bu
 BIOS boots homebrew and games, and `dc/dc_boot.bin` and `dc/dc_flash.bin` are optional
 in the BIOS folder. VMUs default to per-game files and Flycast handles their on-screen
 display in **CORE OPTS**.
+
+The packages include FinalBurn Neo's non-commercial license and a driver-name index
+generated from the arcade DAT at the pinned source revision. The index lets retroZ
+recognize arcade ZIPs by filename when their contents do not identify a console game.
+Keep each ZIP intact and use its FBNeo set name. Put any required parent set beside the
+game, and put BIOS archives such as `neogeo.zip` beside it or in `fbneo/` in the BIOS
+folder. retroZ reports missing archives by name.
 
 ### Building it
 

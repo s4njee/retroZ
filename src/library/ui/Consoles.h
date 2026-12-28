@@ -17,7 +17,7 @@ struct Console {
     bool handheld;
 };
 
-// Home consoles by year, then handhelds by year.
+// Arcade, then home consoles and handhelds ordered by release year.
 std::span<const Console> consoles();
 const Console* console(std::string_view key); // null for one that isn't known
 // The files a console's games come in, as text: ".gb and .gbc".

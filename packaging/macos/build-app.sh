@@ -82,6 +82,9 @@ fi
 if [[ -n "${RETROZ_CORE_CATALOG_DIR:-}" ]]; then
     install -m 644 "$RETROZ_CORE_CATALOG_DIR"/core-catalog.{ini,sig} "$contents/Resources/"
 fi
+if [[ -f "${RETROZ_ARCADE_LIST:-}" ]]; then
+    install -m 644 "$RETROZ_ARCADE_LIST" "$contents/Resources/"
+fi
 version=$("$binary" --version | awk 'NR == 1 {print $2}')
 minimum=$(xcrun vtool -show-build "$binary" | awk '/minos/ && !seen++ {print $2}')
 python3 - "$contents/Info.plist" "$version" "$minimum" <<'PY'

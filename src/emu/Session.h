@@ -91,6 +91,8 @@ public:
     // The last frame, turned upright (SET_ROTATION). For a hardware-rendered core it is read back
     // from the GPU on demand.
     const video::Frame& frame() const;
+    // Software frames as supplied by the core, before any display rotation.
+    const video::Frame& unrotatedFrame() const { return rotation_ == 0 ? frame_ : unrotated_; }
     // Whether the last frame came from the core's GL framebuffer (it's then in the
     // HwRenderHost's texture, not frame()).
     bool hardwareFrame() const { return hwFrame_; }

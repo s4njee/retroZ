@@ -1,6 +1,6 @@
 # retroZ — Project Plan
 
-> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, SuperGrafx, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari 2600, Atari 7800 and Atari Lynx.
+> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X, PC Engine, SuperGrafx, PC Engine CD, Neo Geo Pocket and Color, WonderSwan and Color, Virtual Boy, Atari 2600, Atari 7800, Atari Lynx, Saturn, Dreamcast and FinalBurn Neo arcade games.
 
 ---
 

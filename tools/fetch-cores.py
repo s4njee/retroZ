@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -187,6 +188,24 @@ def install(folder, filenames, out):
         print(f"fetch-cores: {out / filename}", file=sys.stderr)
 
 
+def install_core_data(cores, cache, out):
+    for core in cores:
+        dat = core.get("arcade_dat")
+        if not dat:
+            continue
+        cached = cache / "data" / (dat["sha256"] + ".dat")
+        download(dat["url"], cached, dat["sha256"])
+        names = set()
+        try:
+            for _, entry in ET.iterparse(cached, events=("end",)):
+                if entry.tag in ("game", "machine") and entry.get("isbios") != "yes":
+                    names.add(entry.attrib["name"])
+                entry.clear()
+        except (OSError, ET.ParseError, KeyError) as error:
+            fail(f"could not read the FBNeo arcade driver list: {error}")
+        (out / "fbneo-arcade.txt").write_text("\n".join(sorted(names)) + "\n", encoding="ascii")
+
+
 def build_arm_cores(args, cores, filenames):
     """Build native AArch64 libraries from the source pins in the lock file."""
     if host_platform() != "linux-arm64":
@@ -206,6 +225,7 @@ def build_arm_cores(args, cores, filenames):
         "mednafen_pce": (".", ["SYSTEM_ZLIB=1"]),
         "stella": ("src/os/libretro", []),
         "kronos": ("yabause/src/libretro", ["platform=arm64", "HAVE_CDROM=1"]),
+        "fbneo": ("src/burner/libretro", []),
     }
     cmake_rules = {
         "mgba": ["-DBUILD_LIBRETRO=ON", "-DSKIP_LIBRARY=ON", "-DBUILD_QT=OFF",
@@ -387,6 +407,7 @@ def main():
         if args.print_hashes or args.catalog:
             fail("there is no fixed buildbot archive for Linux ARM64")
         build_arm_cores(args, cores, filenames)
+        install_core_data(cores, args.cache, args.out)
         return
 
     if latest:
@@ -395,6 +416,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="retroz-cores-") as temp:
             built, downloads = fetch_latest(latest, filenames, temp)
             install(Path(temp), filenames, args.out)
+        install_core_data(cores, args.cache, args.out)
         if args.licenses:
             write_licenses([f"The binaries are libretro's builds from {latest}. Only their "
                             "signatures were replaced, to go into the app:", "", *built],
@@ -426,6 +448,7 @@ def main():
                 fail(f"{filename} has SHA-256 {actual}, expected {expected}")
 
         install(extracted, filenames, args.out)
+    install_core_data(cores, args.cache, args.out)
 
     if args.licenses:
         write_licenses([f"The binaries are taken unmodified from {source['url']}."], cores,
