@@ -48,6 +48,8 @@ enum class Icon : std::uint8_t {
     Atari2600,
     Atari7800,
     Lynx,
+    Saturn,
+    Dreamcast,
     Cartridge, // any other
     Count
 };

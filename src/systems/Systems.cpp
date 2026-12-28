@@ -68,6 +68,10 @@ const std::vector<System>& table() {
          {"cue", "chd", "iso", "bin", "m3u"},
          {"genesis_plus_gx"}},
         {SystemId::Sega32X, "Sega 32X", "32x", {"32x", "bin"}, {"picodrive"}},
+        {SystemId::Saturn, "Sega Saturn", "saturn", {"cue", "chd", "toc", "ccd", "m3u"},
+         {"mednafen_saturn", "kronos"}},
+        {SystemId::Dreamcast, "Sega Dreamcast", "dreamcast", {"gdi", "cdi", "chd", "cue", "m3u"},
+         {"flycast"}},
         {SystemId::PCE, "PC Engine / TurboGrafx-16", "pce", {"pce", "sgx"}, {"mednafen_pce"}},
         {SystemId::PCECD,
          "PC Engine CD / TurboGrafx-CD",
@@ -291,6 +295,10 @@ std::optional<SegaCdRegion> segaCdRegion(std::span<const std::uint8_t> header) {
 
 std::optional<SystemId> sniffSystem(std::span<const std::uint8_t> b) {
     if (segaCdRegion(b)) return SystemId::SegaCD;
+    for (const auto offset : {0u, 16u, 24u}) {
+        if (matches(b, offset, "SEGA SEGASATURN")) return SystemId::Saturn;
+        if (matches(b, offset, "SEGA SEGAKATANA")) return SystemId::Dreamcast;
+    }
     // Plain GameCube and Wii images (.iso, .gcm), and TGC files (GameCube demo discs).
     if (const auto disc = discAt(b, 0)) return disc;
     if (be32(b, 0) == 0xAE0F38A2u) return SystemId::GameCube; // TGC
@@ -472,7 +480,8 @@ const System* forId(SystemId id) {
 }
 
 std::span<const std::string_view> internalResolutionOptionKeys() {
-    static constexpr std::array<std::string_view, 6> kKeys{
+    static constexpr std::array<std::string_view, 7> kKeys{
+        "reicast_internal_resolution",     // Flycast
         "dolphin_efb_scale",                 // Dolphin: 1x..12x of 640x528
         "swanstation_GPU_ResolutionScale",   // SwanStation
         "beetle_psx_hw_internal_resolution", // Beetle PSX HW
@@ -490,7 +499,17 @@ std::span<const OptionDefault> optionDefaults(std::string_view libraryName, plat
     // work that wait is often long enough to miss a frame, and one thread is fast enough: a heavy
     // 3D scene takes under 4 ms a frame on an M1 Max (docs/config.md).
     static constexpr std::array kMelonDs{OptionDefault{"melonds_threaded_renderer", "disabled"}};
+    static constexpr std::array kFlycast{
+        OptionDefault{"reicast_per_content_vmus", "All VMUs"},
+        OptionDefault{"reicast_analog_stick_deadzone", "0%"},
+    };
+    static constexpr std::array kBeetleSaturn{
+        OptionDefault{"beetle_saturn_analog_stick_deadzone", "0%"},
+        OptionDefault{"beetle_saturn_trigger_deadzone", "0%"},
+    };
     if (os == platform::Os::MacOS && libraryName == "melonDS DS") return kMelonDs;
+    if (libraryName == "Flycast") return kFlycast;
+    if (libraryName == "Beetle Saturn") return kBeetleSaturn;
     return {};
 }
 
@@ -601,6 +620,8 @@ std::string_view knownCoreLicense(std::string_view libraryName) {
     if (libraryName == "DeSmuME") return "GPLV2";
     if (libraryName == "PPSSPP") return "GPLV2";
     if (libraryName == "Cemu") return "MPLV2";
+    if (libraryName == "Beetle Saturn" || libraryName == "Kronos" || libraryName == "Flycast")
+        return "GPLV2";
     if (libraryName == "Beetle NeoPop" || libraryName == "Beetle WonderSwan" ||
         libraryName == "Beetle VB" || libraryName == "Stella" || libraryName == "ProSystem")
         return "GPLV2";

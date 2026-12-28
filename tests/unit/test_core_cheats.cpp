@@ -885,3 +885,44 @@ TEST_CASE("bundled cores: SNES add-ons boot and keep cartridge saves separately"
         CHECK(fs::is_empty(tmp / "work"));
     }
 }
+
+TEST_CASE("bundled cores: Beetle Saturn swaps a playlist and preserves both backups") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_SATURN_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_SATURN_TEST_ROMS to test Saturn discs");
+        return;
+    }
+    const auto rom = fs::path(roms) / "saturn.m3u";
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(rom, selection).empty());
+    REQUIRE(selection.system);
+    REQUIRE(selection.system->id == retroz::systems::SystemId::Saturn);
+    const auto core = fs::path(cores) / retroz::systems::coreFileName(
+                                           "mednafen_saturn", retroz::platform::currentOs());
+    TempDir temp;
+    emu::Session session{{temp / "saves", fs::path(roms) / "saturn-system", temp / "work"}};
+    session.loadOptions = [](const retroz::CoreInfo&) {
+        return std::map<std::string, std::string>{{"beetle_saturn_cart", "Backup Memory"}};
+    };
+    REQUIRE(session.load(core, rom, &selection).empty());
+    run(session, 4);
+    REQUIRE(session.discCount() == 2);
+    CHECK(session.discIndex() == 0);
+    REQUIRE(session.setTrayOpen(true));
+    CHECK(session.trayOpen());
+    REQUIRE(session.insertDisc(1));
+    REQUIRE(session.setTrayOpen(false));
+    CHECK(session.discIndex() == 1);
+    CHECK_FALSE(session.trayOpen());
+    run(session, 4);
+    session.unload();
+    const auto saveDir = temp / "saves" / "saturn";
+    const auto hasBackup = [&](std::string_view name) {
+        std::error_code ec;
+        const auto size = fs::file_size(saveDir / name, ec);
+        return !ec && size > 0;
+    };
+    CHECK((hasBackup("saturn.bkr") || hasBackup("saturn.srm")));
+    CHECK(hasBackup("saturn.bcr"));
+}

@@ -136,7 +136,7 @@ TEST_CASE("PC Engine CD retains the chooser for an unclaimed CHD in an archive")
     REQUIRE(emu::detectContent(zip, selection).empty());
     REQUIRE(selection.system);
     CHECK(selection.system->id == PCECD);
-    REQUIRE(selection.choices.size() == 4);
+    REQUIRE(selection.choices.size() == 6);
     CHECK(selection.choices.front()->id == PCECD);
 }
 

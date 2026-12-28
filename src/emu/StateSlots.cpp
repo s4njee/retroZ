@@ -67,9 +67,7 @@ int StateSlots::newestOnLevel(int slot) const {
 video::Frame StateSlots::thumbnail(int slot) const {
     if (!exists(slot)) return {};
     const auto bytes = file::readAll(path(slot));
-    std::string error;
-    auto state = bytes ? decodeState(*bytes, error) : std::nullopt;
-    return state ? std::move(state->info.thumbnail) : video::Frame{};
+    return bytes ? stateThumbnail(*bytes) : video::Frame{};
 }
 
 std::string StateSlots::save(Session& session, int slot, const video::Frame& picture,

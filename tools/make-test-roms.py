@@ -9,7 +9,7 @@ loop.nds (Nintendo DS), loop.z64 (Nintendo 64), loop.dol (GameCube), wii-loop.el
 loop.nro (Switch), and loops for Genesis, Master System, Game Gear, Sega CD, 32X, PC Engine,
 SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx.
 The CD images and SNES add-on cartridges pair with original test boot ROMs in their
-own system folders.
+own system folders. The Saturn playlist and Dreamcast GDI are original test discs.
 The DS ROM has the logo's fixed checksum but no Nintendo logo; melonDS DS boots it directly.
 The GameCube and Wii programs count in RAM at 0x80400000. With --dolphin-timing-switch,
 they switch the video interface clock to 54 MHz and back to 27 MHz. The NRO prints a boot marker
@@ -502,6 +502,81 @@ def n64():
     return rom
 
 
+def saturn_fixtures(out):
+    bios = out / "saturn-system"
+    bios.mkdir(exist_ok=True)
+    firmware = bytearray(512 * 1024)
+    struct.pack_into(">4I", firmware, 0, 0x200, 0x060FFF00, 0x200, 0x060FFF00)
+    # An SH-2 reset program that writes to the two backup devices and loops.
+    struct.pack_into(">8H2I", firmware, 0x200,
+                     0xD003, 0xE15A, 0x2010, 0xD103, 0xE05B, 0x2100, 0xAFFE, 0x0009,
+                     0x00180201, 0x04000201)
+    for name in ("mpr-17933.bin", "sega_101.bin", "saturn_bios.bin"):
+        (bios / name).write_bytes(firmware)
+    for label in ("a", "b"):
+        disc = bytearray(2048 * 300)
+        disc[:16] = b"SEGA SEGASATURN "
+        disc[0x20:0x2A] = f"RZ-TEST-{label}".ljust(10).encode("ascii")
+        disc[0x30:0x34] = b"CD-1"
+        disc[0x40:0x4A] = b"U         "
+        disc[0x60:0x70] = b"RETROZ LOOP TEST"
+        (out / f"saturn-{label}.bin").write_bytes(disc)
+        (out / f"saturn-{label}.cue").write_text(
+            f'FILE "saturn-{label}.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n',
+            encoding="ascii")
+    (out / "saturn.m3u").write_text("saturn-a.cue\nsaturn-b.cue\n", encoding="ascii")
+
+
+def dreamcast_fixtures(out):
+    block = 2048
+    session_lba = 45000
+    directory_sector = 20
+    executable_sector = 21
+
+    def record(name, sector, flags):
+        entry = bytearray(33 + len(name) + (len(name) % 2 == 0))
+        entry[0] = len(entry)
+        struct.pack_into("<I", entry, 2, session_lba + sector)
+        struct.pack_into(">I", entry, 6, session_lba + sector)
+        struct.pack_into("<I", entry, 10, block)
+        struct.pack_into(">I", entry, 14, block)
+        entry[18:25] = bytes((126, 1, 1, 0, 0, 0, 0))
+        entry[25] = flags
+        entry[28:32] = b"\x01\0\0\x01"
+        entry[32] = len(name)
+        entry[33:33 + len(name)] = name
+        return entry
+
+    area = bytearray((executable_sector + 1) * block)
+    fields = {0: b"SEGA SEGAKATANA ", 0x10: b"SEGA ENTERPRISES", 0x20: b"0000 GD-ROM1/1  ",
+              0x30: b"JUE     ", 0x38: b"0000000 ", 0x40: b"RZ-TEST   ", 0x4A: b"V1.000",
+              0x50: b"20260101", 0x60: b"LOOP.BIN        ", 0x80: b"RETROZ LOOP TEST"}
+    for offset, text in fields.items():
+        area[offset:offset + len(text)] = text
+    # The original IP bootstrap jumps to the program loaded at $8c010000 by the HLE BIOS.
+    struct.pack_into("<4HI", area, 0x300, 0xD001, 0x402B, 0x0009, 0x0009, 0x8C010000)
+    descriptor = 16 * block
+    area[descriptor:descriptor + 7] = b"\x01CD001\x01"
+    area[descriptor + 40:descriptor + 72] = b"RETROZ TEST".ljust(32)
+    volume_blocks = session_lba + len(area) // block
+    struct.pack_into("<I", area, descriptor + 80, volume_blocks)
+    struct.pack_into(">I", area, descriptor + 84, volume_blocks)
+    area[descriptor + 120:descriptor + 132] = b"\x01\0\0\x01\x01\0\0\x01\0\x08\x08\0"
+    root = record(b"\0", directory_sector, 2)
+    area[descriptor + 156:descriptor + 156 + len(root)] = root
+    area[17 * block:17 * block + 7] = b"\xffCD001\x01"
+    entries = root + record(b"\x01", directory_sector, 2) + record(b"LOOP.BIN;1", executable_sector, 0)
+    area[directory_sector * block:directory_sector * block + len(entries)] = entries
+    struct.pack_into("<2H", area, executable_sector * block, 0xAFFE, 0x0009)
+
+    (out / "dc-track01.bin").write_bytes(bytes(450 * block))
+    (out / "dc-track02.raw").write_bytes(bytes(100 * 2352))
+    (out / "dc-track03.bin").write_bytes(area)
+    (out / "dreamcast.gdi").write_text(
+        "3\n1 0 4 2048 dc-track01.bin 0\n2 450 0 2352 dc-track02.raw 0\n"
+        "3 45000 4 2048 dc-track03.bin 0\n", encoding="ascii")
+
+
 def main():
     timing_switch = sys.argv[2:] == ["--dolphin-timing-switch"]
     if len(sys.argv) != 2 and not timing_switch:
@@ -509,6 +584,8 @@ def main():
         sys.exit(2)
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
+    saturn_fixtures(out)
+    dreamcast_fixtures(out)
     for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()), ("loop.z64", n64()),
                        ("loop.md", sega16()), ("loop.sms", sega8(False)),

@@ -75,6 +75,33 @@ if [[ "${RETROZ_SMOKE_CORES:-1}" == 1 ]]; then
         fi
     done
 
+    cp "$WORK/roms/saturn-system/"*.bin "$data/system/"
+    printf '\n[core beetle saturn]\nbeetle_saturn_cart = Backup Memory\n' >> "$data/retroz.cfg"
+    log="$WORK/saturn.log"
+    if timeout 90 "$APPIMAGE" --headless --frames 120 --hash --verbose "$WORK/roms/saturn.m3u" >"$log" 2>&1 &&
+        grep -qx 'frames: 120' "$log" &&
+        [[ ( -s "$data/saves/saturn/saturn.bkr" || -s "$data/saves/saturn/saturn.srm" ) &&
+            -s "$data/saves/saturn/saturn.bcr" ]]; then
+        echo 'ok   saturn.m3u (internal and cartridge backup RAM)'
+    else
+        echo 'FAIL saturn.m3u' >&2
+        tail -25 "$log" >&2
+        status=1
+    fi
+
+    if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+        log="$WORK/dreamcast.log"
+        if timeout 90 "$APPIMAGE" --frames 120 --hash --verbose "$WORK/roms/dreamcast.gdi" >"$log" 2>&1 &&
+            grep -Fq 'Hardware rendering: OpenGL' "$log" && grep -qx 'frames: 120' "$log" &&
+            compgen -G "$data/saves/dreamcast/*.A1.bin" >/dev/null; then
+            echo 'ok   dreamcast.gdi (OpenGL and per-game VMU)'
+        else
+            echo 'FAIL dreamcast.gdi' >&2
+            tail -25 "$log" >&2
+            status=1
+        fi
+    fi
+
     if [[ $(uname -m) == aarch64 && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
         log="$WORK/loop.z64.log"
         if timeout 90 "$APPIMAGE" --frames 120 --hash --verbose "$WORK/roms/loop.z64" >"$log" 2>&1 &&

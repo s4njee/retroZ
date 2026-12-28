@@ -47,17 +47,20 @@ struct StateFile {
 
 // The file format, all integers little-endian:
 //   "RZSTATE\x1A"   magic (8 bytes)
-//   u32             format version (1)
+//   u32             format version (1 for plain, 2 for deflated)
 //   i64             timestamp
 //   u16 + bytes     core name (UTF-8)
 //   u16 + bytes     core version (UTF-8)
 //   u16, u16        thumbnail width and height (0 x 0 for none)
 //   w*h*3 bytes     thumbnail, RGB
-//   u64 + bytes     payload
+//   u64             original payload size (version 2 only)
+//   u64 + bytes     stored payload
 inline constexpr std::uint32_t kStateFormatVersion = 1;
 
 std::vector<std::uint8_t> encodeState(const StateInfo& info, std::span<const std::uint8_t> payload);
 // Returns nullopt and sets `error` for anything that isn't a complete retroZ state.
 std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::string& error);
+// Reads the thumbnail without inflating the core's state.
+video::Frame stateThumbnail(std::span<const std::uint8_t> bytes);
 
 } // namespace retroz::emu

@@ -86,8 +86,27 @@ TEST_CASE("state files round-trip and reject damage") {
     CHECK_FALSE(emu::decodeState(bad, error));
     CHECK(error == "not a retroZ savestate");
     bad = file;
-    bad[8] = 2; // format version
+    bad[8] = 99; // format version
     CHECK_FALSE(emu::decodeState(bad, error));
+}
+
+TEST_CASE("large state payloads deflate and thumbnails remain available") {
+    emu::StateInfo info;
+    info.coreName = "Flycast";
+    info.thumbnail = {1, 1, {0xFF102030u}};
+    const std::vector<std::uint8_t> payload(8 * 1024 * 1024, 0x56);
+    auto file = emu::encodeState(info, payload);
+    REQUIRE(file.size() < payload.size() / 32);
+    CHECK(file[8] == 2);
+    CHECK(emu::stateThumbnail(file).pixels == info.thumbnail.pixels);
+
+    std::string error;
+    const auto decoded = emu::decodeState(file, error);
+    REQUIRE_MESSAGE(decoded, error);
+    CHECK(decoded->payload == payload);
+    file.back() ^= 1;
+    CHECK_FALSE(emu::decodeState(file, error));
+    CHECK(error == "damaged deflated savestate");
 }
 
 TEST_CASE("thumbnails average like ZSNES's CapturePicture") {

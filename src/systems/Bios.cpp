@@ -20,7 +20,7 @@ namespace {
 // optional IPL for each region, where Dolphin's libretro core looks for it (it boots games
 // without one). Firmware dumps differ from console to console, so any firmware.bin counts as
 // found; so does any IPL, since there are several revisions of each.
-constexpr std::array<BiosFile, 29> kManifest{{
+constexpr std::array<BiosFile, 36> kManifest{{
     {SystemId::PSX, "scph5500.bin", "JAPAN", "8dd7d5296a650fac7319bce665a6a53c", true},
     {SystemId::PSX, "scph5501.bin", "USA", "490f666e1afb15b7362b406ed1cea246", true},
     {SystemId::PSX, "scph5502.bin", "EUROPE", "32736f17079d0b2b7024407c39bd3050", true},
@@ -43,6 +43,13 @@ constexpr std::array<BiosFile, 29> kManifest{{
     {SystemId::SegaCD, "bios_CD_E.bin", "EUROPE", "e66fa1dc5820d254611fdcdba0662372", true},
     {SystemId::SegaCD, "bios_CD_J.bin", "JAPAN", "278a9397d192149e84e820ac621a8edd", true},
     {SystemId::PCECD, "syscard3.pce", "CD", "38179df8f4ac870017db21ebcbf53114", true},
+    {SystemId::Saturn, "sega_101.bin", "JAPAN", "85ec9ca47d8f6807718151cbcca8b964", true},
+    {SystemId::Saturn, "mpr-17933.bin", "USA/EUROPE", "3240872c70984b6cbfda1586cab68dbe", true},
+    {SystemId::Saturn, "kronos/saturn_bios.bin", "KRONOS", "", false},
+    {SystemId::Saturn, "mpr-18811-mx.ic1", "KOF '95 CART", "255113ba943c92a54facd25a10fd780c", false},
+    {SystemId::Saturn, "mpr-19367-mx.ic1", "ULTRAMAN CART", "1cd19988d1d72a3e7caa0b73234c96b4", false},
+    {SystemId::Dreamcast, "dc/dc_boot.bin", "OPTIONAL", "e10c53c2f8b90bab96ead2d368858623", false},
+    {SystemId::Dreamcast, "dc/dc_flash.bin", "OPTIONAL", "", false},
     {SystemId::Atari7800, "7800 BIOS (U).rom", "USA", "0763f1ffb006ddbe32e52d497ee848ae", false},
     {SystemId::Atari7800, "7800 BIOS (E).rom", "EUROPE", "397bb566584be7b9764e7a68974c4263", false},
     {SystemId::Lynx, "lynxboot.img", "OPTIONAL", "fcd403db69f54290b51035d82f835e7b", false},
@@ -78,6 +85,7 @@ std::string upper(std::string_view s) {
 
 bool exactBiosName(SystemId system) {
     return system == SystemId::SNES || system == SystemId::SegaCD || system == SystemId::PCECD ||
+           system == SystemId::Saturn || system == SystemId::Dreamcast ||
            system == SystemId::Atari7800 || system == SystemId::Lynx;
 }
 

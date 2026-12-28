@@ -57,6 +57,8 @@ python3 tools/fetch-cores.py --out build/cores --licenses build/core-licenses
 | Nintendo DS | melondsds | GPL-3.0 |
 | Genesis / Mega Drive, Master System, Game Gear, Sega CD | genesis_plus_gx | Genesis Plus GX license (non-commercial) |
 | 32X | picodrive | PicoDrive license (non-commercial) |
+| Saturn | mednafen_saturn, kronos where available | GPL-2.0 |
+| Dreamcast | flycast | GPL-2.0 |
 | PC Engine / TurboGrafx-16, SuperGrafx, PC Engine CD | mednafen_pce | GPL-2.0 |
 | Neo Geo Pocket and Color | mednafen_ngp | GPL-2.0 |
 | WonderSwan and Color | mednafen_wswan | GPL-2.0 |
@@ -73,6 +75,20 @@ The buildbot stable release lacks a Linux ARM64 archive. On ARM64, the same tool
 cores from source using the `linux_arm64_source` hashes in the lock file. The hashes also
 pin PicoDrive submodules and melonDS DS's CMake dependencies. The ARM64 AppImage ships
 these cores in the package and has no signed online core catalog.
+
+Beetle Saturn is bundled on Linux, Windows and Apple Silicon. Kronos is bundled on
+Linux and Windows, and can be selected with `--core kronos`. [Saturn performance](perf.md)
+
+Saturn uses **GAME → DISC** for `.m3u` playlists. Place `sega_101.bin` (Japan) or
+`mpr-17933.bin` (USA and Europe) in the BIOS folder. Kronos also accepts
+`kronos/saturn_bios.bin`. Select **3D Control Pad** in **CONFIG → INPUT** where the core
+offers it. Saturn stores internal backup RAM as `.bkr` or `.srm`, depending on the core's
+save format, and the backup cartridge as `.bcr` in the Saturn save folder.
+
+Dreamcast opens `.gdi`, `.cdi` and `.chd` with Flycast's OpenGL renderer. Its built-in
+BIOS boots homebrew and games, and `dc/dc_boot.bin` and `dc/dc_flash.bin` are optional
+in the BIOS folder. VMUs default to per-game files and Flycast handles their on-screen
+display in **CORE OPTS**.
 
 ### Building it
 

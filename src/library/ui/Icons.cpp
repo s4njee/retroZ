@@ -73,6 +73,11 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     "M5 8h14l3 6v4H2v-4zM2 14h20M9 11h6M5 16.5h.01",
     // Lynx: screen, direction pad, and curved grip
     "M5 5h14l3 3v8l-3 3H5l-3-3V8zM8 8h8v8H8zM5 11v2m-1-1h2M19 11h.01M20 14h.01",
+    // Saturn: top-loading console with two controller ports
+    "M5 5h14l3 7v7H2v-7zM2 14h20M6 16.5h3M15 16.5h3M12 7a5 2.5 0 0 1 0 5a5 2.5 0 0 1 0-5",
+    // Dreamcast: square lid and four front controller ports
+    "M5 4h14l2 7v8H3v-8zM3 14h18M7 16.5h.01M10.3 16.5h.01M13.7 16.5h.01M17 16.5h.01"
+    "M12 6a4 3 0 0 1 0 6a4 3 0 0 1 0-6",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

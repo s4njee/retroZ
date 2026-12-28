@@ -250,14 +250,16 @@ TEST_CASE("a .chd opens in the system its disc is for") {
     // Guess PC Engine CD only for readable data. A broken CHD keeps PlayStation first.
     const auto unclaimed = check(makeCdChd(makeIso(DiscKind::Unknown), "cdzl"));
     CHECK(unclaimed.system->id == PCECD);
-    REQUIRE(unclaimed.choices.size() == 4);
+    REQUIRE(unclaimed.choices.size() == 6);
     CHECK(unclaimed.choices[0]->id == PCECD);
     CHECK(unclaimed.choices[1]->id == PSX);
     CHECK(unclaimed.choices[2]->id == PSP);
     CHECK(unclaimed.choices[3]->id == SegaCD);
+    CHECK(unclaimed.choices[4]->id == Saturn);
+    CHECK(unclaimed.choices[5]->id == Dreamcast);
     const auto broken = check(Bytes(1000));
     CHECK(broken.system->id == PSX);
-    REQUIRE(broken.choices.size() == 4);
+    REQUIRE(broken.choices.size() == 6);
     CHECK(broken.choices.back()->id == PCECD);
 }
 
@@ -277,12 +279,12 @@ TEST_CASE("an unrecognized .iso, or a playlist of them, offers the systems that 
     CHECK(selection.choices.empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
 
-    // PlayStation and Sega CD can open a playlist of CHD images.
+    // The CHD chooser lists the systems that can also open playlists.
     write(dir / "Disc.chd", Bytes(1000));
     write(dir / "Chd.m3u", retroz::test::bytes("Disc.chd\n"));
     REQUIRE(retroz::emu::detectContent(dir / "Chd.m3u", selection).empty());
     CHECK(selection.system->id == systems::SystemId::PSX);
-    REQUIRE(selection.choices.size() == 2);
+    REQUIRE(selection.choices.size() == 4);
     CHECK(selection.choices[1]->id == systems::SystemId::SegaCD);
 }
 
@@ -296,8 +298,50 @@ TEST_CASE("an unclaimed cue offers PC Engine CD before PlayStation and Sega CD")
     REQUIRE(retroz::emu::detectContent(dir / "Disc.cue", selection).empty());
     REQUIRE(selection.system);
     CHECK(selection.system->id == PCECD);
-    REQUIRE(selection.choices.size() == 3);
+    REQUIRE(selection.choices.size() == 5);
     CHECK(selection.choices[0]->id == PCECD);
     CHECK(selection.choices[1]->id == PSX);
     CHECK(selection.choices[2]->id == SegaCD);
+    CHECK(selection.choices[3]->id == Saturn);
+    CHECK(selection.choices[4]->id == Dreamcast);
+}
+
+TEST_CASE("Saturn and Dreamcast discs are recognized by their first user sector") {
+    using enum systems::SystemId;
+    TempDir dir;
+    for (const auto& [signature, system] : {
+             std::pair{"SEGA SEGASATURN", Saturn}, std::pair{"SEGA SEGAKATANA", Dreamcast}}) {
+        auto iso = makeIso(DiscKind::Unknown);
+        std::ranges::copy(std::string_view(signature), iso.begin());
+        const auto disc = dir / "sega.chd";
+        write(disc, makeCdChd(iso, "cdzl"));
+        const auto identified = systems::identifyFile(disc, "chd");
+        REQUIRE(identified.system);
+        CHECK(identified.system->id == system);
+        CHECK(identified.choices.empty());
+        write(dir / "sega.m3u", retroz::test::bytes("sega.chd\n"));
+        retroz::emu::ContentSelection selection;
+        REQUIRE(retroz::emu::detectContent(dir / "sega.m3u", selection).empty());
+        REQUIRE(selection.system);
+        CHECK(selection.system->id == system);
+        CHECK(selection.choices.empty());
+    }
+}
+
+TEST_CASE("Dreamcast GD-ROM CHDs use the high-density boot track") {
+    auto highDensity = makeIso(DiscKind::Unknown);
+    std::ranges::copy(std::string_view("SEGA SEGAKATANA"), highDensity.begin());
+    Bytes disc(8 * 2448); // the low-density data track and an audio track, padded to four frames
+    append(disc, frameSectors(highDensity, 24, 2448 - 24 - 2048));
+    ChdOptions options;
+    options.codec = "cdzl";
+    options.unit = 2448;
+    options.hunk = 4 * 2448;
+    options.trackTag = "CHGD";
+    options.tracks = {"TRACK:1 TYPE:MODE2_RAW FRAMES:1", "TRACK:2 TYPE:AUDIO FRAMES:1",
+                      "TRACK:3 TYPE:MODE2_RAW FRAMES:" + std::to_string(highDensity.size() / 2048)};
+    const auto identified = systems::identifyChd(makeChd(std::move(disc), options));
+    REQUIRE(identified.system);
+    CHECK(identified.system->id == systems::SystemId::Dreamcast);
+    CHECK(identified.choices.empty());
 }

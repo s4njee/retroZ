@@ -306,22 +306,31 @@ Both are hardware-rendered or heavy cores, so this waits until PlayStation and N
 verified with real cores (M7).
 
 **SX9.1** As a player, I want to play Saturn games.
-- [ ] Beetle Saturn as the default (accurate, software-rendered, x86_64 only), with Kronos as
-      the alternative where it is too slow. Record measured speed in `docs/perf.md`.
-- [ ] Discs are recognized by `SEGA SEGASATURN` in the first sector (SX2.1).
-- [ ] BIOS files in the manifest; multi-disc games use the existing GAME → DISC window.
-- [ ] The 3D Control Pad's analog stick and triggers use retroZ's analog settings.
-- [ ] The internal backup RAM and the backup cartridge are kept per game.
+- [x] Beetle Saturn as the default, with Kronos as the OpenGL alternative on Linux and
+      Windows. See [the performance measurements](docs/perf.md).
+- [x] Discs are recognized by `SEGA SEGASATURN` in the first sector (SX2.1).
+- [x] BIOS files in the manifest; multi-disc games use the existing GAME → DISC window.
+- [x] The 3D Control Pad's analog stick and triggers use retroZ's analog settings.
+- [x] The internal backup RAM and the backup cartridge are kept per game.
 
 **SX9.2** As a player, I want to play Dreamcast games.
-- [ ] Flycast (GPL-2.0) through the existing OpenGL context; `.gdi`, `.cdi` and `.chd`,
+- [x] Flycast (GPL-2.0) through the existing OpenGL context; `.gdi`, `.cdi` and `.chd`,
       recognized by `SEGA SEGAKATANA`.
-- [ ] `dc_boot.bin` and `dc_flash.bin` are optional (Flycast has a replacement BIOS), shown
+- [x] `dc_boot.bin` and `dc_flash.bin` are optional (Flycast has a replacement BIOS), shown
       in CONFIG → BIOS like the DS files.
-- [ ] VMU saves per game; the VMU screen is left to the core's own on-screen display.
-- [ ] Analog triggers and rumble. Arcade boards (Naomi, Atomiswave) stay out; see X10.
-- [ ] States are large, as Dolphin's are; they use the compression planned in the Dolphin
+- [x] VMU saves per game; the VMU screen is left to the core's own on-screen display.
+- [x] Analog triggers and rumble. Arcade boards (Naomi, Atomiswave) stay out; see X10.
+- [x] States are large, as Dolphin's are; they use the compression planned in the Dolphin
       plan.
+
+The X9 prerequisite was checked with original PlayStation and Nintendo 64 programs in
+SwanStation and Mupen64Plus-Next on Linux ARM64 with OpenGL. Beetle Saturn and Kronos
+ran the original two-disc playlist on Linux, and the macOS Beetle test swapped discs and
+verified both backup files. Both Saturn cores build on ARM64. Flycast booted the original
+GDI on Linux x86-64 and ARM64, and also booted its CHD conversion through the ARM64 app.
+The ARM64 app wrote a per-game VMU, saved a compressed state, and loaded it on the next
+launch. Real `.cdi` media, physical controller rumble and native Windows runs remain to
+be checked.
 
 ## X10 — Arcade
 

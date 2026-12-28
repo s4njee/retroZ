@@ -605,7 +605,8 @@ std::string loadContent(emu::Session& session, const fs::path& core, const fs::p
 }
 
 std::string missingGameBios(const config::Settings& settings,
-                            const emu::ContentSelection& selection, bool superGameBoy) {
+                            const emu::ContentSelection& selection, bool superGameBoy,
+                            const fs::path& corePath) {
     if (!selection.system) return {};
     const auto system = selection.system->id;
     auto region = selection.cdRegion;
@@ -621,6 +622,16 @@ std::string missingGameBios(const config::Settings& settings,
         }
     }
     const auto dir = platform::pathFromUtf8(settings.paths.bios);
+    if (system == systems::SystemId::Saturn && corePath.stem() == "kronos_libretro") {
+        std::error_code ec;
+        if (fs::is_regular_file(dir / "kronos/saturn_bios.bin", ec) ||
+            fs::is_regular_file(dir / "saturn_bios.bin", ec))
+            return {};
+        if (!systems::hasRequiredBios(dir, system)) {
+            return std::format("Put kronos/saturn_bios.bin, sega_101.bin or mpr-17933.bin in {}",
+                               platform::pathToUtf8(dir));
+        }
+    }
     std::string bios;
     if (selection.extension == "st") {
         bios = "STBIOS.bin";
@@ -677,7 +688,8 @@ int App::runHeadless() {
         log::warn("Can't tell which system this disc is for; trying {}", selection.system->name);
     }
     if (!options_.corePath) {
-        if (const auto error = missingGameBios(settings, selection, superGameBoy); !error.empty()) {
+        if (const auto error = missingGameBios(settings, selection, superGameBoy, core);
+            !error.empty()) {
             const auto name = superGameBoy                  ? "Super Game Boy"
                               : selection.extension == "st" ? "Sufami Turbo"
                                                             : selection.system->name;
@@ -1223,8 +1235,9 @@ int App::runWindowed() {
             reportError(err);
             return false;
         }
-        const auto biosError =
-            options_.corePath ? std::string{} : missingGameBios(settings, selection, superGameBoy);
+        const auto biosError = options_.corePath
+                                   ? std::string{}
+                                   : missingGameBios(settings, selection, superGameBoy, core);
         if (!biosError.empty()) {
             log::error("{} BIOS not found. {}", selection.system->name, biosError);
             if (life.state() == AppState::Running) {

@@ -133,7 +133,8 @@ struct ChdOptions {
     std::string codec;
     std::uint32_t unit = 2048;
     std::uint32_t hunk = 4 * 2048;
-    std::vector<std::string> tracks; // CHT2 metadata, for a CD
+    std::vector<std::string> tracks;
+    std::string_view trackTag = "CHT2";
 };
 
 inline Bytes makeChd(Bytes data, const ChdOptions& options) {
@@ -233,7 +234,7 @@ inline Bytes makeChd(Bytes data, const ChdOptions& options) {
     for (const std::string& track : options.tracks) {
         putBig(chd, link, chd.size(), 8);
         const std::size_t at = chd.size();
-        putBig(chd, at, chdTag("CHT2"), 4);
+        putBig(chd, at, chdTag(options.trackTag), 4);
         putBig(chd, at + 4, track.size() + 1, 4);
         putBig(chd, at + 8, 0, 8);
         put(chd, at + 16, track);

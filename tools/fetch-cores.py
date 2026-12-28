@@ -205,11 +205,14 @@ def build_arm_cores(args, cores, filenames):
         "mupen64plus_next": (".", ["ARCH=aarch64", "WITH_DYNAREC=aarch64"]),
         "mednafen_pce": (".", ["SYSTEM_ZLIB=1"]),
         "stella": ("src/os/libretro", []),
+        "kronos": ("yabause/src/libretro", ["platform=arm64", "HAVE_CDROM=1"]),
     }
     cmake_rules = {
         "mgba": ["-DBUILD_LIBRETRO=ON", "-DSKIP_LIBRARY=ON", "-DBUILD_QT=OFF",
                  "-DBUILD_SDL=OFF", "-DUSE_FFMPEG=OFF"],
         "melondsds": ["-DENABLE_JIT=ON"],
+        "flycast": ["-DLIBRETRO=ON", "-DUSE_VULKAN=OFF", "-DUSE_OPENGL=ON",
+                    "-DUSE_HOST_LIBZIP=OFF", "-DUSE_OPENMP=OFF"],
     }
 
     def unpack(info, dest):
@@ -246,6 +249,19 @@ def build_arm_cores(args, cores, filenames):
             if name in cmake_rules:
                 build = dest / "build"
                 cmake_options = list(cmake_rules[name])
+                if name == "flycast":
+                    # A source archive has no .git. Use the pinned revision for the core's
+                    # version so it can be identified in saved states and support logs.
+                    commit = pinned["url"].rsplit("/", 1)[-1]
+                    if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+                        fail("Flycast's ARM Linux source URL must end with a full Git commit")
+                    cmake_file = dest / "CMakeLists.txt"
+                    cmake_text = cmake_file.read_text(encoding="utf-8")
+                    unversioned = 'set(GIT_VERSION "v0.0.0-0-g000000000")'
+                    if unversioned not in cmake_text:
+                        fail("could not find Flycast's source archive version fallback")
+                    cmake_file.write_text(cmake_text.replace(unversioned, f'set(GIT_VERSION "{commit[:7]}")'),
+                                          encoding="utf-8")
                 for dependency in pinned.get("cmake_dependencies", []):
                     dependency_name = dependency["name"]
                     source_path = build / "_deps" / (dependency_name + "-src")
@@ -259,8 +275,11 @@ def build_arm_cores(args, cores, filenames):
             else:
                 subdir, flags = make_rules.get(name, (".", []))
                 platform_option = [] if any(flag.startswith("platform=") for flag in flags) else ["platform=unix"]
-                subprocess.run(["make", "-j", jobs, *platform_option, *flags,
-                                f"CC={env['CC']}", f"CXX={env['CXX']}"],
+                make = ["make", *platform_option, *flags, f"CC={env['CC']}", f"CXX={env['CXX']}"]
+                if name == "kronos":
+                    # Kronos's parallel default target expects Musashi's generated files.
+                    subprocess.run([*make, "generate-files"], cwd=dest / subdir, check=True, env=env)
+                subprocess.run([*make, "-j", jobs],
                                cwd=dest / subdir, check=True, env=env)
             candidates = list(dest.rglob(filename))
             if len(candidates) != 1:
@@ -271,6 +290,7 @@ def build_arm_cores(args, cores, filenames):
             if not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != b"\xb7\x00":
                 fail(f"{filename} is not a little-endian AArch64 ELF library")
             shutil.copyfile(binary, built / filename)
+            shutil.rmtree(dest)
 
         install(built, filenames, args.out)
     if args.licenses:
@@ -359,8 +379,8 @@ def main():
     latest = source.get("latest")
     build = source.get("build_from_source")
     cores = [c for c in lock.get("cores", [])
-             if latest or args.print_hashes or args.platform in c["files"]
-             or (build and "linux_arm64_source" in c)]
+             if (latest and c.get("macos_nightly", True)) or args.print_hashes
+             or args.platform in c["files"] or (build and "linux_arm64_source" in c)]
     filenames = [f"{c['name']}_libretro{ext}" for c in cores]
 
     if build:

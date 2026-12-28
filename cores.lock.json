@@ -398,6 +398,70 @@
         "url": "https://codeload.github.com/libretro/bsnes-libretro/tar.gz/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205",
         "sha256": "2210cc5e92d3e60f8f5eb280047bdc58768c5c4ca05c5524b3013ca7bcc54328"
       }
+    },
+    {
+      "name": "mednafen_saturn",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-saturn-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-saturn-libretro/ccba5265f60f8e64a1984c9d14d383606193ea6a/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "a741a3185085352f3873ae73bf2541014550f44ecc2fe53d270bc29c386541c7",
+        "windows-x86_64": "7c97688d1c7c09e66ba7cfd894dc2b69f19489246e41704260115c80693634c3"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-saturn-libretro/tar.gz/ccba5265f60f8e64a1984c9d14d383606193ea6a",
+        "sha256": "f6d23a233a4b66038d20ba13f7b13666bab258478d9e62a4ebfac6dd8eefe2d8"
+      }
+    },
+    {
+      "name": "kronos",
+      "license": "GPL-2.0",
+      "source": "https://github.com/FCare/Kronos",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/FCare/Kronos/6709c1dd0e26094f005b19c6e473c30809718b78/yabause/COPYING",
+        "sha256": "7e4ac2e09ad8af23a429e184a10fed0aedee30c229f59834a4a09566535a297a"
+      },
+      "files": {
+        "linux-x86_64": "7873cc851c1c591549295bc0564ac311b931f224a2e0aecd0faba8f03844cf9f",
+        "windows-x86_64": "e1de6be749e3f326e0ac8b4168eb9981cb20e21d5b66d82afb5f4a1d45d00623"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/FCare/Kronos/tar.gz/6709c1dd0e26094f005b19c6e473c30809718b78",
+        "sha256": "f1deea2d147b4437d5e4ba9e37e26579693aea1618da0e478b149476c0624ddc"
+      },
+      "macos_nightly": false
+    },
+    {
+      "name": "flycast",
+      "license": "GPL-2.0",
+      "source": "https://github.com/flyinghead/flycast",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/flyinghead/flycast/1dac3695fda391cfb4e03bd9f62c8018248b9365/LICENSE",
+        "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+      },
+      "files": {
+        "linux-x86_64": "2f45dfda50728abd43dd933423a8a01cce38fca602b21bc878c3748bdbeb4ffa",
+        "windows-x86_64": "781b508420b709a51bd0633271b95b1cb6031f84aa8ac28a549f29e0bd8e4d2b"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/flyinghead/flycast/tar.gz/1dac3695fda391cfb4e03bd9f62c8018248b9365",
+        "sha256": "0868a8057762d66f7b51c455d9a978f9027d9196edd3442e2953c65189a1a630",
+        "submodules": [
+          {
+            "path": "core/deps/asio",
+            "url": "https://codeload.github.com/flyinghead/asio/tar.gz/d3402006e84efb6114ff93e4f2b8508412ed80d5",
+            "sha256": "0364ea2e2b9c1623e32a9587e0e2da08669f0f8d0f6be9abaa48e57d992ed079"
+          },
+          {
+            "path": "core/deps/libchdr",
+            "url": "https://codeload.github.com/flyinghead/libchdr/tar.gz/5f82799f2c8cad1e9cd26d39a0f8d36369a5534b",
+            "sha256": "11b01f5d376128c78100e48ad5db34edd0d33510fd047a5a22c03aa8e35cfd00"
+          }
+        ]
+      }
     }
   ]
 }

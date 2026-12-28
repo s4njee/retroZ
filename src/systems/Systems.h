@@ -30,6 +30,8 @@ enum class SystemId {
     GameGear,
     SegaCD,
     Sega32X,
+    Saturn,
+    Dreamcast,
     PCE,
     PCECD,
     NGP,
