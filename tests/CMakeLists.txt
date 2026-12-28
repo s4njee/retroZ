@@ -42,6 +42,7 @@ endforeach()
 
 # Stands in for Skyscraper.
 add_executable(retroz_testskyscraper testskyscraper/testskyscraper.cpp)
+target_link_libraries(retroz_testskyscraper PRIVATE SDL3::SDL3)
 retroz_set_warnings(retroz_testskyscraper)
 
 # --- Unit and integration tests -----------------------------------------------------------

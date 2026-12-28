@@ -10,10 +10,11 @@
 //   "down"            no proper answer
 //   "slow"            found after ten seconds, or as soon as it is told to stop
 //   "crash"           Skyscraper ends at once
+#include <SDL3/SDL_stdinc.h>
+
 #include <chrono>
 #include <csignal>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -70,7 +71,7 @@ int main(int argc, char** argv) {
             games.emplace_back(arg);
     }
     // Every run leaves its arguments for the test to look at.
-    if (const char* log = std::getenv("RETROZ_TEST_SKYSCRAPER_LOG")) {
+    if (const char* log = SDL_getenv("RETROZ_TEST_SKYSCRAPER_LOG")) {
         std::ofstream out(log, std::ios::app);
         for (int i = 1; i < argc; ++i) out << (i > 1 ? "|" : "") << argv[i];
         out << "\n";

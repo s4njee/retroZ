@@ -199,9 +199,11 @@ TEST_CASE("a .cue's disc is read from the file beside it") {
     write(dir / "Game.bin", frameSectors(iso, 24, 2352 - 24 - 2048));
     write(dir / "Game.cue", retroz::test::bytes("FILE \"Game.bin\" BINARY\nTRACK 01 MODE2/2352\n"
                                                 "INDEX 01 00:00:00\n"));
-    const auto track = systems::openDiscTrack(dir / "Game.cue", "cue");
-    REQUIRE(track);
-    CHECK(holds(*track, iso));
+    {
+        const auto track = systems::openDiscTrack(dir / "Game.cue", "cue");
+        REQUIRE(track);
+        CHECK(holds(*track, iso));
+    }
     CHECK(systems::identifyFile(dir / "Game.cue", "cue").system->id == systems::SystemId::PSX);
 
     std::filesystem::remove(dir / "Game.bin");
