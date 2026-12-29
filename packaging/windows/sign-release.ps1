@@ -67,7 +67,9 @@ try {
 }
 
 New-Item -ItemType Directory -Force -Path $output | Out-Null
-& tar.exe -a -cf $signedArchive -C $stage .
+# Name the entries: File Explorer can't extract a ZIP whose paths start with "./", as "." makes.
+$entries = @(Get-ChildItem -LiteralPath $stage -Force | ForEach-Object Name)
+& tar.exe -a -cf $signedArchive -C $stage @entries
 if ($LASTEXITCODE -ne 0) { throw 'Could not archive the signed Windows executables.' }
 $digest = (Get-FileHash -LiteralPath $signedArchive -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$signedArchive.sha256" -Value "$digest  $archiveName" -Encoding ascii

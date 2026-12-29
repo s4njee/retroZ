@@ -168,7 +168,9 @@ try {
 
     New-Item -ItemType Directory -Force $output | Out-Null
     $zip = Join-Path $output $ArchiveName
-    Invoke-PackageCommand tar.exe @('-a', '-cf', $zip, '-C', $stage, '.')
+    # Name the entries: File Explorer can't extract a ZIP whose paths start with "./", as "." makes.
+    $entries = @(Get-ChildItem -LiteralPath $stage -Force | ForEach-Object Name)
+    Invoke-PackageCommand tar.exe (@('-a', '-cf', $zip, '-C', $stage) + $entries)
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $ArchiveName" -Encoding ascii
     $symbols = Join-Path $output ([IO.Path]::GetFileNameWithoutExtension($ArchiveName) + '.pdb')

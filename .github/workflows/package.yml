@@ -325,6 +325,11 @@ jobs:
         with:
           path: build/windows-cores-cache
           key: windows-x64-core-archives-${{ hashFiles('cores.lock.json') }}
+      - name: Extract the ZIP the way File Explorer does
+        shell: pwsh
+        env:
+          RETROZ_ZIP_NAME: ${{ needs.windows.outputs.name }}
+        run: packaging/windows/test-explorer-zip.ps1 "out/windows/$env:RETROZ_ZIP_NAME"
       - name: Run packaged smoke tests
         shell: pwsh
         env:
