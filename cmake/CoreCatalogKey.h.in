@@ -1,0 +1,4 @@
+#pragma once
+
+// Public verification key for the core list signed during packaging.
+inline constexpr char kCoreCatalogKey[] = "@RETROZ_CORE_CATALOG_KEY_BYTES@";

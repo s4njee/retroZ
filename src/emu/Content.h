@@ -29,6 +29,7 @@ struct ContentSelection {
     std::shared_ptr<Archive> archive; // if the game is in one, with its number there
     unsigned archiveIndex = 0;
     std::optional<systems::SegaCdRegion> cdRegion;
+    bool saveBySourceName = false; // a core that names its own saves needs the archive's stem
 };
 
 std::string detectContent(const std::filesystem::path& path, ContentSelection& out);

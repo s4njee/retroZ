@@ -16,7 +16,7 @@ env:
     ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev
     libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev
-    libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev
+    libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libcurl4-openssl-dev
 
 jobs:
   build:
@@ -39,7 +39,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y $LINUX_SDL_DEPS xvfb mesa-utils libgl1-mesa-dri
+          sudo apt-get install -y $LINUX_SDL_DEPS xvfb mesa-utils libgl1-mesa-dri mesa-vulkan-drivers
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -97,7 +97,11 @@ jobs:
 
       - name: OpenGL sanitizer tests (Xvfb)
         if: matrix.preset == 'linux-asan'
-        run: xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
+        run: |
+          VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export VK_DRIVER_FILES
+          xvfb-run -a ctest --preset linux-asan -R '^video_gl$'
 
       - name: Fuzz the patch parsers (60 s)
         if: matrix.preset == 'linux-asan'
@@ -142,6 +146,18 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/tests/retroz_gl_tests
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 60 --verbose
           xvfb-run -a -s "-screen 0 1280x1024x24" $B/retroz --frames 120 --verbose --hash --save-dir $B/smoke-saves --core $B/tests/cores/retroz_testcore.so tests/data/sample.rztest
+
+      - name: Vulkan renderer and golden images (Xvfb + Mesa lavapipe)
+        if: matrix.smoke
+        run: |
+          B=./build/${{ matrix.preset }}
+          export SDL_VIDEODRIVER=x11
+          VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          export VK_DRIVER_FILES
+          test -f "$VK_DRIVER_FILES"
+          xvfb-run -a -s "-screen 0 1920x1200x24" "$B/tests/retroz_vulkan_tests"
+          xvfb-run -a "$B/retroz" --renderer vulkan --frames 60 --verbose |& tee "$B/vulkan-smoke.log"
+          grep -F 'Presentation: Vulkan' "$B/vulkan-smoke.log"
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
@@ -262,5 +278,7 @@ jobs:
         run: cmake --preset linux-clang-debug
       - name: Run clang-tidy
         run: |
-          git ls-files 'src/*.cpp' \
-            | xargs clang-tidy -p build/linux-clang-debug --quiet
+          jq -r --arg src "$PWD/src/" '.[].file | select(startswith($src) and endswith(".cpp"))' \
+            build/linux-clang-debug/compile_commands.json | sort -u > build/linux-clang-debug/tidy-sources
+          test -s build/linux-clang-debug/tidy-sources
+          xargs -d '\n' clang-tidy -p build/linux-clang-debug --quiet < build/linux-clang-debug/tidy-sources

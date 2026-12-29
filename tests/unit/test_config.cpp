@@ -268,3 +268,13 @@ TEST_CASE("the global shader preset preserves its UTF-8 path and spaces") {
     config.load(loaded);
     CHECK(loaded.video.shaderPreset == s.video.shaderPreset);
 }
+
+TEST_CASE("Super Game Boy preferences round-trip for individual content paths") {
+    Settings expected;
+    expected.superGameBoyGames.insert("/games/A title.gb");
+    expected.superGameBoyGames.insert("/games/Other title.gbc");
+    const auto bytes = retroz::config::toIni(expected).serialize();
+    Settings loaded;
+    CHECK(retroz::config::apply(retroz::config::Ini::parse(bytes), loaded).empty());
+    CHECK(loaded.superGameBoyGames == expected.superGameBoyGames);
+}

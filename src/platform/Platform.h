@@ -16,6 +16,8 @@
 namespace retroz::platform {
 
 enum class Os { Linux, Windows, MacOS };
+std::string_view coreCatalogPlatform();
+bool gamescopeSession();
 
 constexpr Os currentOs() {
 #if defined(_WIN32)
@@ -24,6 +26,14 @@ constexpr Os currentOs() {
     return Os::MacOS;
 #else
     return Os::Linux;
+#endif
+}
+
+constexpr bool arm64() {
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    return true;
+#else
+    return false;
 #endif
 }
 

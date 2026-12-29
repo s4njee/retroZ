@@ -70,6 +70,7 @@ void OptionsScreen::draw(Gui& gui, Painter& p) {
     p.checkbox(11, 28, o.pauseInBackground, "PAUSE EMU IN BACKGROUND", 13);
     p.checkbox(11, 38, false, "INCREASE EMU PRIORITY", 16, false);
     p.checkbox(11, 48, o.disableScreenSaver, "DISABLE POWER MANAGEMENT", 0);
+    p.checkbox(11, 55, o.allowNetworkAccess, "ALLOW NETWORK ACCESS", 6);
 
     // The SNES renderer belongs to the core, so ZSNES's engine switches don't apply.
     p.textYellow(11, 63, "GFX ENGINES:");
@@ -102,6 +103,7 @@ void OptionsScreen::click(Gui& gui, int x, int y) {
     auto& o = gui.settings().options;
     if (hitsCheckbox(x, y, 11, 28)) toggle(o.pauseInBackground);
     if (hitsCheckbox(x, y, 11, 48)) toggle(o.disableScreenSaver);
+    if (hitsCheckbox(x, y, 11, 55)) toggle(o.allowNetworkAccess);
     if (hitsRadio(x, y, 143, 70)) o.screenshotFormat = 0;
     if (hitsRadio(x, y, 143, 80)) o.screenshotFormat = 1;
     if (hitsCheckbox(x, y, 11, 98)) toggle(o.autoPatch);
@@ -133,6 +135,7 @@ void OptionsScreen::key(Gui& gui, GuiKey, char, char upper) {
     case 'B': toggle(o.pauseInBackground); break;
     case 'D': toggle(o.disableScreenSaver); break;
     case 'I': toggle(o.autoPatch); break;
+    case 'N': toggle(o.allowNetworkAccess); break;
     default: return;
     }
     gui.host().settingsChanged();

@@ -90,7 +90,13 @@ std::unique_ptr<SharedSurface> SharedSurface::create(unsigned, unsigned) { retur
 SharedSurface::~SharedSurface() = default;
 bool SharedSurface::attachToTexture() const { return false; }
 void waitUntilScheduled(void*) {}
-std::vector<std::filesystem::path> vulkanLibraries() { return {}; }
+std::vector<std::filesystem::path> vulkanLibraries() {
+#ifdef _WIN32
+    return {"vulkan-1.dll"};
+#else
+    return {"libvulkan.so.1"};
+#endif
+}
 
 #endif
 

@@ -25,8 +25,13 @@ using widgets::hitsRadio;
 using widgets::inArea;
 
 constexpr int kVisibleRows = 15; // visible list rows
-constexpr int kListTop = 27;     // first row of the lists
-constexpr int kRowHeight = 7;    // pixels per row
+bool isGameBoy(const fs::path& path) {
+    const auto ext = file::extensionLower(path);
+    return ext == "gb" || ext == "gbc" || ext == "cgb";
+}
+
+constexpr int kListTop = 27;  // first row of the lists
+constexpr int kRowHeight = 7; // pixels per row
 
 // Sniffing reads up to 66 KB of a file, so the list only sniffs the generic extensions dumps
 // often have; with any other name, a folder of large non-ROM files would stall the window.
@@ -98,6 +103,9 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
     // The current directory, its last 39 characters if longer.
     p.text(6, 138, withSlash(list_.dir), Ink::Label, {.maxChars = 39, .keepEnd = true});
 
+    const auto selected = selectedFile();
+    const bool gameBoy = isGameBoy(selected);
+    const bool cartB = gui.host().canLinkSufami() && file::extensionLower(selected) == "st";
     // The highlighted entry's full name under the lists.
     {
         std::string name;
@@ -108,9 +116,14 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
         } else if (cursor_ >= 0 && cursor_ < static_cast<int>(list_.shown.size())) {
             name = list_.shown[at(cursor_)];
         }
-        p.text(6, 158, name, Ink::Label, {.maxChars = 39});
+        p.text(6, 158, name, Ink::Label, {.maxChars = gameBoy || cartB ? 21 : 39});
     }
 
+    if (gameBoy) {
+        p.checkbox(136, 155, gui.host().superGameBoy(selected), "SUPER GAME BOY");
+    } else if (cartB) {
+        p.button(168, 154, 228, 164, "CART B", gui.pressedButton() == 2);
+    }
     p.button(186, 165, 228, 176, "LOAD", gui.pressedButton() == 1, ButtonTone::LoadQuirk);
 
     // The three boxes.
@@ -331,6 +344,16 @@ void LoadScreen::click(Gui& gui, int x, int y) {
     }
     if (listPress(gui, x, y, 5, 144, files(), false)) return;
     if (listPress(gui, x, y, 160, 228, dirs(), true)) return;
+    const auto selected = selectedFile();
+    if (isGameBoy(selected) && hitsCheckbox(x, y, 136, 155)) {
+        gui.host().toggleSuperGameBoy(selected);
+        return;
+    }
+    if (gui.host().canLinkSufami() && file::extensionLower(selected) == "st" &&
+        inArea(x, y, 168, 154, 228, 164)) {
+        gui.holdButton(168, 154, 228, 164, 2);
+        return;
+    }
     if (inArea(x, y, 186, 165, 228, 176)) gui.holdButton(186, 165, 228, 176, 1);
     if (hitsRadio(x, y, 9, 163)) {
         load.nameType = 0;
@@ -361,6 +384,7 @@ void LoadScreen::drag(Gui& gui, int x, int y) {
 
 void LoadScreen::buttonReleased(Gui& gui, int id) {
     if (id == 1) chooseEntry(gui);
+    if (id == 2 && gui.host().linkSufami(selectedFile())) gui.closeWindow(WindowId::Load);
 }
 
 // --- Loading ----------------------------------------------------------------------------------
@@ -368,6 +392,11 @@ void LoadScreen::buttonReleased(Gui& gui, int id) {
 void LoadScreen::changeDir(Gui& gui, const fs::path& dir) {
     gui.settings().load.dir = platform::pathToUtf8(dir);
     refresh(gui);
+}
+
+fs::path LoadScreen::selectedFile() const {
+    if (dirPane_ || cursor_ < 0 || cursor_ >= static_cast<int>(list_.names.size())) return {};
+    return list_.dir / platform::pathFromUtf8(list_.names[at(cursor_)]);
 }
 
 void LoadScreen::loadFile(Gui& gui, std::size_t index) {

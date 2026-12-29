@@ -4,23 +4,22 @@
 
 # retroZ
 
-**A cross-platform libretro frontend that looks and behaves like ZSNES 1.51.**
-NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Nintendo DS, GameCube, Wii, PSP, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X behind the blue ZSNES GUI. Switch games open separately in Eden.
+**A cross-platform game library and libretro frontend with Classic menus based on ZSNES 1.51.**
 
 [![CI](https://github.com/s4njee/retroZ/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/ci.yml)
 [![Package](https://github.com/s4njee/retroZ/actions/workflows/package.yml/badge.svg)](https://github.com/s4njee/retroZ/actions/workflows/package.yml)
 [![Download](https://img.shields.io/badge/download-Linux%20and%20macOS-2c3c8c)](https://github.com/s4njee/retroZ/releases/tag/continuous)
 [![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue)](LICENSE)
 
-<img src="docs/screenshots/gui-game-menu.png" width="768" alt="The ZSNES GAME menu over Chrono Trigger, paused">
+<img src="tests/golden/library_details.png" width="768" alt="The retroZ library with generated sample games">
 
 </div>
 
-retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel: the 256×224 menu bar, the 5×5 font, the windows, the mouse pointer, the snow and the palette effects. Emulation inside retroZ is done by [libretro](https://www.libretro.com/) cores. The GUI code is a port of ZSNES's own assembly and C, with data tables extracted from its source and checked against it with golden images.
+The Classic menus draw ZSNES's windows, bitmap font, mouse pointer and effects on a 256×224 canvas. CI checks the menus against golden images. [libretro](https://www.libretro.com/) cores provide emulation.
 
-> **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
+retroZ opens to the library. Browse games by console, add favourites, and show pictures and videos found by [Skyscraper](https://github.com/Gemba/skyscraper). Opening a game file directly skips the library scan. Choose **Classic menus** in the library or pause menu, or set `[gui] frontend=zsnes` in `retroz.cfg` to start with them.
 
-> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS support savestates, rewind, cheats, fast-forward and video filters. The DS touchscreen works with the mouse. Sega 8- and 16-bit systems, PC Engine and SuperGrafx, Neo Geo Pocket, WonderSwan, Virtual Boy and the Atari systems also support savestates and rewind. PlayStation and Nintendo 64 have been tested with OpenGL in their bundled cores. Saturn supports disc playlists and per-game backup memory, and Dreamcast uses Flycast with per-game VMUs. FinalBurn Neo supports arcade ZIPs and vertical video. See the [roadmap](#roadmap).
 
 ## Contents
 
@@ -44,19 +43,13 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 
 ## Screenshots
 
-These were captured from the running app: the Linux AppImage with its bundled Snes9x core playing Chrono Trigger, and melonDS DS playing GoldenEye 007.
+The library image above uses generated fixtures. The Classic menus below are drawn over
+`loop.sfc`, an original test ROM from [the test ROM generator](tools/make-test-roms.py),
+running through Snes9x.
 
-| | |
+| Classic menus | Shader preset control |
 |---|---|
-| <img src="docs/screenshots/load-game.png" width="400" alt="LOAD GAME window"><br>**LOAD GAME.** Started without a ROM, retroZ opens ZSNES's file loader. Typing jumps to the first matching name; this folder has 11,337 files. | <img src="docs/screenshots/title.png" width="400" alt="Chrono Trigger title screen"><br>**In game.** The game fills a 4:3 viewport; Esc pauses it and opens the GUI. |
-| <img src="docs/screenshots/gui-config-menu.png" width="400" alt="CONFIG menu"><br>**CONFIG menu.** Every ZSNES menu, plus retroZ's CORE OPTS and BIOS. Mouse, keyboard letters and the gamepad all work. | <img src="docs/screenshots/video-modes.png" width="400" alt="VIDEO CONFIG modes tab"><br>**VIDEO → MODES.** Native 1×–6× windows and two fullscreen modes, with ZSNES's legend. |
-| <img src="docs/screenshots/video-filters.png" width="400" alt="VIDEO CONFIG filters tab"><br>**VIDEO → FILTERS.** 2xSaI, Super Eagle, Super 2xSaI, HQ2x–4x, NTSC, scanlines, grayscale, bilinear. | <img src="docs/screenshots/ntsc.png" width="400" alt="NTSC filter in game"><br>**NTSC filter.** Shay Green's snes_ntsc, as in ZSNES, running as a GLSL shader. |
-| <img src="docs/screenshots/input.png" width="400" alt="INPUT DEVICE window"><br>**INPUT.** Five players, keyboard or gamepad, turbo and diagonal keys, per-game bindings. | <img src="docs/screenshots/core-options.png" width="400" alt="CORE OPTIONS window"><br>**CORE OPTIONS.** The core's own settings, with descriptions, in ZSNES style. |
-| <img src="docs/screenshots/cheat-search.png" width="400" alt="CHEAT SEARCH window"><br>**CHEAT SEARCH.** ZSNES's exact and comparative RAM search; results become cheats. | <img src="docs/screenshots/slot-picker.png" width="400" alt="Savestate slot picker"><br>**F3 slot picker.** 100 savestate slots with thumbnails, drawn in ZSNES's 8×8 game font. |
-| <img src="docs/screenshots/reset-confirm.png" width="400" alt="RESET GAME confirmation"><br>**Dialogs.** RESET, state confirmation and the rest behave like ZSNES, keyboard shortcuts included. | <img src="docs/screenshots/about.png" width="400" alt="ABOUT window"><br>**ABOUT.** Shows the version, the running core and its license. |
-| <img src="docs/screenshots/ds-game.png" width="267" alt="GoldenEye 007 on the Nintendo DS, both screens"><br>**Nintendo DS.** Both screens, stacked; click the bottom one with the mouse to touch it. | <img src="docs/screenshots/ds-gui.png" width="400" alt="The GAME menu over a paused DS game"><br>**The GUI over a DS game.** The same menus, over both screens. |
-
-<p align="center"><img src="docs/screenshots/state-saved.png" width="384" alt="STATE 0 SAVED message"><br><em>On-screen messages use ZSNES's font, position and timing: F2 shows "STATE 0 SAVED."</em></p>
+| <img src="docs/screenshots/classic-test-rom.png" width="384" alt="Classic GAME menu over the generated SNES test cartridge"> | <img src="tests/golden/window_video_shader.png" width="384" alt="The shader preset tab in the Classic menus"> |
 
 ## Features
 
@@ -79,6 +72,7 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 - On-screen messages, FPS counter and clock, in ZSNES's fonts and positions.
 - Cheats on every system: Game Genie, Pro Action Replay, GameShark, Action Replay and CodeBreaker codes, checked before they reach the core; ZSNES's RAM cheat search over each system's RAM; RetroArch `.cht` files and ZSNES binary cheat files ([guide](docs/cheats.md)).
 - Snapshots to PNG or BMP.
+- Input movies with chapters, and lossless AVI dumps from a movie or live play.
 
 **Video**
 - ZSNES's filter set as GLSL shaders: 2xSaI, Super Eagle, Super 2xSaI, HQ2x/3x/4x, NTSC, scanlines (25%, 50%, full), grayscale, gamma, bilinear.
@@ -96,46 +90,105 @@ These were captured from the running app: the Linux AppImage with its bundled Sn
 
 ## Systems and cores
 
-retroZ picks a core for each system from the list below, in order, using the first one it finds. The **Linux AppImage bundles the default cores** except where the table calls out a separate installer.
+retroZ picks the first available core in preference order. Development packages can include cores. The tagged packages described in the [packaging guide](docs/packaging.md#core-distribution-decision) require separately installed cores.
 
-| System | File types | Bundled core | Also supported | BIOS |
-|---|---|---|---|---|
-| Super Nintendo | `.sfc` `.smc` `.swc` `.fig` `.bs` `.st` | **snes9x** (Snes9x 1.63) | `bsnes` | none |
-| NES / Famicom | `.nes` `.fds` `.unf` `.unif` | **mesen** (Mesen 0.9.9) | `fceumm` | `disksys.rom` for FDS |
-| Game Boy | `.gb` | **gambatte** | `sameboy` | none |
-| Game Boy Color | `.gbc` `.cgb` | **gambatte** | `sameboy` | none |
-| Game Boy Advance | `.gba` | **mgba** (mGBA 0.11) | | optional `gba_bios.bin` |
-| PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
-| Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
-| Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
-| GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (install separately with `tools/install-dolphin-nightly.py`, or build it with `tools/install-dolphin.py`) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
-| Wii U | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
-| PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
-| Genesis / Mega Drive | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
-| Master System | `.sms` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios_U.sms`, `bios_E.sms` or `bios_J.sms` |
-| Game Gear | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
-| Sega CD / Mega-CD | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
-| Sega 32X | `.32x` (and headered `.bin`) | **picodrive** | — | none |
+| Tier | Meaning |
+|---|---|
+| Supported | A core ships on every release OS, passes CI and meets the real-game checks in [R9](backlog.md#r9--checked-on-real-machines-with-real-games). |
+| Preview | A core is integrated. Distribution or real-game verification is pending. |
+| Add-on | Install a separate core or emulator using the links below. |
 
-Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If a disc image doesn't show which system it is for, retroZ asks, and remembers the answer for that file ([changing it](docs/config.md#games)).
+The proposed Supported systems for 1.0 are NES, SNES, Game Boy and Color, Game Boy Advance, Nintendo DS, Genesis, Master System, Game Gear, Sega CD and 32X. They are labelled Preview while distribution and game checks are pending. PlayStation and Nintendo 64 have their own verification milestone.
 
-Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside a Sega CD or PlayStation cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
+Use **Classic menus → CONFIG → CORES** for cores offered by the package's catalog. GameCube, Wii, PSP and Wii U use the source-checkout installers listed below. Switch, PlayStation 2 and Nintendo 3DS can use a separately installed emulator.
+
+| System | Tier | File types | Default core | Alternate | BIOS |
+|---|---|---|---|---|---|
+| Super Nintendo | Preview | `.sfc` `.smc` `.swc` `.fig` `.bs` `.st` | **snes9x** (Snes9x 1.63) | `bsnes` | none |
+| NES / Famicom | Preview | `.nes` `.fds` `.unf` `.unif` | **mesen** (Mesen 0.9.9) | `fceumm` | `disksys.rom` for FDS |
+| Game Boy | Preview | `.gb` | **gambatte** | `sameboy` | none |
+| Game Boy Color | Preview | `.gbc` `.cgb` | **gambatte** | `sameboy` | none |
+| Game Boy Advance | Preview | `.gba` | **mgba** (mGBA 0.11) |  | optional `gba_bios.bin` |
+| PlayStation | Preview | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
+| Nintendo 64 | Preview | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
+| Nintendo DS | Preview | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
+| GameCube, Wii | Add-on | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (install separately with `tools/install-dolphin-nightly.py`, or build it with `tools/install-dolphin.py`) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
+| Wii U | Add-on | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
+| PlayStation Portable | Add-on | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
+| Genesis / Mega Drive | Preview | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
+| Master System | Preview | `.sms` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios_U.sms`, `bios_E.sms` or `bios_J.sms` |
+| Game Gear | Preview | `.gg` (and headered `.bin`) | **genesis_plus_gx** | — | optional `bios.gg` |
+| Sega CD / Mega-CD | Preview | `.cue` `.chd` `.iso` `.bin` `.m3u` | **genesis_plus_gx** | — | required for the disc's region — `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` |
+| Sega 32X | Preview | `.32x` (and headered `.bin`) | **picodrive** | — | none |
+| Saturn | Preview | `.cue` `.chd` `.iso` `.bin` `.m3u` | **mednafen_saturn** (Beetle Saturn) | `kronos` on Linux and Windows | `sega_101.bin` or `mpr-17933.bin` |
+| Dreamcast | Preview | `.gdi` `.cdi` `.chd` | **flycast** | — | built-in replacement, optional `dc/dc_boot.bin` and `dc/dc_flash.bin` |
+| PlayStation 2 | Add-on | `.iso` `.chd` `.bin` `.zso` `.m3u` | optional LRPS2 (x86-64) or ARMSX2 (ARM64) | installed PCSX2 app | PS2 BIOS |
+| Nintendo 3DS | Add-on | `.3ds` `.cci` `.cxi` `.3dsx` | optional Azahar libretro core | installed Azahar app | game-specific system files |
+| PC Engine / TurboGrafx-16, SuperGrafx | Preview | `.pce` `.sgx` | **mednafen_pce** (Beetle PCE) | — | none |
+| PC Engine CD / TurboGrafx-CD | Preview | `.cue` `.chd` `.iso` | **mednafen_pce** (Beetle PCE) | — | required `syscard3.pce` |
+| Neo Geo Pocket / Color | Preview | `.ngp` `.ngc` | **mednafen_ngp** (Beetle NeoPop) | — | none |
+| WonderSwan / Color | Preview | `.ws` `.wsc` | **mednafen_wswan** (Beetle Cygne) | — | none |
+| Virtual Boy | Preview | `.vb` `.vboy` | **mednafen_vb** (Beetle VB) | — | none |
+| Atari 2600 | Preview | `.a26` | **stella** | — | none |
+| Atari 7800 | Preview | `.a78` and headered `.bin` | **prosystem** | — | optional `7800 BIOS (U).rom` or `7800 BIOS (E).rom` |
+| Atari Lynx | Preview | `.lnx` `.lyx` | **handy** | — | optional `lynxboot.img` |
+| Arcade | Preview | named `.zip` sets | **fbneo** (FinalBurn Neo) | — | board-specific BIOS archives such as `neogeo.zip` |
+| Switch | Add-on | `.nsp` `.xci` | [Install Eden](docs/eden.md) | — | See the Eden setup guide. |
+
+Systems that share a file type are told apart by the disc itself, inside a `.chd` too. If retroZ can read the data track but can't identify the disc, it offers PC Engine CD first in the system chooser and remembers your answer ([changing it](docs/config.md#games)).
+
+Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside their cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
 
 ### Bundled cores and licenses
+
+Development bundles that include Snes9x, Genesis Plus GX and PicoDrive are for non-commercial
+use under those cores' terms. Tagged packages use the [core distribution policy](docs/packaging.md#core-distribution-decision).
 
 The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them. The macOS app has the same cores from libretro's nightly builds, since there are no stable ones for Apple Silicon; `Contents/Resources/core-licenses/CORES.md` in the app names the builds it has.
 
 | Core | License | Source |
 |---|---|---|
+| bsnes | GPL-3.0-or-later | [libretro/bsnes-libretro](https://github.com/libretro/bsnes-libretro) |
 | snes9x | Snes9x license (non-commercial) | [libretro/snes9x](https://github.com/libretro/snes9x) |
 | genesis_plus_gx | Genesis Plus GX license (non-commercial) | [libretro/Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) |
 | picodrive | PicoDrive license (non-commercial) | [libretro/picodrive](https://github.com/libretro/picodrive) |
+| mednafen_pce | GPL-2.0 | [libretro/beetle-pce-libretro](https://github.com/libretro/beetle-pce-libretro) |
+| mednafen_ngp | GPL-2.0 | [libretro/beetle-ngp-libretro](https://github.com/libretro/beetle-ngp-libretro) |
+| mednafen_wswan | GPL-2.0 | [libretro/beetle-wswan-libretro](https://github.com/libretro/beetle-wswan-libretro) |
+| mednafen_vb | GPL-2.0 | [libretro/beetle-vb-libretro](https://github.com/libretro/beetle-vb-libretro) |
+| stella | GPL-2.0 | [libretro/stella](https://github.com/libretro/stella) |
+| prosystem | GPL-2.0 | [libretro/prosystem-libretro](https://github.com/libretro/prosystem-libretro) |
+| handy | Zlib | [libretro/libretro-handy](https://github.com/libretro/libretro-handy) |
 | mesen | GPL-3.0 | [libretro/Mesen](https://github.com/libretro/Mesen) |
 | gambatte | GPL-2.0 | [libretro/gambatte-libretro](https://github.com/libretro/gambatte-libretro) |
 | mgba | MPL-2.0 | [libretro/mgba](https://github.com/libretro/mgba) |
 | swanstation | GPL-3.0 | [libretro/swanstation](https://github.com/libretro/swanstation) |
 | mupen64plus_next | GPL-2.0 | [libretro/mupen64plus-libretro-nx](https://github.com/libretro/mupen64plus-libretro-nx) |
 | melondsds | GPL-3.0 | [JesseTG/melonds-ds](https://github.com/JesseTG/melonds-ds) |
+| fbneo | FinalBurn Neo license (non-commercial) | [finalburnneo/FBNeo](https://github.com/finalburnneo/FBNeo) |
+
+### Arcade controls and vertical games
+
+Open each arcade set under its FBNeo ZIP filename. Bind **Coin**, **Start** and any
+service or test inputs provided by the board in **CONFIG → INPUT**. **CONFIG → CORE
+OPTS** shows DIP switches and the **Diagnostic Input** button combination for the
+loaded board. **CONFIG → VIDEO → FILTERS → ARCADE PORTRAIT WINDOW** resizes the window
+when you open a vertical game. Scanlines and shaders follow the orientation of the game.
+See [BIOS placement and parent sets](docs/packaging.md#bundled-cores).
+
+### SNES add-on cartridges
+
+- Open a Sufami Turbo `.st` game with `STBIOS.bin` in the BIOS folder. While it is
+  loaded, select a second `.st` in **GAME → LOAD** and press **CART B**.
+- Open a Satellaview `.bs` game directly. Put `BS-X.bin` in the BIOS folder for games
+  that need the Satellaview boot ROM.
+- To play a Game Boy game with Super Game Boy borders and palettes, select it in
+  **GAME → LOAD**, check **SUPER GAME BOY**, then load it. retroZ remembers that
+  choice for this game. Put `SGB1.sfc` in the BIOS folder, or choose the Super Game Boy 2
+  boot image in **CORE OPTS** and supply `SGB2.sfc`.
+
+**CONFIG → BIOS** shows these files under Super Nintendo. Each cartridge uses the
+same battery save it uses when played on its own.
 
 ### Where retroZ looks for cores
 
@@ -150,7 +203,7 @@ So a core you install yourself always wins over a bundled one. `--core NAME|PATH
 
 ### Linux (AppImage)
 
-One file, with the six cores above built in. It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch/CachyOS (CI runs it on each of them), and needs no installation and no `libfuse2`.
+One file with bundled cores. It runs on Ubuntu 22.04 and later, Debian 12, Fedora and Arch/CachyOS (CI runs it on each of them), and needs no installation and no `libfuse2`.
 
 ```bash
 curl -LO https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage
@@ -189,13 +242,17 @@ On an Intel Mac, [build from source](#building-from-source).
 
 ### Windows
 
-A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
+The Windows package workflow builds an x64 portable ZIP and a per-user installer. Extract the ZIP
+and run `retroz.exe`. The ZIP keeps your settings and saves in `retroz-data` beside the executable.
+The installer adds retroZ to **Open with** for common game formats and keeps settings in AppData.
+See the [Windows packaging guide](docs/packaging.md#windows-x86-64-zip-and-installer) for building a
+local package or using the separate core downloads.
 
 ## Getting started
 
 ```bash
 retroz                       # opens the library
-retroz "Chrono Trigger.sfc"  # boots straight into the game
+retroz loop.sfc  # opens the test cartridge directly
 ```
 
 1. **Add your games.** Choose **Add folder…** and pick the folder you keep them in. retroZ sorts them by console and leaves the files where they are. A folder for each console, such as `roms/snes`, needs no guessing. Pictures, videos and names that Skyscraper saved next to the games are used, and if you have [Skyscraper installed](docs/config.md#skyscraper), **Settings… → Get pictures and videos…** runs it for you. You can also drop a ROM onto the window.
@@ -251,8 +308,6 @@ retroz [options] [rom]
 Rewind, slow motion, frame advance, snapshots, the FPS counter, the clock, volume, gamma and disc control can all be bound under CONFIG → SAVES, SPEED and MISC → MISC KEYS. Every shortcut and its message is listed in [docs/zsnes-reference/hotkeys.md](docs/zsnes-reference/hotkeys.md); default bindings for each system are in [docs/input.md](docs/input.md).
 
 ## Video filters and display
-
-<img src="docs/screenshots/filters.png" alt="The same frame of Chrono Trigger with no filter, 2xSaI, HQ4x, NTSC and 50% scanlines">
 
 All of ZSNES's filters are reimplemented as GLSL 3.30 shaders (4.10 on macOS) that run on the native game image before it is scaled to the window:
 
@@ -661,4 +716,4 @@ The full plan, with every story and its acceptance criteria, is in [plan.md](pla
 
 retroZ's own code is GPL-2.0-or-later. The ZSNES-derived GUI code in `src/gui/` and the data in `assets/zsnes/` are GPL-2.0-only, like ZSNES, so retroZ as built is distributed under the GPL version 2. See [LICENSE](LICENSE). Bundled cores keep their own licenses, listed [above](#bundled-cores-and-licenses) and shipped inside the AppImage.
 
-retroZ does not include or download any games. Screenshots show Chrono Trigger (© 1995 Square) and GoldenEye 007 (© 2010 Activision) for illustration.
+The screenshots use generated game and artwork fixtures. Add your own games and BIOS files to play.

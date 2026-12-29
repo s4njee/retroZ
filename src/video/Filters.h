@@ -29,7 +29,7 @@ struct FilterResult {
 // use exact texels (nearest input and output); the Presenter chooses the final sampler.
 class FilterPipeline {
 public:
-    FilterPipeline();
+    explicit FilterPipeline(bool initialize = true);
     ~FilterPipeline();
     FilterPipeline(const FilterPipeline&) = delete;
     FilterPipeline& operator=(const FilterPipeline&) = delete;

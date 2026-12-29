@@ -1,0 +1,70 @@
+name: Flatpak
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/flatpak.yml'
+      - 'packaging/flatpak/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'cores.lock.json'
+      - 'tools/fetch-cores.py'
+      - 'tools/make-test-roms.py'
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flatpak and its SDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y flatpak flatpak-builder elfutils 7zip xvfb xauth openbox x11-utils
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --no-related -y flathub org.freedesktop.Platform//25.08 \
+            org.freedesktop.Platform.GL.default//25.08 org.freedesktop.Sdk//25.08
+      - uses: actions/cache@v4
+        with:
+          path: build/flatpak/cache
+          key: flatpak-cores-${{ hashFiles('cores.lock.json') }}
+      - name: Build and install the app and core extension
+        run: |
+          python3 tools/fetch-cores.py --platform linux-x86_64 --cache build/flatpak/cache \
+            --out build/flatpak/cores --licenses build/flatpak/core-licenses
+          flatpak-builder --user --install --force-clean --disable-rofiles-fuse \
+            --state-dir=build/flatpak/state --repo=build/flatpak/repo \
+            build/flatpak/app packaging/flatpak/io.github.s4njee.retroz.yml
+          flatpak-builder --user --install --force-clean --disable-rofiles-fuse \
+            --state-dir=build/flatpak/state --repo=build/flatpak/repo \
+            build/flatpak/extension packaging/flatpak/io.github.s4njee.retroz.Cores.yml
+          python3 tools/audit-package.py build/flatpak/app/files --core-free
+          python3 tools/audit-package.py build/flatpak/extension/files
+      - name: Boot a game from the core extension and open the GUI
+        run: |
+          python3 tools/make-test-roms.py build/flatpak/roms
+          xvfb-run -a -s '-screen 0 1280x800x24' flatpak run --filesystem="$PWD/build/flatpak/roms:ro" \
+            io.github.s4njee.retroz --headless --verbose --frames 120 "$PWD/build/flatpak/roms/loop.sfc" \
+            > build/flatpak/smoke.log 2>&1
+          grep -F '/app/lib/retroz/cores/snes9x_libretro.so' build/flatpak/smoke.log
+          xvfb-run -a -s '-screen 0 1280x800x24' bash -euc '
+            openbox &
+            wm=$!
+            trap "kill $wm" EXIT
+            for attempt in {1..50}; do
+              if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; then break; fi
+              sleep 0.1
+            done
+            flatpak run io.github.s4njee.retroz --game-mode --verbose --frames 60
+          ' > build/flatpak/game-mode.log 2>&1
+          grep -F 'Game Mode: 1280x800, fullscreen true, integer scale true' build/flatpak/game-mode.log
+      - name: Export bundles
+        run: |
+          flatpak build-bundle build/flatpak/repo build/flatpak/retroZ-x86_64.flatpak io.github.s4njee.retroz stable
+          flatpak build-bundle --runtime build/flatpak/repo build/flatpak/retroZ-cores-x86_64.flatpak io.github.s4njee.retroz.Cores stable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-x86_64
+          path: build/flatpak/*.flatpak

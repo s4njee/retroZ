@@ -9,7 +9,8 @@
 #include <glad/gl.h>
 
 #define LIBRA_RUNTIME_OPENGL
-#include <librashader.h>
+#include "video/VulkanPost.h"
+#include "video/VulkanShaderContext.h"
 
 #include <algorithm>
 #include <cmath>
@@ -138,7 +139,7 @@ void normalizeDrawState() {
 } // namespace
 
 struct ShaderPreset::Runtime {
-    explicit Runtime(const fs::path& dir) : dataDir(dir) {}
+    explicit Runtime(const fs::path& dir, bool useVulkan) : dataDir(dir), vulkan(useVulkan) {}
     ~Runtime() {
         clear();
         if (library) SDL_UnloadObject(library);
@@ -172,13 +173,18 @@ struct ShaderPreset::Runtime {
                bind(getPresetParam, "libra_preset_get_param") &&
                bind(getParams, "libra_preset_get_runtime_params") &&
                bind(freeParams, "libra_preset_free_runtime_params") &&
-               bind(createChain, "libra_gl_filter_chain_create") &&
-               bind(freeChain, "libra_gl_filter_chain_free") &&
-               bind(getParam, "libra_gl_filter_chain_get_param") &&
-               bind(setParam, "libra_gl_filter_chain_set_param") &&
-               bind(frame, "libra_gl_filter_chain_frame") &&
                bind(writeError, "libra_error_write") &&
-               bind(freeString, "libra_error_free_string") && bind(freeError, "libra_error_free");
+               bind(freeString, "libra_error_free_string") && bind(freeError, "libra_error_free") &&
+               (vulkan ? bind(createVk, "libra_vk_filter_chain_create") &&
+                             bind(freeVk, "libra_vk_filter_chain_free") &&
+                             bind(getVk, "libra_vk_filter_chain_get_param") &&
+                             bind(setVk, "libra_vk_filter_chain_set_param") &&
+                             bind(frameVk, "libra_vk_filter_chain_frame")
+                       : bind(createChain, "libra_gl_filter_chain_create") &&
+                             bind(freeChain, "libra_gl_filter_chain_free") &&
+                             bind(getParam, "libra_gl_filter_chain_get_param") &&
+                             bind(setParam, "libra_gl_filter_chain_set_param") &&
+                             bind(frame, "libra_gl_filter_chain_frame"));
     }
 
     std::string consume(libra_error_t err) const {
@@ -196,9 +202,20 @@ struct ShaderPreset::Runtime {
             consume(freeChain(&chain));
             chain = nullptr;
         }
+        if (vkChain) {
+            consume(freeVk(&vkChain));
+            vkChain = nullptr;
+        }
     }
 
     fs::path dataDir;
+    bool vulkan;
+    libra_vk_filter_chain_t vkChain = nullptr;
+    PFN_libra_vk_filter_chain_create createVk = nullptr;
+    PFN_libra_vk_filter_chain_free freeVk = nullptr;
+    PFN_libra_vk_filter_chain_get_param getVk = nullptr;
+    PFN_libra_vk_filter_chain_set_param setVk = nullptr;
+    PFN_libra_vk_filter_chain_frame frameVk = nullptr;
     SDL_SharedObject* library = nullptr;
     libra_gl_filter_chain_t chain = nullptr;
     PFN_libra_preset_create createPreset = nullptr;
@@ -216,8 +233,8 @@ struct ShaderPreset::Runtime {
     PFN_libra_error_free freeError = nullptr;
 };
 
-ShaderPreset::ShaderPreset(const fs::path& dataDir)
-    : runtime_(std::make_unique<Runtime>(dataDir)) {}
+ShaderPreset::ShaderPreset(const fs::path& dataDir, VulkanPost* post)
+    : runtime_(std::make_unique<Runtime>(dataDir, post != nullptr)), post_(post) {}
 
 ShaderPreset::~ShaderPreset() {
     if (readFbo_) glDeleteFramebuffers(1, &readFbo_);
@@ -226,7 +243,7 @@ ShaderPreset::~ShaderPreset() {
     if (cropped_) glDeleteTextures(1, &cropped_);
 }
 
-bool ShaderPreset::active() const { return runtime_->chain != nullptr; }
+bool ShaderPreset::active() const { return runtime_->chain || runtime_->vkChain; }
 
 void ShaderPreset::resetStream() {
     dirty_ = resetHistory_ = true;
@@ -238,10 +255,14 @@ std::string ShaderPreset::load(const fs::path& path, const fs::path& overlay) {
     r.clear();
     params_.clear();
     hasFrame_ = false;
+    vkOutput_ = {};
     resetStream();
     if (path.empty()) return {};
     if (file::extensionLower(path) != "slangp") return "Expected a .slangp preset";
-    if (!r.open()) return "librashader 0.12 OpenGL runtime not found";
+    if (post_ && !post_->shaderContext()) return "Vulkan shaders are unavailable";
+    if (!r.open())
+        return post_ ? "librashader 0.12 Vulkan runtime not found"
+                     : "librashader 0.12 OpenGL runtime not found";
 
     libra_shader_preset_t preset = nullptr;
     if (auto err = r.consume(r.createPreset(platform::pathToUtf8(path).c_str(), &preset));
@@ -271,19 +292,28 @@ std::string ShaderPreset::load(const fs::path& path, const fs::path& overlay) {
             return err;
     }
 
-    GLint major = 3, minor = 3;
-    glGetIntegerv(GL_MAJOR_VERSION, &major);
-    glGetIntegerv(GL_MINOR_VERSION, &minor);
-    const filter_chain_gl_opt_t options{LIBRASHADER_CURRENT_VERSION,
-                                        static_cast<std::uint16_t>(major * 100 + minor * 10), false,
-                                        false, false};
-    // createChain consumes the preset, even on failure.
-    auto error = r.consume(r.createChain(&preset, loadGl, &options, &r.chain));
-    normalizeDrawState();
+    // Chain creation consumes the preset, even on failure.
+    std::string error;
+    if (post_) {
+        const filter_chain_vk_opt_t options{LIBRASHADER_CURRENT_VERSION, 1, false, false, false};
+        error =
+            r.consume(r.createVk(&preset, post_->shaderContext()->device, &options, &r.vkChain));
+    } else {
+        GLint major = 3, minor = 3;
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+        const filter_chain_gl_opt_t options{LIBRASHADER_CURRENT_VERSION,
+                                            static_cast<std::uint16_t>(major * 100 + minor * 10),
+                                            false, false, false};
+        error = r.consume(r.createChain(&preset, loadGl, &options, &r.chain));
+        normalizeDrawState();
+    }
     if (!error.empty()) return error;
 
     for (auto& p : parameters) {
-        if (auto err = r.consume(r.getParam(&r.chain, p.id.c_str(), &p.value)); !err.empty()) {
+        if (auto err = r.consume(post_ ? r.getVk(&r.vkChain, p.id.c_str(), &p.value)
+                                       : r.getParam(&r.chain, p.id.c_str(), &p.value));
+            !err.empty()) {
             r.clear();
             return err;
         }
@@ -299,7 +329,8 @@ std::string ShaderPreset::setParameter(std::size_t index, float value) {
     value = std::clamp(value, p.minimum, p.maximum);
     if (p.value == value) return {};
     auto& r = *runtime_;
-    auto err = r.consume(r.setParam(&r.chain, p.id.c_str(), value));
+    auto err = r.consume(post_ ? r.setVk(&r.vkChain, p.id.c_str(), value)
+                               : r.setParam(&r.chain, p.id.c_str(), value));
     if (err.empty()) {
         p.value = value;
         dirty_ = true;
@@ -310,7 +341,7 @@ std::string ShaderPreset::setParameter(std::size_t index, float value) {
 TextureView ShaderPreset::render(TextureView input, int width, int height, std::size_t frame,
                                  float fps, bool paused, std::string& error) {
     error.clear();
-    if (!active() || !input.valid() || width <= 0 || height <= 0) return {};
+    if (!runtime_->chain || !input.valid() || width <= 0 || height <= 0) return {};
     if (!dirty_ && lastInput_ == input && lastFrame_ == frame &&
         (paused || (output_.width == width && output_.height == height)))
         return output_;
@@ -384,7 +415,50 @@ TextureView ShaderPreset::render(TextureView input, int width, int height, std::
     return output_;
 }
 
+const Frame& ShaderPreset::render(const Frame& input, int width, int height, std::size_t frame,
+                                  float fps, bool paused, std::string& error) {
+    error.clear();
+    if (!runtime_->vkChain || input.pixels.empty() || width <= 0 || height <= 0) {
+        vkOutput_ = {};
+        return vkOutput_;
+    }
+    const auto w = static_cast<unsigned>(width), h = static_cast<unsigned>(height);
+    if (!dirty_ && lastFrame_ == frame &&
+        (paused || (vkOutput_.width == w && vkOutput_.height == h)))
+        return vkOutput_;
+
+    frame_vk_opt_t options{};
+    options.version = LIBRASHADER_CURRENT_VERSION;
+    options.clear_history = resetHistory_ && hasFrame_;
+    options.frame_direction = frame < lastFrame_ && !resetHistory_ ? -1 : 1;
+    options.total_subframes = options.current_subframe = 1;
+    options.frames_per_second = fps;
+    if (fps > 0.0f && fps <= 1000.0f)
+        options.frametime_delta = static_cast<unsigned>(std::lround(1000.0f / fps));
+    options.brightness_nits = 200.0f;
+    auto& r = *runtime_;
+    VulkanShaderContext context;
+    context.record = [&](VkCommandBuffer command, libra_image_vk_t in, libra_image_vk_t out) {
+        error =
+            r.consume(r.frameVk(&r.vkChain, command, frame, in, out, nullptr, nullptr, &options));
+        return error.empty();
+    };
+    vkOutput_ = post_->shader(input, w, h, context);
+    if (vkOutput_.pixels.empty()) {
+        if (error.empty()) error = "Could not render the Vulkan shader";
+        r.clear();
+        params_.clear();
+        return vkOutput_;
+    }
+    dirty_ = resetHistory_ = false;
+    hasFrame_ = true;
+    lastFrame_ = frame;
+    ++vkRevision_;
+    return vkOutput_;
+}
+
 Frame ShaderPreset::readOutput() const {
+    if (post_) return active() && !dirty_ ? vkOutput_ : Frame{};
     if (!active() || dirty_ || !output_.valid()) return {};
     Frame out;
     out.width = static_cast<unsigned>(output_.width);

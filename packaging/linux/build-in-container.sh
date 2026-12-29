@@ -22,19 +22,26 @@ set -euo pipefail
 
 OUT=$(realpath -m "${1:?usage: build-in-container.sh OUT_DIR}")
 SRC=$(realpath "$(dirname "$0")/../..")
-NAME="${APPIMAGE_NAME:-retroZ-x86_64.AppImage}"
+arch=$(uname -m)
+case "$arch" in
+    x86_64) core_platform=linux-x86_64; catalog_args=(--catalog "$OUT/catalog") ;;
+    aarch64) core_platform=linux-arm64; catalog_args=() ;;
+    *) echo "Unsupported Linux architecture: $arch" >&2; exit 2 ;;
+esac
+NAME="${APPIMAGE_NAME:-retroZ-$arch.AppImage}"
 mkdir -p "$OUT"
 
 if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends \
-        ca-certificates curl git python3 python3-pip software-properties-common gpg-agent \
-        ninja-build pkg-config p7zip-full squashfs-tools file xvfb xauth libgl1-mesa-dri \
+        ca-certificates curl git openssl python3 python3-pip software-properties-common gpg-agent \
+        make ninja-build pkg-config p7zip-full squashfs-tools file xvfb xauth libgl1-mesa-dri \
         libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev \
         libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
-        libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
-        libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev >/dev/null
+        libcurl4-openssl-dev libssl-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev \
+        libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
+        zlib1g-dev libpng-dev libpcap-dev libglib2.0-dev >/dev/null
     # GCC 13 for C++20 <format>; Ubuntu 22.04 ships GCC 11/12. libstdc++ is linked statically.
     add-apt-repository -y ppa:ubuntu-toolchain-r/test >/dev/null
     apt-get install -y -qq --no-install-recommends g++-13 >/dev/null
@@ -50,8 +57,16 @@ if [[ "${SKIP_DEPS:-0}" != 1 ]]; then
 fi
 
 cd "$SRC"
+CC=gcc-13 CXX=g++-13 python3 tools/fetch-cores.py --platform "$core_platform" --cache "$OUT/cache" \
+    --out "$OUT/cores" --licenses "$OUT/core-licenses" "${catalog_args[@]}"
+catalog_key=""
+if [[ "${#catalog_args[@]}" -ne 0 ]]; then
+    export RETROZ_CORE_CATALOG_DIR="$OUT/catalog"
+    catalog_key="$OUT/catalog/public.der"
+fi
 cmake --preset linux-package -B "$OUT/build" \
-    -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DRETROZ_WARNINGS_AS_ERRORS=ON
+    -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DRETROZ_WARNINGS_AS_ERRORS=ON \
+    -DRETROZ_CORE_CATALOG_KEY="$catalog_key"
 cmake --build "$OUT/build"
 xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir "$OUT/build" --output-on-failure
 
@@ -59,11 +74,17 @@ echo "--- retroz needs:"
 objdump -p "$OUT/build/retroz" | awk '/NEEDED/ {print "    " $2}'
 echo "    glibc $(objdump -T "$OUT/build/retroz" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
 
-python3 tools/fetch-cores.py --platform linux-x86_64 --cache "$OUT/cache" \
-    --out "$OUT/cores" --licenses "$OUT/core-licenses"
 # Cheat codes and RAM cheats against the bundled cores (tests/unit/test_core_cheats.cpp).
 python3 tools/make-test-roms.py "$OUT/test-roms"
+if [[ "$arch" == aarch64 ]]; then
+    # This core option is defined only when melonDS DS was compiled with its JIT.
+    # The DS smoke ROM runs with that option's default (enabled) in a fresh profile.
+    grep -aqF 'melonds_jit_enable' "$OUT/cores/melondsds_libretro.so"
+fi
 RETROZ_CORES_DIR="$OUT/cores" RETROZ_SEGA_TEST_ROMS="$OUT/test-roms" \
+    RETROZ_PCE_TEST_ROMS="$OUT/test-roms" RETROZ_CLASSIC_TEST_ROMS="$OUT/test-roms" \
+    RETROZ_SNES_ADDON_TEST_ROMS="$OUT/test-roms" RETROZ_SATURN_TEST_ROMS="$OUT/test-roms" \
+    RETROZ_MOVIE_TEST_ROMS="$OUT/test-roms" \
     "$OUT/build/tests/retroz_tests" -tc='bundled cores*'
 if [[ "${WITH_SHADER_RUNTIME:-0}" == 1 ]]; then
     if ! command -v cargo >/dev/null; then
@@ -88,7 +109,8 @@ if [[ "${WITH_VIDEO_RUNTIME:-0}" == 1 ]]; then
     RETROZ_VIDEO_LIBRARY="$RETROZ_VIDEO_RUNTIME" "$OUT/build/tests/retroz_tests" -tc='retroz-video*'
 fi
 packaging/linux/build-appimage.sh "$OUT/build" "$OUT/cores" "$OUT/core-licenses" "$OUT/$NAME"
-RETROZ_SMOKE_SHADER="${WITH_SHADER_RUNTIME:-0}" RETROZ_SMOKE_VIDEO="${WITH_VIDEO_RUNTIME:-0}" \
+RETROZ_SMOKE_CORES=$((1 - ${SKIP_BUNDLED_CORES:-0})) \
+    RETROZ_SMOKE_SHADER="${WITH_SHADER_RUNTIME:-0}" RETROZ_SMOKE_VIDEO="${WITH_VIDEO_RUNTIME:-0}" \
     xvfb-run -a -s "-screen 0 1280x1024x24" packaging/linux/smoke-test.sh "$OUT/$NAME"
 
 if [[ "${WITH_DOLPHIN:-0}" == 1 ]]; then

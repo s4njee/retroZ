@@ -15,6 +15,13 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS version" FORCE)
 endif()
 
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
+
 option(RETROZ_BUILD_TESTS "Build the unit test suite" ON)
 option(RETROZ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(RETROZ_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" OFF)
@@ -85,11 +92,15 @@ add_library(retroz_lib STATIC
     src/emu/ContentInfo.cpp
     src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
+    src/emu/CoreCatalog.cpp
     src/emu/Microphone.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
+    src/emu/Rollback.cpp
     src/emu/SaveState.cpp
     src/emu/Snapshot.cpp
+    src/emu/Movie.cpp
+    src/emu/Netplay.cpp
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
@@ -114,10 +125,13 @@ add_library(retroz_lib STATIC
     src/gui/ZsnesTheme.cpp
     src/gui/screens/CheatScreens.cpp
     src/gui/screens/ConfigScreens.cpp
+    src/gui/screens/CoresScreen.cpp
     src/gui/screens/FileList.cpp
     src/gui/screens/DevicesScreen.cpp
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
+    src/gui/screens/MovieScreen.cpp
+    src/gui/screens/NetplayScreen.cpp
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
     src/gui/screens/StateScreens.cpp
@@ -144,7 +158,10 @@ add_library(retroz_lib STATIC
     src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
-    src/platform/Eden.cpp
+    src/platform/ExternalLauncher.cpp
+    src/platform/Https.cpp
+    src/platform/Signatures.cpp
+    src/platform/UdpPeer.cpp
     src/platform/Platform.cpp
     src/platform/Program.cpp
     src/platform/SharedSurface.cpp
@@ -157,6 +174,7 @@ add_library(retroz_lib STATIC
     src/util/Md5.cpp
     src/util/Png.cpp
     src/video/Filters.cpp
+    src/video/AviWriter.cpp
     src/video/Frame.cpp
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp
@@ -165,6 +183,8 @@ add_library(retroz_lib STATIC
     src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
     src/video/VulkanCore.cpp
+    src/video/VulkanPost.cpp
+    src/video/VulkanPresenter.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -176,6 +196,19 @@ target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
 if(APPLE)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsMac.mm)
+    set_source_files_properties(src/platform/HttpsMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(retroz_lib PRIVATE "-framework Foundation" "-framework Security")
+elseif(WIN32)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsWin.cpp)
+    target_link_libraries(retroz_lib PRIVATE winhttp bcrypt crypt32 ws2_32)
+else()
+    find_package(CURL 7.66 REQUIRED)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsCurl.cpp)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(retroz_lib PRIVATE CURL::libcurl OpenSSL::Crypto)
+endif()
+if(APPLE)
     target_link_libraries(retroz_lib PRIVATE objc) # Platform.cpp asks AppKit about motion
     # SharedSurface.cpp passes pictures from Vulkan to OpenGL
     target_link_libraries(retroz_lib PRIVATE "-framework CoreFoundation" "-framework IOSurface"
@@ -183,6 +216,14 @@ if(APPLE)
 endif()
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
 target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
+set(RETROZ_CORE_CATALOG_KEY "" CACHE FILEPATH "Trusted DER public key of the release core list")
+set(RETROZ_CORE_CATALOG_KEY_BYTES "")
+if(RETROZ_CORE_CATALOG_KEY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RETROZ_CORE_CATALOG_KEY}")
+    file(READ "${RETROZ_CORE_CATALOG_KEY}" catalog_key_hex HEX LIMIT 4096)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "\\\\x\\1" RETROZ_CORE_CATALOG_KEY_BYTES "${catalog_key_hex}")
+endif()
+configure_file(cmake/CoreCatalogKey.h.in generated/CoreCatalogKey.h @ONLY)
 # The themes' pixels must not depend on whether the compiler fuses multiply-adds (ARM does by
 # default), so their golden images match on every platform. MSVC doesn't contract by default.
 if(NOT MSVC)

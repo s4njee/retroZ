@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace retroz {
 
@@ -34,7 +35,8 @@ private:
     // Returns an error message, empty on success.
     // `extraCoreDir` (SETUP PATHS > CORES) is searched first.
     std::string resolveCore(const emu::ContentSelection& selection, std::filesystem::path& core,
-                            const std::filesystem::path& extraCoreDir) const;
+                            const std::filesystem::path& extraCoreDir,
+                            std::string_view preferredCore = {}) const;
 
     Options options_;
     std::filesystem::path dataDir_;

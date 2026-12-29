@@ -324,3 +324,14 @@ TEST_CASE("render produces a 256x224 frame") {
     CHECK(g.frame().height == 224);
     CHECK(g.frame().pixels.size() == 256u * 224u);
 }
+
+TEST_CASE("CONFIG CORES opens after BIOS") {
+    GuiHarness h;
+    auto& g = h.g;
+    g.open(nullptr, false);
+    g.key(GuiKey::Character, 'c');
+    REQUIRE(g.openMenu() == MenuId::Config);
+    for (int i = 0; i < 11; ++i) g.key(GuiKey::Down);
+    g.key(GuiKey::Enter);
+    CHECK(g.isOpen(WindowId::Cores));
+}

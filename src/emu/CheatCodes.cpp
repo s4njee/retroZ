@@ -163,6 +163,19 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
     case SystemId::Sega32X: return sega16BitCode(toks);
     case SystemId::MasterSystem:
     case SystemId::GameGear: single = sega8BitPart; break;
+    case SystemId::PCE:
+    case SystemId::NGP:
+    case SystemId::WonderSwan:
+    case SystemId::VirtualBoy:
+    case SystemId::Atari2600:
+    case SystemId::Atari7800:
+    case SystemId::Lynx:
+    case SystemId::PCECD: return std::nullopt; // libretro cheat callbacks are stubs
+    case SystemId::Saturn:
+    case SystemId::Dreamcast:
+    case SystemId::PS2:
+    case SystemId::N3DS:
+    case SystemId::Arcade: return std::nullopt;
     case SystemId::PSP:                       // PPSSPP reads its own CWCheat files.
     case SystemId::WiiU: return std::nullopt; // Cemu has graphic packs instead.
     case SystemId::SNES: single = snesPart; break;
@@ -236,6 +249,19 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     case SystemId::Sega32X:
     case SystemId::MasterSystem:
     case SystemId::GameGear: return "GAME GENIE AND PAR";
+    case SystemId::PCE:
+    case SystemId::NGP:
+    case SystemId::WonderSwan:
+    case SystemId::VirtualBoy:
+    case SystemId::Atari2600:
+    case SystemId::Atari7800:
+    case SystemId::Lynx:
+    case SystemId::PCECD: return "USE RAM CHEATS";
+    case SystemId::Saturn:
+    case SystemId::Dreamcast:
+    case SystemId::N3DS: return "CHEAT CODES UNAVAILABLE";
+    case SystemId::Arcade: return "USE FBNEO CHEAT FILES";
+    case SystemId::PS2: return "USE THE CORE'S PNACH FILES";
     case SystemId::PSP: return "USE PPSSPP CWCHEAT FILES";
     case SystemId::WiiU: return "USE CEMU GRAPHIC PACKS";
     case SystemId::SNES: return "GAME GENIE AND PAR";

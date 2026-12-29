@@ -107,6 +107,19 @@ std::string_view setKeysName(Control control) {
     return {};
 }
 
+bool usesPcEnginePad(const Gui& gui) {
+    const auto system = gui.gameInfo().systemId;
+    return system == systems::SystemId::PCE || system == systems::SystemId::PCECD;
+}
+
+bool usesClassicPad(const Gui& gui) {
+    using systems::SystemId;
+    const auto system = gui.gameInfo().systemId;
+    return system == SystemId::NGP || system == SystemId::WonderSwan ||
+           system == SystemId::VirtualBoy || system == SystemId::Atari2600 ||
+           system == SystemId::Atari7800 || system == SystemId::Lynx;
+}
+
 std::string_view descriptor(Gui& gui, unsigned player, Control control) {
     if (isStickControl(control)) {
         const bool vertical =
@@ -116,6 +129,19 @@ std::string_view descriptor(Gui& gui, unsigned player, Control control) {
                                                : RETRO_DEVICE_ID_ANALOG_X);
     }
     const int button = input::retroButtonForControl(control);
+    if (usesPcEnginePad(gui)) {
+        switch (button) {
+        case RETRO_DEVICE_ID_JOYPAD_A: return "I";
+        case RETRO_DEVICE_ID_JOYPAD_B: return "II";
+        case RETRO_DEVICE_ID_JOYPAD_Y: return "III";
+        case RETRO_DEVICE_ID_JOYPAD_X: return "IV";
+        case RETRO_DEVICE_ID_JOYPAD_L: return "V";
+        case RETRO_DEVICE_ID_JOYPAD_R: return "VI";
+        case RETRO_DEVICE_ID_JOYPAD_START: return "RUN";
+        case RETRO_DEVICE_ID_JOYPAD_L2: return "MODE";
+        default: break;
+        }
+    }
     if (const auto system = gui.gameInfo().systemId) {
         if (*system == systems::SystemId::MasterSystem || *system == systems::SystemId::GameGear) {
             switch (button) {
@@ -140,8 +166,25 @@ std::string_view descriptor(Gui& gui, unsigned player, Control control) {
             }
         }
     }
-    return button < 0 ? std::string_view{}
-                      : gui.host().inputLabel(player, static_cast<unsigned>(button));
+    if (button < 0) return {};
+    const auto label = gui.host().inputLabel(player, static_cast<unsigned>(button));
+    if (!usesClassicPad(gui)) return label;
+    // Short forms for labels that don't fit in the ZSNES binding grid.
+    if (label.starts_with("Rotate screen")) return "ROTATE";
+    if (label == "Option 1") return "O1";
+    if (label == "Option 2") return "O2";
+    if (label == "Console Reset") return "RST";
+    if (label == "Console Select") return "SELECT";
+    if (label == "Console Pause") return "PAUSE";
+    if (label == "Y Cursor Left") return "YL";
+    if (label == "Y Cursor Right") return "YR";
+    if (label == "Y Cursor Up") return "YU";
+    if (label == "Y Cursor Down") return "YD";
+    if (label == "Right D-Pad Left") return "RL";
+    if (label == "Right D-Pad Right") return "RR";
+    if (label == "Right D-Pad Up") return "RU";
+    if (label == "Right D-Pad Down") return "RD";
+    return label;
 }
 
 // Whether the core names any of the RetroPad's buttons for this player.
@@ -159,6 +202,8 @@ bool showsControl(Gui& gui, unsigned player, Control control) {
         return !gui.gameLoaded() || !descriptor(gui, player, control).empty() ||
                !describesInput(gui, player);
     }
+    if (usesClassicPad(gui) && describesInput(gui, player))
+        return !descriptor(gui, player, control).empty();
     const auto system = gui.gameInfo().systemId;
     if (system == SystemId::MasterSystem || system == SystemId::GameGear) {
         switch (input::retroButtonForControl(control)) {
@@ -255,14 +300,20 @@ void InputScreen::draw(Gui& gui, Painter& p) {
     p.textYellow(6, 83, "CURRENT:");
     p.textYellow(6, 94, "KEYS:");
     const auto port = static_cast<unsigned>(tab_);
+    const bool wideLabels = usesPcEnginePad(gui) || usesClassicPad(gui);
+    const bool stella = gui.gameInfo().systemId == systems::SystemId::Atari2600;
+    const std::size_t faceLabelWidth = stella ? 4 : wideLabels ? 3 : 1;
     constexpr std::array<std::string_view, 6> kDirections{"    UP", "  DOWN", "  LEFT",
                                                           " RIGHT", " START", "SELECT"};
     constexpr std::array<std::string_view, 6> kFaceButtons{"A", "B", "X", "Y", "L", "R"};
     for (std::size_t i = 0; i < kDirections.size(); ++i) {
         const int y = 104 + 10 * static_cast<int>(i);
         drawBindingLabel(gui, p, port, kBoxes[i].control, 6, y, kDirections[i], 6);
-        drawBindingLabel(gui, p, port, kBoxes[i + kDirections.size()].control, 76, y,
-                         kFaceButtons[i], 1);
+        drawBindingLabel(gui, p, port, kBoxes[i + kDirections.size()].control,
+                         stella       ? 58
+                         : wideLabels ? 64
+                                      : 76,
+                         y, kFaceButtons[i], faceLabelWidth);
     }
     if (more_) {
         p.textYellow(116, 94, "BUTTONS:");
@@ -285,7 +336,11 @@ void InputScreen::draw(Gui& gui, Painter& p) {
         constexpr std::array<std::string_view, 6> kTurboButtons{"X", "Y", "L", "A", "B", "R"};
         for (std::size_t i = 0; i < kTurboButtons.size(); ++i) {
             const KeyBox& box = kBoxes[i + kPadBoxes];
-            drawBindingLabel(gui, p, port, box.control, box.x - 9, box.y + 2, kTurboButtons[i], 1);
+            drawBindingLabel(gui, p, port, box.control,
+                             box.x - (stella       ? 27
+                                      : wideLabels ? 21
+                                                   : 9),
+                             box.y + 2, kTurboButtons[i], faceLabelWidth);
         }
         p.textYellow(113, 134, "DIAGONALS:");
         p.text(153, 144, "UL");

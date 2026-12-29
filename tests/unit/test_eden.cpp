@@ -1,5 +1,5 @@
 #include "TestUtil.h"
-#include "platform/Eden.h"
+#include "platform/ExternalLauncher.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "util/File.h"
@@ -17,6 +17,8 @@ namespace platform = retroz::platform;
 using retroz::test::TempDir;
 
 namespace {
+
+constexpr auto kEden = platform::EmulatorId::Eden;
 
 void makeExecutable(const fs::path& path, const std::string& content) {
     fs::create_directories(path.parent_path());
@@ -49,16 +51,16 @@ TEST_CASE("Eden executable lookup honors settings, the local install, then PATH"
     makeExecutable(configured, "#!/bin/sh\n");
     makeExecutable(local, "#!/bin/sh\n");
     makeExecutable(path, "#!/bin/sh\n");
-    CHECK(platform::findEden(configured, home, search).path == configured);
-    CHECK(platform::findEden({}, home, search).path == local);
+    CHECK(platform::findEmulator(kEden, configured, home, search).path == configured);
+    CHECK(platform::findEmulator(kEden, {}, home, search).path == local);
     fs::remove(local);
-    CHECK(platform::findEden({}, home, search).path == path);
+    CHECK(platform::findEmulator(kEden, {}, home, search).path == path);
     const auto missing = temp / "missing configured executable";
-    const auto bad = platform::findEden(missing, home, search);
+    const auto bad = platform::findEmulator(kEden, missing, home, search);
     CHECK(bad.path.empty()); // An explicit path never falls through to another emulator.
     CHECK(bad.error.find(platform::pathToUtf8(missing)) != std::string::npos);
     fs::permissions(path, fs::perms::owner_exec, fs::perm_options::remove);
-    const auto absent = platform::findEden({}, home, search);
+    const auto absent = platform::findEmulator(kEden, {}, home, search);
     CHECK(absent.path.empty());
     CHECK(absent.error.find("tools/install-eden.py") != std::string::npos);
     CHECK(absent.error.find(platform::pathToUtf8(local)) != std::string::npos);
@@ -79,13 +81,13 @@ TEST_CASE("Eden gets a single absolute game argument and only one child runs at 
                                "    sleep 1\n"
                                "done\n"
                                "exit 98\n");
-    platform::EdenProcess child;
-    CHECK(child.start(executable, temp / "missing.xci").find("Switch file not found") !=
+    platform::ExternalLauncher child;
+    CHECK(child.start(kEden, executable, temp / "missing.xci").find("Switch file not found") !=
           std::string::npos);
     CHECK_FALSE(child.active());
-    REQUIRE(child.start(executable, game).empty());
+    REQUIRE(child.start(kEden, executable, game).empty());
     CHECK(child.active());
-    CHECK_FALSE(child.start(executable, game).empty());
+    CHECK_FALSE(child.start(kEden, executable, game).empty());
     CHECK_FALSE(child.pollExit());
     std::ofstream(game.string() + ".done").put('\n');
     std::optional<int> code;
@@ -102,7 +104,7 @@ TEST_CASE("Eden gets a single absolute game argument and only one child runs at 
     std::getline(args, received);
     CHECK(received == platform::pathToUtf8(game));
     makeExecutable(executable, "#!/no/such/interpreter\n");
-    CHECK(child.start(executable, game).find("Could not start Eden") != std::string::npos);
+    CHECK(child.start(kEden, executable, game).find("Could not start Eden") != std::string::npos);
     CHECK_FALSE(child.active());
 }
 
@@ -120,14 +122,32 @@ TEST_CASE("macOS Eden lookup accepts app bundles and prefers the user's Applicat
     for (const auto& exe : {custom / inner, userExecutable, systemExecutable, onPath}) {
         makeExecutable(exe, "#!/bin/sh\n");
     }
-    CHECK(platform::findEden(custom, home, search, system).path == custom / inner);
-    CHECK(platform::findEden({}, home, search, system).path == userExecutable);
+    CHECK(platform::findEmulator(kEden, custom, home, search, system).path == custom / inner);
+    CHECK(platform::findEmulator(kEden, {}, home, search, system).path == userExecutable);
     fs::remove(userExecutable);
-    CHECK(platform::findEden({}, home, search, system).path == systemExecutable);
+    CHECK(platform::findEmulator(kEden, {}, home, search, system).path == systemExecutable);
     fs::remove(systemExecutable);
-    CHECK(platform::findEden({}, home, search, system).path == onPath);
+    CHECK(platform::findEmulator(kEden, {}, home, search, system).path == onPath);
     const auto missing = temp / "missing.app";
-    const auto result = platform::findEden(missing, home, search, system);
+    const auto result = platform::findEmulator(kEden, missing, home, search, system);
     CHECK(result.path.empty());
     CHECK(result.error.find(platform::pathToUtf8(missing)) != std::string::npos);
+}
+
+TEST_CASE("standalone emulators find a Flatpak only when it is installed") {
+    if (platform::currentOs() != platform::Os::Linux) return;
+    TempDir work;
+    const auto home = work / "home";
+    const auto search = work / "bin";
+    const auto flatpak = search / "flatpak";
+    const auto installs = work / "flatpak";
+    makeExecutable(flatpak, "#!/bin/sh\n");
+    const auto path = platform::pathToUtf8(search);
+    constexpr auto kAzahar = platform::EmulatorId::Azahar;
+    CHECK_FALSE(platform::findEmulator(kAzahar, {}, home, path, {}, {}, installs).error.empty());
+    fs::create_directories(installs / "app/org.azahar_emu.Azahar/current/active");
+    const auto found = platform::findEmulator(kAzahar, {}, home, path, {}, {}, installs);
+    CHECK(found.error.empty());
+    CHECK(found.path == flatpak);
+    CHECK(found.prefix == std::vector<std::string>{"run", "org.azahar_emu.Azahar"});
 }

@@ -14,7 +14,16 @@
 
 namespace retroz::test {
 
-inline void checkGolden(const std::string& name, const video::Frame& actual) {
+#ifdef RETROZ_VULKAN_GOLDENS
+video::Frame presentGolden(const video::Frame& frame);
+#endif
+
+inline void checkGolden(const std::string& name, const video::Frame& frame) {
+#ifdef RETROZ_VULKAN_GOLDENS
+    const auto actual = presentGolden(frame);
+#else
+    const auto& actual = frame;
+#endif
     namespace fs = std::filesystem;
     const fs::path golden = fs::path(RETROZ_GOLDEN_DIR) / (name + ".png");
     const char* update = SDL_getenv("RETROZ_UPDATE_GOLDEN"); // MSVC deprecates std::getenv

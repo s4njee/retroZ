@@ -212,7 +212,7 @@ TEST_CASE("PSP ISO is identified by its system ID or ISO 9660 root, including a 
     CHECK(systems::identifyFile(path, "iso").system->id == PSP);
     put32le(iso, root + 2, 0xFFFFFFFFu);
     REQUIRE(retroz::file::writeAtomic(path, iso).empty());
-    CHECK(systems::identifyFile(path, "iso").system->id == PSX);
+    CHECK(systems::identifyFile(path, "iso").system->id == PCECD);
 }
 
 TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") {
@@ -275,6 +275,41 @@ TEST_CASE("header signatures distinguish ambiguous ROMs and PlayStation discs") 
     CHECK(systems::sniffExtension(snes) == "sfc");
     snes[h + 28] = 0;
     CHECK(systems::sniffExtension(snes).empty());
+}
+
+TEST_CASE("PS2 boot config and Nintendo 3DS file types identify their systems") {
+    using enum systems::SystemId;
+    constexpr std::size_t sector = 2048;
+    constexpr std::size_t record = 19 * sector;
+    constexpr std::size_t boot = 58 * sector;
+    constexpr std::size_t rootRecord = 16 * sector + 156;
+    constexpr std::string_view config = "BOOT2 = cdrom0:\\RZTEST.ELF;1\r\nVER = 1.00\r\n";
+    std::vector<std::uint8_t> iso(64 * sector);
+    putText(iso, 16 * sector,
+            "\x01"
+            "CD001\x01");
+    iso[rootRecord] = 34;
+    iso[rootRecord + 25] = 2;
+    put32le(iso, rootRecord + 2, 19);
+    put32le(iso, rootRecord + 10, sector);
+    iso[record] = 46;
+    iso[record + 32] = 12;
+    putText(iso, record + 33, "SYSTEM.CNF;1");
+    put32le(iso, record + 2, 58);
+    put32le(iso, record + 10, static_cast<std::uint32_t>(config.size()));
+    putText(iso, boot, config);
+    CHECK(system("iso", iso)->id == PS2);
+    TempDir work;
+    const auto path = work / "PS2 original homebrew.iso";
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::identifyFile(path, "iso").system->id == PS2);
+    putText(iso, boot, "BOOT  = cdrom0:\\RZTEST.ELF;1\r\nVER = 1.00\r\n");
+    REQUIRE(retroz::file::writeAtomic(path, iso).empty());
+    CHECK(systems::identifyFile(path, "iso").system->id != PS2);
+    CHECK(systems::forExtension("3ds")->id == N3DS);
+    CHECK(systems::forExtension("cci")->id == N3DS);
+    CHECK(systems::forExtension("cxi")->id == N3DS);
+    CHECK(systems::sniffExtension(bytes("3DSX")) == "3dsx");
 }
 
 TEST_CASE("core file names follow libretro naming per OS") {
@@ -366,4 +401,32 @@ TEST_CASE("a Wii U game that is a folder of files goes by the folder's name") {
     CHECK(systems::gameName("code/Gambit.rpx") == "Gambit"); // no folder to name it after
     CHECK(systems::gameName("title.tmd") == "title");
     CHECK(systems::gameName("/games/Mario v1.1.sfc") == "Mario v1.1");
+}
+
+TEST_CASE("classic handheld and Atari cartridge extensions select their default cores") {
+    using enum systems::SystemId;
+    struct Case {
+        std::string_view extension, core;
+        systems::SystemId id;
+        bool handheld;
+    };
+    for (const Case fixture :
+         {Case{"ngp", "mednafen_ngp", NGP, true}, Case{"ngc", "mednafen_ngp", NGP, true},
+          Case{"ws", "mednafen_wswan", WonderSwan, true},
+          Case{"wsc", "mednafen_wswan", WonderSwan, true},
+          Case{"vb", "mednafen_vb", VirtualBoy, true}, Case{"a26", "stella", Atari2600, false},
+          Case{"a78", "prosystem", Atari7800, false}, Case{"lnx", "handy", Lynx, true}}) {
+        const auto* found = system(fixture.extension, {});
+        REQUIRE(found);
+        CHECK(found->id == fixture.id);
+        CHECK(found->cores.front() == fixture.core);
+        CHECK(found->handheld() == fixture.handheld);
+    }
+    std::vector<std::uint8_t> header(128);
+    header[0] = 1;
+    putText(header, 1, "ATARI7800");
+    CHECK(system("bin", header)->id == Atari7800);
+    CHECK(system("rom", header)->id == Atari7800);
+    header[0] = 0;
+    CHECK(system("bin", header) == nullptr);
 }

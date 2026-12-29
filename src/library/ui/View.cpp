@@ -193,12 +193,12 @@ bool View::inPlace(const Item& item, std::string_view place) const {
 }
 
 void View::rebuildPlaces() {
-    places_ = {{std::string(kAll), "All games", Icon::AllGames, 0},
-               {std::string(kFavourites), "Favourites", Icon::Star, 0},
-               {std::string(kRecent), "Recently played", Icon::Recent, 0}};
+    places_ = {{std::string(kAll), "All games", Icon::AllGames, 0, {}},
+               {std::string(kFavourites), "Favourites", Icon::Star, 0, {}},
+               {std::string(kRecent), "Recently played", Icon::Recent, 0, {}}};
     for (const auto& console : consoles()) {
         places_.push_back({std::string(console.key), std::string(console.name), console.icon,
-                           console.handheld ? 2 : 1});
+                           console.handheld ? 2 : 1, console.tierLabel()});
     }
     for (auto& place : places_) {
         place.count = static_cast<std::size_t>(

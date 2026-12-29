@@ -1,27 +1,35 @@
 # retroZ — Project Plan
 
-> A cross-platform libretro frontend that looks and behaves as closely as possible like ZSNES 1.51, for NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, Nintendo 64, Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X.
+> A cross-platform libretro frontend with a game library and Classic menus based on ZSNES 1.51.
 
 ---
 
 ## 1. Vision
 
-Launch `retroz game.sfc` (or `.nes`, `.gb`, `.gbc`, `.gba`, `.cue`, `.z64`, …) and the game starts immediately, exactly as ZSNES would. Press **Esc** and the ZSNES GUI appears over the paused game: the menu bar, the blue windows, the bitmap font, the snow, and the mouse cursor. Launch with no arguments and you land in the ZSNES file loader.
+Launch retroZ to browse games by console, find favourites and resume recently played games. The
+library draws from its saved index and can show media found by Skyscraper. Open a game directly
+with `retroz game.sfc`, or with the file manager on a system where retroZ is registered, to start
+without waiting for a library scan.
 
-ZSNES itself is not used. Emulation is done by libretro cores loaded at runtime. retroZ is the shell around them.
+Press **Esc** during play for the pause menu, which offers the **Classic menus** and a return to the
+library. Classic mode keeps the blue windows, bitmap font, snow and menu behaviour of ZSNES 1.51.
+Emulation is done by libretro cores loaded at runtime. The [systems and cores table](README.md#systems-and-cores)
+describes which systems are available and how to install their cores or standalone emulators.
 
 ### 1.1 Goals
 
-- **ZSNES fidelity.** The GUI is pixel-accurate to ZSNES 1.51 wherever ZSNES had an equivalent. Behavior follows it too: startup flow, Esc overlay, hotkeys, messages and filters.
-- **One app, seven systems.** NES, SNES, GB, GBC, GBA, PSX and N64 all work through the same UI.
-- **Instant boot.** Open a ROM and play. No setup wizard, no core picker, no library scan.
-- **Cross-platform.** Linux, Windows and macOS (x86_64 and Apple Silicon), built in CI from day one.
+- **A library for the player's games.** Browse the saved index on launch and add game folders in the app.
+- **Classic menus.** Preserve the ZSNES look, controls and hotkeys through the existing golden-image tests.
+- **Direct game launch.** Choose the core automatically when opening a game file.
+- **Cross-platform.** CI builds and tests Linux, Windows and macOS. Release platforms and their
+  supported systems are confirmed by the [shipping backlog](backlog.md).
 
 ### 1.2 Non-goals (for v1.0)
 
-- A game library or collection browser (ZSNES didn't have one).
-- RetroArch feature parity: netplay, achievements, shader presets, playlists, cloud sync.
-- Systems beyond the seven listed.
+- Netplay, input movies, run-ahead, RetroAchievements and any additional systems are outside
+  the 1.0 release criteria. Some development builds already include netplay and movies.
+- The full side-by-side Classic-menu fidelity audit follows 1.0. The current Classic-menu
+  golden-image tests remain part of CI.
 - Mobile, console or web ports.
 - Bundling copyrighted BIOS files or ROMs.
 
@@ -177,7 +185,7 @@ Epics are sized **S** (≤ 3 days), **M** (≤ 2 weeks) or **L** (≤ 1 month) o
 | M6 | Video Filters & Display | ZSNES filter set as shaders, scaling and aspect modes, fullscreen. | M |
 | M7 | Hardware-Rendered Systems | PSX and N64 with GL rendering, BIOS handling, discs, analog input, rumble. | L |
 | M8 | Packaging & Release | Signed and notarized macOS app, Windows build, Linux AppImage, bundled cores. | M |
-| M9 | Fidelity & Polish (v1.0) | Side-by-side fidelity audit against ZSNES, performance pass, documentation. | M |
+| M9 | Robustness & Documentation (v1.0) | Save safety, performance, user and contributor documentation. The full Classic-menu fidelity audit follows 1.0. | M |
 | M10 | Nintendo DS | melonDS DS bundled; both screens, mouse as the touchscreen, optional BIOS, cheats. | M |
 
 Dependencies: M0 → M1 → M2 → M3. Once M1 is done, M4, M5 and M6 can proceed in parallel with M2 and M3, but their UI stories need M3. M7 needs M1, and needs M6's video pipeline for compositing. M8 can start after M1 for CI artifacts, but finishes after M7.
@@ -707,9 +715,10 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 ### E8.2 Windows (S)
 
 **S8.2.1** As a player on Windows, I want a portable download that just works.
-- [ ] Release `.zip` containing `retroz.exe`, the SDL3 DLL, `cores/` and `licenses/`.
-- [ ] Optional portable mode: a `portable.txt` file next to the exe keeps config and saves in the app directory.
-- [ ] An optional installer (Inno Setup or WiX) registers the ROM file types for "Open with retroZ".
+- [x] Windows builds stage the portable ZIP, with statically linked SDL3, licenses, and cores
+      in the development package. Tags use the core-free distribution policy in §8.
+- [x] `portable.txt` beside the executable selects the `retroz-data` folder for settings and saves.
+- [x] The NSIS installer registers game formats under **Open with** and includes an uninstaller.
 - [ ] Runs on a clean Windows 10 and 11 VM.
 
 ### E8.3 macOS (M)
@@ -735,11 +744,11 @@ Linux verification so far used the in-tree GL test core: it renders at full spee
 
 ---
 
-## M9 — Fidelity & Polish (v1.0)
+## M9 — Robustness & Documentation (v1.0)
 
-**Exit criteria:** A documented side-by-side audit shows every ZSNES screen matched or a justified divergence recorded. There are no known crashers, and the docs are complete.
+**Exit criteria:** There are no known crashers, the docs are complete, and the Classic-menu golden-image tests pass.
 
-### E9.1 Fidelity audit (M)
+### E9.1 Classic-menu fidelity audit (M, after v1.0)
 
 **S9.1.1** As a player, I want retroZ to be indistinguishable from ZSNES at a glance.
 - [ ] Every reference screenshot has a matching retroZ golden image. Pixel diff is 0, or the differences are listed in `divergences.md` with a reason.
@@ -835,7 +844,14 @@ anyone can download is ordered in [backlog.md](backlog.md).
 - **ZSNES-derived assets** (font glyphs, palette values, cursor, layout metrics) come from the GPLv2 ZSNES source. Provenance is recorded in `assets/*/PROVENANCE.md`.
 - **Bundled fonts and libraries:** IBM Plex Sans (SIL OFL 1.1, `assets/fonts/plex-sans/`) is built into the binary for the GUI themes, and stb_truetype (MIT or public domain) draws it. Both licenses ship in the AppImage.
 - **Cores** keep their own licenses and are loaded dynamically: Snes9x (non-commercial), mGBA (MPL-2.0), Gambatte (GPLv2), SameBoy (MIT), Mesen (GPLv3), SwanStation (GPLv3), Mupen64Plus-Next (GPLv2). License texts ship in `licenses/`.
-- **Open question:** shipping GPLv3 cores alongside GPLv2-only ZSNES-derived assets. Get a review before the first public release; if needed, prefer GPLv2-compatible default cores.
+- **Distribution channels:** the tagged Flathub, AUR, Homebrew and winget packages
+  contain retroZ without libretro core binaries. The tagged release uses the same
+  policy. Use this policy for Mesen, SwanStation and melonDS DS, as well as the
+  non-commercial Snes9x, Genesis Plus GX and PicoDrive. The buildbot supplies independent
+  downloads, which players may install under each core's terms. A distribution that combines
+  GPL-2.0-only and GPL-3.0-only code needs a compatibility review before release. The
+  release owner still needs to review any development download that bundles those cores.
+  [Distribution channels](docs/packaging.md#distribution-channels) · [GPLv3 rationale, §13](https://www.gnu.org/licences/gpl3-final-rationale.pdf#page=18)
 - **Never shipped:** BIOS files and ROMs.
 
 ---
@@ -867,6 +883,9 @@ anyone can download is ordered in [backlog.md](backlog.md).
 
 1. **Exact ZSNES version:** 1.51 (proposed) or 1.42 (the classic DOS era, which looks slightly different)?
 2. **Behind the GUI on 3D systems:** keep the frozen frame dimmed like SNES, or use a different treatment for high-resolution output?
-3. **User-supplied cores on macOS:** support them? (This requires the `disable-library-validation` entitlement, which weakens hardened runtime.)
+3. **User-supplied cores on macOS:** supported. The app is signed with the hardened runtime
+   and `disable-library-validation` so it can load cores signed by other developers or
+   supplied by the player. CONFIG → CORES verifies downloads against the signed release
+   list before installing them.
 4. **Default NES core:** Mesen (GPLv3, most accurate) or FCEUmm (GPLv2, simpler licensing)?
 5. **GB vs GBC:** should one core (Gambatte) handle both, or should GB games optionally run in GBC mode for colorization?

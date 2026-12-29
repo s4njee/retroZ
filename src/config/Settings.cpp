@@ -95,6 +95,7 @@ void visit(S& s, V&& v) {
     auto& o = s.options;
     v.boolean("options", "pause_in_background", o.pauseInBackground);
     v.boolean("options", "disable_screen_saver", o.disableScreenSaver);
+    v.boolean("options", "allow_network_access", o.allowNetworkAccess);
     v.integer("options", "screenshot_format", o.screenshotFormat, 0, 1);
     v.boolean("options", "auto_patch", o.autoPatch);
     v.boolean("options", "show_rom_info", o.showRomInfo);
@@ -116,6 +117,8 @@ void visit(S& s, V&& v) {
               static_cast<int>(kVideoModes.size()) - 1);
     v.boolean("video", "keep_4_3", vi.keep43);
     v.boolean("video", "integer_scale", vi.integerScale);
+    v.boolean("video", "arcade_portrait_window", vi.arcadePortraitWindow);
+    v.boolean("video", "vulkan_presenter", vi.vulkanPresenter);
     v.enumeration("video", "filter", vi.effects.filter, 0, static_cast<int>(video::Filter::Ntsc));
     v.enumeration("video", "scanlines", vi.effects.scanlines, 0,
                   static_cast<int>(video::Scanlines::Half));
@@ -139,6 +142,8 @@ void visit(S& s, V&& v) {
     v.string("paths", "bios", p.bios);
     v.string("paths", "cores", p.cores);
     v.string("paths", "eden", p.eden);
+    v.string("paths", "pcsx2", p.pcsx2);
+    v.string("paths", "azahar", p.azahar);
     v.string("paths", "skyscraper", p.skyscraper);
 
     auto& sa = s.saves;
@@ -371,7 +376,10 @@ std::string_view hotkeyKey(Hotkey h) {
                                                                       "disc_eject",
                                                                       "disc_next",
                                                                       "disc_previous",
-                                                                      "game_focus"};
+                                                                      "game_focus",
+                                                                      "chapter_insert",
+                                                                      "chapter_previous",
+                                                                      "chapter_next"};
     return kKeys[static_cast<std::size_t>(h)];
 }
 
@@ -437,6 +445,7 @@ std::array<PlayerInput, kPlayers> defaultPlayers() {
 constexpr std::string_view kCorePrefix = "core ";
 // Disc images' systems: "disc0 = psp /games/Game.chd".
 constexpr std::string_view kDiscSystems = "disc_systems";
+constexpr std::string_view kSuperGameBoy = "super_game_boy";
 // The library's folders: "folder0 = /games".
 constexpr std::string_view kLibrary = "library";
 
@@ -447,6 +456,11 @@ std::vector<std::string> apply(const Ini& ini, Settings& settings) {
         if (!section.name.starts_with(kCorePrefix)) continue;
         auto& values = settings.coreOptions[section.name.substr(kCorePrefix.size())];
         for (const auto& e : section.entries) values[e.key] = e.value;
+    }
+    if (const auto* games = ini.section(kSuperGameBoy)) {
+        for (const auto& entry : games->entries) {
+            if (!entry.value.empty()) settings.superGameBoyGames.insert(entry.value);
+        }
     }
     if (const auto* discs = ini.section(kDiscSystems)) {
         for (const auto& [key, value] : discs->entries) {
@@ -473,6 +487,9 @@ Ini toIni(const Settings& settings) {
     for (const auto& [core, values] : settings.coreOptions) {
         for (const auto& [key, value] : values)
             ini.set(std::string(kCorePrefix) + core, key, value);
+    }
+    for (int i = 0; const auto& file : settings.superGameBoyGames) {
+        ini.set(kSuperGameBoy, std::format("game{}", i++), file);
     }
     for (int i = 0; const auto& [file, system] : settings.discSystems) {
         ini.set(kDiscSystems, std::format("disc{}", i++), system + " " + file);

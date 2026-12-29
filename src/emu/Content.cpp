@@ -1,6 +1,7 @@
 #include "emu/Content.h"
 
 #include "platform/Platform.h"
+#include "systems/DiscImage.h"
 #include "util/File.h"
 #include "util/Log.h"
 
@@ -22,6 +23,33 @@ std::string lower(std::string s) {
     std::ranges::transform(s, s.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
+}
+
+bool knownArcadeRomset(const fs::path& archive) {
+    static const auto drivers = [] {
+        auto dirs = platform::coreSearchPaths();
+        const auto program = platform::executableDir();
+        dirs.insert(dirs.begin(), program);
+        if (platform::currentOs() == platform::Os::Linux && program.filename() == "bin") {
+            dirs.insert(dirs.begin(), program.parent_path() / "share" / "retroz");
+        }
+        std::vector<std::string> names;
+        for (const auto& dir : dirs) {
+            const auto list = dir / "fbneo-arcade.txt";
+            std::error_code ec;
+            const auto size = fs::file_size(list, ec);
+            if (dir.empty() || ec || size > 512 * 1024) continue;
+            std::ifstream stream(list);
+            for (std::string line; std::getline(stream, line);) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (!line.empty()) names.push_back(std::move(line));
+            }
+            if (!names.empty()) break;
+        }
+        std::ranges::sort(names);
+        return names;
+    }();
+    return std::ranges::binary_search(drivers, lower(platform::pathToUtf8(archive.stem())));
 }
 
 std::string acceptedExtension(std::string_view ext,
@@ -62,6 +90,21 @@ bool discImage(std::string_view ext) {
         if (ext == disc) return true;
     }
     return false;
+}
+
+// Bare PC Engine disc images can contain cooked sectors or raw sectors with the CD sync header.
+std::string_view isoTrackMode(const fs::path& path) {
+    constexpr std::array<std::uint8_t, 12> sync{0,    0xff, 0xff, 0xff, 0xff, 0xff,
+                                                0xff, 0xff, 0xff, 0xff, 0xff, 0};
+    std::array<std::uint8_t, 16> header{};
+    std::ifstream stream(path, std::ios::binary);
+    if (stream.read(reinterpret_cast<char*>(header.data()),
+                    static_cast<std::streamsize>(header.size())) &&
+        std::ranges::equal(sync, std::span(header).first(sync.size()))) {
+        if (header[15] == 1) return "MODE1/2352";
+        if (header[15] == 2) return "MODE2/2352";
+    }
+    return "MODE1/2048";
 }
 
 struct FoundPatch {
@@ -184,6 +227,8 @@ systems::Identified systemOf(const fs::path& path, const std::string& extension)
             };
             auto disc = systems::identifyFile(first, file::extensionLower(first));
             std::erase_if(disc.choices, std::not_fn(playlists));
+            if (!playlists(disc.system) && !disc.choices.empty())
+                disc.system = disc.choices.front();
             if (disc.choices.size() < 2) disc.choices.clear();
             if (playlists(disc.system)) return disc;
         }
@@ -272,6 +317,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
         if (!name || !archive->supported(i)) continue;
         auto ext = file::extensionLower(platform::pathFromUtf8(*name));
         const auto* system = systems::forExtension(ext);
+        std::vector<const systems::System*> choices;
         std::optional<systems::SegaCdRegion> cdRegion;
         if (ext == "cue" || ext == "m3u") {
             return std::format("A .{} needs its other files: {}", ext, advice);
@@ -282,8 +328,9 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
                 if (error.empty()) error = archiveError(path, archive->problem());
                 continue;
             }
-            const auto disc = systems::identifyChd(std::move(*image));
+            auto disc = systems::identifyChd(std::move(*image));
             system = disc.system;
+            choices = std::move(disc.choices);
             cdRegion = disc.cdRegion;
         } else if (!system || ext == "md" || ext == "bin" || ext == "iso" || ext == "pbp" ||
                    ext == "elf") {
@@ -307,11 +354,16 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
                                advice);
         }
         if (system) {
-            out = {system, std::move(ext), {}, std::move(archive), i, cdRegion};
+            out = {system, std::move(ext), std::move(choices), std::move(archive), i, cdRegion};
             return {};
         }
     }
     if (!error.empty()) return error;
+    if (extension == "zip" && knownArcadeRomset(path)) {
+        out.system = systems::forId(systems::SystemId::Arcade);
+        out.extension = extension;
+        return {};
+    }
     return std::string(kUnsupportedFile);
 }
 
@@ -340,12 +392,36 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         if (out.extension.empty() || !accepts(out.extension)) {
             out.extension = acceptedExtension(original, accepts);
         }
-        // A PSX disc image without its cue sheet, for a core that only takes cue sheets:
-        // describe it with one (MODE2/2352, the usual raw PlayStation track).
-        if (out.extension.empty() && (original == "bin" || original == "img") && accepts("cue")) {
+        if (out.extension.empty() && original == "cue" && selection && selection->system &&
+            selection->system->id == systems::SystemId::PS2) {
+            const auto track = systems::cueDataFile(path);
+            const auto ext = file::extensionLower(track);
+            if (track.empty() || !accepts(ext)) {
+                return "Open the PlayStation 2 disc as an ISO, CHD or single-track BIN";
+            }
+            if (!fs::is_regular_file(track, ec))
+                return "The PlayStation 2 disc track was not found";
+            out.corePath = track;
+            out.extension = ext;
+            if (!needFullpath(ext)) {
+                auto data = file::readAll(track);
+                if (!data) return "Could not read the PlayStation 2 disc track";
+                out.data = std::move(*data);
+            }
+            return {};
+        }
+        const bool pceIso = original == "iso" && selection && selection->system &&
+                            selection->system->id == systems::SystemId::PCECD;
+        // A disc image for a core that needs a cue sheet. A bare PlayStation BIN/IMG is
+        // assumed to be MODE2/2352. A PC Engine ISO can also have cooked sectors.
+        if (out.extension.empty() && (original == "bin" || original == "img" || pceIso) &&
+            accepts("cue")) {
+            const auto absolute = platform::pathToUtf8(fs::absolute(path));
+            if (absolute.find_first_of("\"\r\n") != std::string::npos)
+                return "Rename the disc image so its path can be written in a cue sheet";
             const std::string sheet =
-                std::format("FILE \"{}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n",
-                            platform::pathToUtf8(fs::absolute(path)));
+                std::format("FILE \"{}\" BINARY\n  TRACK 01 {}\n    INDEX 01 00:00:00\n", absolute,
+                            pceIso ? isoTrackMode(path) : "MODE2/2352");
             auto name = path.filename();
             name.replace_extension("cue");
             out.extension = "cue";
@@ -423,6 +499,7 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
             !base.empty() && base != "." && base != ".." && base.find(':') == std::string_view::npos
                 ? platform::pathFromUtf8(base)
                 : path.filename();
+        if (selection && selection->saveBySourceName) filename = path.filename();
         if (file::extensionLower(filename) != ext) filename.replace_extension(ext);
         return stageContent(tempDir, filename, *data, out);
     }

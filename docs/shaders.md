@@ -29,7 +29,7 @@ shader's history.
 ## Installing the optional runtime
 
 The Linux release AppImage is configured to include librashader. In an unpackaged build,
-install the [librashader 0.12.0 OpenGL runtime](https://github.com/SnowflakePowered/librashader/releases/tag/librashader-v0.12.0)
+install the [librashader 0.12.0 OpenGL and Vulkan runtimes](https://github.com/SnowflakePowered/librashader/releases/tag/librashader-v0.12.0)
 matching retroZ's architecture:
 
 | Platform | Library file |
@@ -50,3 +50,11 @@ For an AppImage, build the runtime inside Ubuntu 22.04 with `WITH_SHADER_RUNTIME
 `RETROZ_SHADER_RUNTIME` to the AppImage builder. The macOS build script can bundle a
 matching dylib through the same environment variable. For a Universal app, pass a Universal
 dylib, made by combining the matching arm64 and x86_64 files with `lipo`.
+
+### Vulkan
+
+With `--renderer vulkan`, retroZ uses librashader's Vulkan runtime on the window's
+device. `tools/build-shader-runtime.sh` builds both runtimes into the same library.
+Existing presets and tuned overlays work with either backend. If the installed
+library lacks the selected runtime, retroZ reports the reason and draws the original
+frame. Use `--renderer opengl` to start with the OpenGL backend.

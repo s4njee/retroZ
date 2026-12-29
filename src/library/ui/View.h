@@ -249,7 +249,10 @@ private:
         std::string name;
         Icon icon;
         int group; // 0 above the consoles, 1 consoles, 2 handhelds
+        std::string_view tier;
         std::size_t count = 0;
+
+        std::string summary() const;
     };
     enum class Popup { None, Sort, Videos, Places, GetConsole };
     enum class ButtonLook { Primary, Secondary, Outline, Ghost };

@@ -17,20 +17,10 @@ controls (SX16.7) are next.
 
 ## 1. What this changes in the plan
 
-Two documents rule this feature out today:
-
-- `plan.md` §1.1 has "no library scan" as part of the *Instant boot* goal, and §1.2 lists "a game
-  library or collection browser" as a non-goal.
-- `expansion-backlog.md` lists "A game library with box art and scraping" under *Not planned*.
-
-The request replaces those decisions. *Instant boot* is worth keeping, so this plan holds to it
-in three ways: opening a ROM directly never scans anything, the library draws from a saved index
-before it looks at the disk, and with no folder added there is no library work at all.
-
-The lines to change once the design is agreed: the two in `plan.md`, the row in `expansion-backlog.md`
-(which becomes X16, section 7), and Q7 in `docs/backlog.md`, whose favourites and play time
-should use the store from SX16.3. They aren't changed yet, because other work has those files
-open.
+[The project vision](../plan.md#1-vision) makes the library the default and keeps direct game
+launch. Opening a ROM directly skips the library scan. With game folders configured, the library
+draws from its saved index while the next scan runs. The library's shared store (SX16.3) holds the
+favourites and play times that Q7 in [the quality-of-life backlog](backlog.md) refers to.
 
 ## 2. Decisions
 
@@ -354,8 +344,10 @@ Decided by the user:
 
 For the project:
 
-3. **H.264 patents.** FFmpeg's license doesn't cover them. Whether retroZ may ship a decoder in its
-   downloads needs an answer before release. Keeping it in `retroz-video` means it can be left out
-   of a package.
+3. **H.264 distribution.** The tagged package scripts currently leave out the optional FFmpeg
+   `retroz-video` library. The library shows stills when the decoder is absent. Developers can
+   build and install the optional library from source. System decoders remain an option for a
+   later release. Review any release proposal that includes a decoder in the package.
+   [FFmpeg licensing guidance](https://ffmpeg.org/legal.html)
 4. **Windows:** the spike skipped it, so SX16.8 has to find out whether `retroz-video` builds and plays
    well there. The library is 2.4 MB on macOS and 3.0 to 3.5 MB on Linux.

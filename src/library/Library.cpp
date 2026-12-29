@@ -16,7 +16,8 @@ namespace fs = std::filesystem;
 namespace retroz::library {
 namespace {
 
-constexpr std::string_view kFirstLine = "retroz-library 1\n";
+// Rebuild old indexes so unclaimed discs are classified with PC Engine CD support.
+constexpr std::string_view kFirstLine = "retroz-library 3\n";
 
 std::uint32_t crc32(std::string_view text) {
     return static_cast<std::uint32_t>(
@@ -24,8 +25,7 @@ std::uint32_t crc32(std::string_view text) {
 }
 
 bool knownConsole(std::string_view key) {
-    return key.empty() || key == kSwitch ||
-           std::ranges::find(systems::all(), key, &systems::System::key) != systems::all().end();
+    return key.empty() || key == kSwitch || systems::forKey(key);
 }
 
 bool staysInside(const fs::path& relative) {

@@ -12,6 +12,8 @@
 
 namespace retroz::video {
 
+class VulkanPost;
+
 struct ShaderParameter {
     std::string id;
     std::string label;
@@ -31,11 +33,11 @@ std::string writeShaderOverride(const std::filesystem::path& dest,
 std::filesystem::path shaderOverridePath(const std::filesystem::path& dir,
                                          const std::filesystem::path& original);
 
-// Optional librashader OpenGL backend. All calls and destruction require the frontend's
-// current context. It owns its output, which uses the same top-down convention as Presenter.
+// Optional librashader runtime. A Vulkan postprocessor supplies its device and frame targets.
+// For OpenGL, all rendering and destruction require the frontend's current context.
 class ShaderPreset {
 public:
-    explicit ShaderPreset(const std::filesystem::path& dataDir);
+    explicit ShaderPreset(const std::filesystem::path& dataDir, VulkanPost* post = nullptr);
     ~ShaderPreset();
     ShaderPreset(const ShaderPreset&) = delete;
     ShaderPreset& operator=(const ShaderPreset&) = delete;
@@ -51,12 +53,19 @@ public:
     // feedback/history chain. A parameter edit may render a new preview of the frozen input.
     TextureView render(TextureView input, int width, int height, std::size_t frame, float fps,
                        bool paused, std::string& error);
+    const Frame& render(const Frame& input, int width, int height, std::size_t frame, float fps,
+                        bool paused, std::string& error);
+    bool vulkan() const { return post_ != nullptr; }
+    std::uint64_t outputRevision() const { return vulkan() ? vkRevision_ : output_.revision; }
     Frame readOutput() const;
 
 private:
     struct Runtime;
     std::unique_ptr<Runtime> runtime_;
     std::vector<ShaderParameter> params_;
+    VulkanPost* post_;
+    Frame vkOutput_;
+    std::uint64_t vkRevision_ = 0;
     TextureView output_{};
     TextureView lastInput_{};
     unsigned readFbo_ = 0;

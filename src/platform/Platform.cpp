@@ -123,6 +123,15 @@ std::vector<fs::path> coreSearchPaths(Os os, const fs::path& exeDir, const fs::p
 }
 
 fs::path userDataDir() {
+    if (currentOs() == Os::Windows) {
+        const auto base = executableDir();
+        std::error_code error;
+        if (!base.empty() && fs::is_regular_file(base / "portable.txt", error)) {
+            const auto data = base / "retroz-data";
+            fs::create_directories(data, error);
+            return data;
+        }
+    }
     char* raw = SDL_GetPrefPath(kOrgName, kAppName);
     if (!raw) return {};
     fs::path result = withoutTrailingSeparator(pathFromUtf8(raw));
@@ -277,6 +286,28 @@ NoDownloads::~NoDownloads() {
     if (previous_ < 0) return;
     setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, previous_);
 #endif
+}
+
+std::string_view coreCatalogPlatform() {
+#if defined(__APPLE__) && defined(__aarch64__)
+    return "macos-arm64";
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return "macos-x86_64";
+#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+    return "windows-x86_64";
+#elif defined(__linux__) && defined(__x86_64__)
+    return "linux-x86_64";
+#elif defined(__linux__) && defined(__aarch64__)
+    return "linux-arm64";
+#else
+    return {};
+#endif
+}
+
+bool gamescopeSession() {
+    if (currentOs() != Os::Linux) return false;
+    const auto* desktop = SDL_getenv("XDG_CURRENT_DESKTOP");
+    return desktop && std::string_view(desktop) == "gamescope";
 }
 
 } // namespace retroz::platform

@@ -1,15 +1,18 @@
 #include "DiscFixture.h"
 #include "TestUtil.h"
 #include "emu/Content.h"
+#include "emu/Session.h"
 #include "platform/Platform.h"
 #include "systems/Systems.h"
 #include "util/File.h"
 
+#include <SDL3/SDL.h>
 #include <doctest.h>
 #include <miniz.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +124,98 @@ TEST_CASE("a PSP disc opens in place and a ZIP asks the player to extract it") {
     CHECK(content.corePath == game);
     CHECK(content.data.empty());
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
+}
+
+TEST_CASE("PC Engine CD retains the chooser for an unclaimed CHD in an archive") {
+    using enum retroz::systems::SystemId;
+    TempDir dir;
+    const auto iso = retroz::test::makeIso(retroz::test::DiscKind::Unknown);
+    const auto chd = retroz::test::makeCdChd(iso, "cdzl");
+    const auto zip = dir / "disc.zip";
+    REQUIRE(
+        retroz::file::writeAtomic(zip, makeZip({{"game.chd", {chd.begin(), chd.end()}}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == PCECD);
+    REQUIRE(selection.choices.size() == 7);
+    CHECK(selection.choices.front()->id == PCECD);
+}
+
+TEST_CASE("an arcade romset is passed to the core whole, after checking for console games") {
+    using enum retroz::systems::SystemId;
+    TempDir dir;
+    const auto zip = dir / "RETROZ-ARCADE-FIXTURE.zip";
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"chip.bin", "test fixture"}})).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == Arcade);
+    CHECK(selection.extension == "zip");
+    CHECK_FALSE(selection.archive);
+    emu::Content content;
+    REQUIRE(emu::openContent(
+                zip, [](std::string_view ext) { return ext == "zip"; }, true, dir.path(), content,
+                &selection, true)
+                .empty());
+    CHECK(content.corePath == zip);
+    CHECK(content.data.empty());
+
+    const auto unknown = dir / "not-a-driver.zip";
+    REQUIRE(retroz::file::writeAtomic(unknown, makeZip({{"chip.bin", "test fixture"}})).empty());
+    CHECK_FALSE(emu::detectContent(unknown, selection).empty());
+
+    REQUIRE(retroz::file::writeAtomic(zip, makeZip({{"cartridge.sfc", "test fixture"}})).empty());
+    REQUIRE(emu::detectContent(zip, selection).empty());
+    REQUIRE(selection.system);
+    CHECK(selection.system->id == SNES);
+}
+
+TEST_CASE("bundled cores: FBNeo names a missing parent and BIOS archive") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    if (!cores) return;
+    TempDir dir;
+    emu::Session session{{dir / "saves", dir / "system", dir / "temp"}};
+    const auto* arcade = retroz::systems::forId(retroz::systems::SystemId::Arcade);
+    emu::ContentSelection selection;
+    selection.system = arcade;
+    selection.extension = "zip";
+    const auto core = std::filesystem::path(cores) /
+                      retroz::systems::coreFileName("fbneo", retroz::platform::currentOs());
+    for (const auto& [name, missing] :
+         {std::pair{"pacman.zip", "puckman.zip"}, std::pair{"mslug.zip", "neogeo.zip"}}) {
+        const auto archive = dir / name;
+        REQUIRE(retroz::file::writeAtomic(archive, makeZip({{"fixture.bin", "original fixture"}}))
+                    .empty());
+        const auto error = session.load(core, archive, &selection);
+        CHECK_MESSAGE(error.find(missing) != std::string::npos, error);
+        CHECK_FALSE(session.loaded());
+    }
+}
+
+TEST_CASE("a bare PC Engine CD ISO gets a cue with the track's sector format") {
+    TempDir dir;
+    const auto rom = dir / "disc with spaces.iso";
+    emu::Content opened;
+    for (const std::uint8_t mode : {std::uint8_t{1}, std::uint8_t{2}}) {
+        std::vector<std::uint8_t> raw(2352 * 20);
+        std::fill_n(raw.begin() + 1, 10, std::uint8_t{0xFF});
+        raw[15] = mode;
+        REQUIRE(retroz::file::writeAtomic(rom, raw).empty());
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(rom, selection).empty());
+        REQUIRE(emu::openContent(
+                    rom, [](std::string_view ext) { return ext == "cue"; }, true, dir.path(),
+                    opened, &selection)
+                    .empty());
+        REQUIRE(opened.extension == "cue");
+        const auto cue = retroz::file::readAll(opened.corePath);
+        REQUIRE(cue);
+        const std::string text(cue->begin(), cue->end());
+        CHECK(text.find(std::format("MODE{}/2352", mode)) != std::string::npos);
+        CHECK(text.find("disc with spaces.iso\"") != std::string::npos);
+    }
+    emu::releaseContent(opened);
 }
 
 TEST_CASE("plain files are read into memory") {
@@ -352,4 +447,29 @@ TEST_CASE("a Wii U game opens in place, and a ZIP of one asks the player to extr
     REQUIRE(selection.system);
     CHECK(selection.system->id == retroz::systems::SystemId::WiiU);
     CHECK(emu::detectContent(zip, selection).find("unzip it first") != std::string::npos);
+}
+
+TEST_CASE("classic handheld and Atari cartridges are identified in archives") {
+    using enum retroz::systems::SystemId;
+    TempDir tmp;
+    std::string a78(128, '\0');
+    a78[0] = '\1';
+    a78.replace(1, 9, "ATARI7800");
+    const auto zip = tmp / "classic.zip";
+    for (const auto& [name, expected] : {std::pair{"game.ngc", NGP},
+                                         {"game.wsc", WonderSwan},
+                                         {"game.vb", VirtualBoy},
+                                         {"game.a26", Atari2600},
+                                         {"game.bin", Atari7800},
+                                         {"game.lnx", Lynx}}) {
+        CAPTURE(name);
+        REQUIRE(
+            retroz::file::writeAtomic(
+                zip, makeZip({{name, name == std::string_view("game.bin") ? a78 : "cartridge"}}))
+                .empty());
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(zip, selection).empty());
+        REQUIRE(selection.system);
+        CHECK(selection.system->id == expected);
+    }
 }

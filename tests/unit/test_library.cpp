@@ -113,7 +113,9 @@ TEST_CASE("library: consoles are known by their long names too") {
     CHECK(library::consoleForFolder("Sega - Mega Drive - Genesis") == "genesis");
     CHECK(library::consoleForFolder("megadrive") == "genesis");
     CHECK(library::consoleForFolder("Sega - Master System - Mark III") == "sms");
-    for (const char* other : {"", "Nintendo - ", "(USA)", "PSPGamesCollection", "Sega - Saturn"}) {
+    CHECK(library::consoleForFolder("Sega - Saturn") == "saturn");
+    CHECK(library::consoleForFolder("Sega - Dreamcast") == "dreamcast");
+    for (const char* other : {"", "Nintendo - ", "(USA)", "PSPGamesCollection"}) {
         CHECK(library::consoleForFolder(other).empty());
     }
 }

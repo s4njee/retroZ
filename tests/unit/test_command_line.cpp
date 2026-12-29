@@ -21,6 +21,7 @@ TEST_CASE("no arguments means no ROM and default options") {
     CHECK_FALSE(r.options.showVersion);
     CHECK(r.options.frames == 0);
     CHECK_FALSE(r.options.headless);
+    CHECK_FALSE(r.options.gameMode);
     CHECK_FALSE(r.options.printHash);
     CHECK_FALSE(r.options.corePath.has_value());
 }
@@ -74,6 +75,14 @@ TEST_CASE("--headless needs a ROM and a frame count") {
 }
 
 TEST_CASE("--hash is a flag") { CHECK(parse({"--hash"}).options.printHash); }
+
+TEST_CASE("--game-mode can be used without a ROM") {
+    const auto r = parse({"--game-mode", "--frames", "60"});
+    REQUIRE(r.ok());
+    CHECK(r.options.gameMode);
+    CHECK(r.options.frames == 60);
+    CHECK_FALSE(r.options.romPath.has_value());
+}
 
 TEST_CASE("options and the ROM can appear in any order") {
     const auto r = parse({"game.nes", "--verbose"});

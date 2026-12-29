@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Build the optional GPL-compatible MPL-2.0 librashader OpenGL shared library for Linux or
-# macOS. On Linux, run it on your oldest deployment distribution when packaging. The regular retroZ build
-# does not use this script or need Rust.
+# Build the MPL-2.0 librashader runtime on Linux, macOS or Git for Windows.
+# On Linux, use the oldest distribution the package targets. This script requires Rust.
 set -euo pipefail
 output=${1:?usage: build-shader-runtime.sh OUTPUT_DIR [CACHE_DIR]}
 cache=${2:-build/librashader}
+platform=$(uname -s)
+if [[ $platform == MINGW* || $platform == MSYS* ]]; then
+    output=$(cygpath -u "$output")
+    cache=$(cygpath -u "$cache")
+fi
 mkdir -p "$cache" "$output"
 output=$(cd "$output" && pwd)
 cache=$(cd "$cache" && pwd)
@@ -22,16 +26,26 @@ echo "$sha  $archive" | "${sum[@]}" --check --quiet
 tar -xzf "$archive" -C "$cache"
 src="$cache/librashader-librashader-v$version"
 export CARGO_TARGET_DIR="$cache/target"
-extension=so
-if [[ $(uname -s) == Darwin ]]; then
-    extension=dylib
+case "$platform" in
+Darwin)
+    library=liblibrashader_capi.dylib
+    installed=librashader.dylib
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.3}
-fi
+    ;;
+MINGW*|MSYS*)
+    library=librashader_capi.dll
+    installed=librashader.dll
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-feature=+crt-static"
+    ;;
+*)
+    library=liblibrashader_capi.so
+    installed=librashader.so
+    ;;
+esac
 cargo build --manifest-path "$src/Cargo.toml" --locked --release -p librashader-capi \
-    --no-default-features --features runtime-opengl
-install -m755 "$CARGO_TARGET_DIR/release/liblibrashader_capi.$extension" \
-    "$output/librashader.$extension"
+    --no-default-features --features runtime-opengl,runtime-vulkan
+install -m755 "$CARGO_TARGET_DIR/release/$library" "$output/$installed"
 # Cargo names a macOS library after the folder it was built in.
-if [[ $extension == dylib ]]; then
+if [[ $platform == Darwin ]]; then
     install_name_tool -id @rpath/librashader.dylib "$output/librashader.dylib"
 fi

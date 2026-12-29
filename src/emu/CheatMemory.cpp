@@ -20,6 +20,7 @@ struct Layout {
     std::uint32_t base = 0;      // RETRO_MEMORY_SYSTEM_RAM's address
     unsigned byteXor = 0;
     std::size_t maxFallback = std::dynamic_extent;
+    std::size_t fallbackOffset = 0;
 };
 
 Layout layoutFor(std::optional<SystemId> system) {
@@ -35,7 +36,20 @@ Layout layoutFor(std::optional<SystemId> system) {
         return {{{0xff0000, 0x1000000}, {0x06000000, 0x06040000}}, 0xff0000, wordSwap};
     case SystemId::MasterSystem:
     case SystemId::GameGear: return {{{0xc000, 0xe000}}, 0xc000, 0, 0x2000};
+    case SystemId::PCE:
+    case SystemId::PCECD: return {{{0x1f0000, 0x1f8000}}, 0x1f0000};
+    case SystemId::NGP: return {{{0x4000, 0x8000}}, 0x4000};
+    case SystemId::WonderSwan:
+    case SystemId::Lynx: return {{{0, 0x10000}}, 0};
+    case SystemId::VirtualBoy: return {{{0x05000000, 0x05010000}}, 0x05000000};
+    case SystemId::Atari2600: return {{{0x80, 0x100}}, 0x80};
+    case SystemId::Atari7800: return {{{0x1800, 0x2800}}, 0x1800, 0, 0x1000, 0x1800};
     case SystemId::PSP: return {{}, 0x08000000};
+    case SystemId::Saturn:
+    case SystemId::Dreamcast:
+    case SystemId::PS2:
+    case SystemId::N3DS:
+    case SystemId::Arcade: return {};
     case SystemId::SNES: return {{{0x7E0000, 0x800000}}, 0x7E0000};
     // Internal RAM (not its mirrors) and the cartridge's work RAM.
     case SystemId::NES: return {{{0x0000, 0x0800}, {0x6000, 0x8000}}, 0x0000};
@@ -199,10 +213,11 @@ CheatMemory buildCheatMemory(std::optional<systems::SystemId> system,
         }
         merged.push_back(r);
     }
-    if (merged.empty() && !systemRam.empty())
-        merged.push_back({layout.base,
-                          systemRam.first(std::min(systemRam.size(), layout.maxFallback)),
-                          layout.byteXor});
+    if (merged.empty() && systemRam.size() > layout.fallbackOffset) {
+        const auto ram = systemRam.subspan(layout.fallbackOffset);
+        merged.push_back(
+            {layout.base, ram.first(std::min(ram.size(), layout.maxFallback)), layout.byteXor});
+    }
     return CheatMemory(system, std::move(merged));
 }
 
