@@ -80,6 +80,8 @@ struct FakeHost final : gui::GuiHost {
     bool systemDarkMode() override { return dark; }
     // Tests see no drives or volumes, so listings are the same on every OS.
     std::vector<platform::VolumeRoot> volumeRoots() override { return {}; }
+    bool asyncBrowsing = false;
+    bool browseFilesInBackground() const override { return asyncBrowsing; }
 
     CoreOptions* options = nullptr;
     std::string core;

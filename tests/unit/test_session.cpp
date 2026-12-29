@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -420,6 +421,47 @@ TEST_CASE("a game whose save can't be read doesn't start, and the save is kept")
     CHECK(s.loadSubsystem(kTestCore, "pair", files).find("Extra.sav") != std::string::npos);
     CHECK_FALSE(s.loaded());
     CHECK(sramFrameCounter(gameSave) == 4);
+}
+
+TEST_CASE("a background battery save preserves its snapshot and leaves newer data dirty") {
+    using namespace std::chrono_literals;
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session session(fx.dirs());
+    REQUIRE(session.loadSubsystem(kTestCore, "pair", files).empty());
+    session.runFrame();
+    REQUIRE(session.requestSramSave().empty());
+    REQUIRE(session.sramSavePending());
+    session.runFrame();
+    REQUIRE(session.requestSramSave().empty()); // the first write still owns the queue
+
+    const auto wait = [&] {
+        std::optional<std::string> result;
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (!(result = session.pollSramSave()) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(1ms);
+        return result;
+    };
+    const auto first = wait();
+    REQUIRE(first);
+    CHECK(first->empty());
+    CHECK(sramFrameCounter(session.sramFile()) == 1);
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    auto save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->front() == 1);
+
+    REQUIRE(session.requestSramSave().empty());
+    const auto second = wait();
+    REQUIRE(second);
+    CHECK(second->empty());
+    CHECK(sramFrameCounter(session.sramFile()) == 2);
+    save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->front() == 2);
+    CHECK(session.unload().empty());
 }
 
 TEST_CASE("a subsystem's optional file can be left out, and mistakes are explained") {

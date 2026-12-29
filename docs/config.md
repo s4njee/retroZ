@@ -113,7 +113,7 @@ there is retroZ's own:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `[core dolphin-emu] retroz_renderer` | `vulkan` | What draws GameCube and Wii games: `vulkan` or `opengl`. Only used on macOS with MoltenVK installed (`brew install molten-vk`); anywhere else, and where Vulkan doesn't work, it is OpenGL. Read when a game loads |
+| `[core dolphin-emu] retroz_renderer` | `opengl` on Windows, `vulkan` on supported macOS | Selects the GameCube and Wii renderer when a game loads. Vulkan requires compatible Direct3D/OpenGL sharing on Windows or MoltenVK on macOS. OpenGL is used when the Vulkan capability check fails |
 
 Cemu's core reads its own files in the BIOS folder's `Cemu` folder: `keys.txt` holds the keys of
 Wii U disc images, one of 32 hexadecimal digits per line, and `log.txt` says what went wrong when a
@@ -127,9 +127,10 @@ on in CONFIG → CORE OPTS.
 ## Eden
 
 `[paths] eden` is the optional absolute path to the standalone Eden executable or, on macOS,
-its `.app` bundle. An empty value searches `~/.local/bin/eden` on Linux, or
-`~/Applications/eden.app` and `/Applications/eden.app` on macOS. Both platforms check `eden`
-on `PATH` last. An invalid configured path is reported instead of falling back to another copy.
+its `.app` bundle. An empty value searches `~/.local/bin/eden` on Linux,
+`~/Applications/eden.app` and `/Applications/eden.app` on macOS, or
+`%LOCALAPPDATA%\Programs\Eden\eden.exe` on Windows. The launcher checks `PATH` last.
+An invalid configured path is reported instead of falling back to another copy.
 For example, with an alternate install location, edit `retroz.cfg` while retroZ is closed:
 
 ```ini
@@ -234,6 +235,6 @@ absolute executable path or a macOS app bundle. When the standalone emulator exi
 the previous retroZ game can resume from its paused session.
 
 Switch files open in Eden. On Windows x86-64, `python tools/install-eden.py` installs
-Eden's pinned release ZIP in `%LOCALAPPDATA%\Programs\retroZ\Eden`. On Apple Silicon
+Eden's pinned release ZIP in `%LOCALAPPDATA%\Programs\Eden`. On Apple Silicon
 and Linux, the same script builds the source pinned by the checkout. Use
 `--install-to DIR` to choose a different location.

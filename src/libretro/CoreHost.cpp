@@ -3,8 +3,6 @@
 #include "platform/Platform.h"
 #include "util/Log.h"
 
-#include <SDL3/SDL_loadso.h>
-
 #include <algorithm>
 #include <format>
 #include <utility>
@@ -69,16 +67,16 @@ std::unique_ptr<CoreHost> CoreHost::open(const std::filesystem::path& path, std:
     const std::string pathUtf8 = platform::pathToUtf8(path);
     std::unique_ptr<CoreHost> host(new CoreHost());
     host->path_ = path;
-    host->library_ = SDL_LoadObject(pathUtf8.c_str());
+    std::string loadError;
+    host->library_ = platform::openCoreLibrary(path, loadError);
     if (!host->library_) {
-        error = std::format("Cannot load core {}: {}", pathUtf8, SDL_GetError());
+        error = std::format("Cannot load core {}: {}", pathUtf8, loadError);
         return nullptr;
     }
 
     std::string missing;
     auto bind = [&](auto& fn, const char* name) {
-        SDL_FunctionPointer p =
-            SDL_LoadFunction(static_cast<SDL_SharedObject*>(host->library_), name);
+        const auto p = platform::coreLibrarySymbol(host->library_, name);
         if (!p) {
             if (!missing.empty()) missing += ", ";
             missing += name;
@@ -154,7 +152,7 @@ CoreHost::~CoreHost() {
         return;
     }
     deinit();
-    if (library_) SDL_UnloadObject(static_cast<SDL_SharedObject*>(library_));
+    if (library_) platform::closeCoreLibrary(library_);
 }
 
 bool CoreHost::init(CoreListener& listener, std::string& error) {

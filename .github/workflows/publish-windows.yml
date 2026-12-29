@@ -1,0 +1,64 @@
+name: Publish qualified Windows ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.1.0-rc.1
+        required: true
+        type: string
+      package_run:
+        description: Successful Package workflow run ID for this tag
+        required: true
+        type: string
+      qualified_sha256:
+        description: ZIP SHA-256 verified on both clean Windows test machines
+        required: true
+        type: string
+      verification_record:
+        description: JSON array of the Windows 10 and 11 offline qualification records
+        required: true
+        type: string
+
+concurrency:
+  group: publish-windows-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      WINDOWS_PUBLISH_ENABLED: ${{ vars.RETROZ_PUBLISH_WINDOWS }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      PACKAGE_RUN: ${{ inputs.package_run }}
+      QUALIFIED_SHA256: ${{ inputs.qualified_sha256 }}
+      VERIFICATION_RECORD: ${{ inputs.verification_record }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the exact Windows candidate
+        shell: bash
+        run: |
+          if [[ "$WINDOWS_PUBLISH_ENABLED" != true ]]; then
+            echo 'Enable RETROZ_PUBLISH_WINDOWS after the bundle is cleared for distribution.' >&2
+            exit 1
+          fi
+          record="$RUNNER_TEMP/windows-qualification.json"
+          printf '%s\n' "$VERIFICATION_RECORD" > "$record"
+          bash packaging/windows/publish-release.sh "$RELEASE_TAG" "$PACKAGE_RUN" "$QUALIFIED_SHA256" "$record"
+          {
+            printf '## Qualified Windows ZIP\n\n'
+            printf 'Tag %s\n\nPackage run %s\n\nZIP SHA-256 %s\n\n' \
+              "$RELEASE_TAG" "$PACKAGE_RUN" "$QUALIFIED_SHA256"
+            printf 'The windows-qualification artifact for this attempt contains the Windows 10 and 11 offline results.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-qualification-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-qualification.json
+          if-no-files-found: error

@@ -107,11 +107,6 @@ std::string_view isoTrackMode(const fs::path& path) {
     return "MODE1/2048";
 }
 
-struct FoundPatch {
-    std::string name;
-    std::vector<std::uint8_t> bytes;
-};
-
 // The file's name without its directory and extension ("dir/Game.sfc" -> "Game").
 std::string_view stemOf(std::string_view name) {
     name = name.substr(name.find_last_of("/\\") + 1);
@@ -119,22 +114,24 @@ std::string_view stemOf(std::string_view name) {
     return dot == std::string_view::npos ? name : name.substr(0, dot);
 }
 
-// A patch next to `source` named after it or after the archive member `entry`, else one inside
-// `archive` next to the member.
-std::optional<FoundPatch> findPatch(const fs::path& source, std::string_view entry,
-                                    Archive* archive) {
-    std::vector<fs::path> beside = patchCandidates(source);
-    if (!entry.empty()) {
-        const auto named = patchCandidates(
-            source.parent_path() / platform::pathFromUtf8(std::string(stemOf(entry)) + ".x"));
-        beside.insert(beside.end(), named.begin(), named.end());
-    }
-    for (const auto& candidate : beside) {
+fs::path memberSidecarBase(const fs::path& source, std::string_view entry) {
+    return source.parent_path() / platform::pathFromUtf8(std::string(stemOf(entry)) + ".x");
+}
+
+std::optional<SidecarPatch> readSidecar(const fs::path& source, std::stop_token stop = {}) {
+    for (const auto& candidate : patchCandidates(source)) {
+        if (stop.stop_requested()) break;
         std::error_code ec;
         if (!fs::is_regular_file(candidate, ec)) continue;
         auto bytes = file::readAll(candidate);
-        if (bytes) return FoundPatch{platform::pathToUtf8(candidate.filename()), std::move(*bytes)};
+        if (bytes)
+            return SidecarPatch{platform::pathToUtf8(candidate.filename()), std::move(*bytes)};
     }
+    return std::nullopt;
+}
+
+std::optional<SidecarPatch> readEmbeddedPatch(const fs::path& source, std::string_view entry,
+                                              Archive* archive) {
     if (!archive || entry.empty()) return std::nullopt;
     const auto dirEnd = entry.find_last_of("/\\");
     const std::string prefix(dirEnd == std::string_view::npos ? std::string_view{}
@@ -145,15 +142,31 @@ std::optional<FoundPatch> findPatch(const fs::path& source, std::string_view ent
             const auto name = archive->name(i);
             if (!name || lower(*name) != wanted) continue;
             if (auto bytes = archive->extract(i)) {
-                return FoundPatch{platform::pathToUtf8(source.filename()) + "/" + *name,
-                                  std::move(*bytes)};
+                return SidecarPatch{platform::pathToUtf8(source.filename()) + "/" + *name,
+                                    std::move(*bytes)};
             }
         }
     }
     return std::nullopt;
 }
 
-void applyFound(const FoundPatch& patch, std::vector<std::uint8_t>& data, Content& out) {
+// Prefer a patch beside the game, then one named after the archive member, then an embedded patch.
+const SidecarPatch* findPatch(const fs::path& source, std::string_view entry, Archive* archive,
+                              const SidecarPatches* prepared, std::optional<SidecarPatch>& local) {
+    if (prepared) {
+        if (prepared->source) return &*prepared->source;
+        const auto member = prepared->members.find(stemOf(entry));
+        if (member != prepared->members.end()) return &member->second;
+    } else {
+        local = readSidecar(source);
+        if (!local && !entry.empty()) local = readSidecar(memberSidecarBase(source, entry));
+        if (local) return &*local;
+    }
+    local = readEmbeddedPatch(source, entry, archive);
+    return local ? &*local : nullptr;
+}
+
+void applyFound(const SidecarPatch& patch, std::vector<std::uint8_t>& data, Content& out) {
     out.patchName = patch.name;
     auto result = applyPatch(patch.bytes, data);
     // A UPS or BPS patch made for a SNES game without the 512-byte copier header some dumps
@@ -203,17 +216,44 @@ fs::path preferCueSheet(const fs::path& path) {
     return path;
 }
 
+fs::path discFileReference(const fs::path& descriptor, std::string_view extension,
+                           std::string_view line) {
+    const auto trim = [](std::string_view text) {
+        constexpr std::string_view space = " \t\r";
+        const auto first = text.find_first_not_of(space);
+        if (first == std::string_view::npos) return std::string_view{};
+        return text.substr(first, text.find_last_not_of(space) - first + 1);
+    };
+    if (line.starts_with("\xef\xbb\xbf")) line.remove_prefix(3);
+    line = trim(line);
+    if (extension == "cue") {
+        if (line.size() < 5 || (line[4] != ' ' && line[4] != '\t') ||
+            lower(std::string(line.substr(0, 4))) != "file")
+            return {};
+        line = trim(line.substr(5));
+        if (line.starts_with('"')) {
+            const auto end = line.find('"', 1);
+            if (end == std::string_view::npos) return {};
+            line = line.substr(1, end - 1);
+        } else {
+            const auto type = line.find_last_of(" \t");
+            if (type == std::string_view::npos) return {};
+            line = trim(line.substr(0, type));
+        }
+    } else if (extension != "m3u" || line.starts_with('#')) {
+        return {};
+    }
+    if (line.empty()) return {};
+    return descriptor.parent_path() / platform::pathFromUtf8(line);
+}
+
 namespace {
 
 // The first file an .m3u playlist lists, relative to the playlist; empty if none.
 fs::path firstPlaylistEntry(const fs::path& playlist) {
     std::ifstream stream(playlist);
-    for (std::string line; std::getline(stream, line);) {
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-        if (line.empty() || line.front() == '#') continue;
-        const fs::path entry = platform::pathFromUtf8(line);
-        return entry.is_absolute() ? entry : playlist.parent_path() / entry;
-    }
+    for (std::string line; std::getline(stream, line);)
+        if (auto entry = discFileReference(playlist, "m3u", line); !entry.empty()) return entry;
     return {};
 }
 
@@ -289,6 +329,46 @@ std::shared_ptr<Archive> openArchive(const fs::path& path, const std::string& ex
 }
 
 } // namespace
+
+SidecarPatches prepareSidecarPatches(const fs::path& path, const ContentSelection& selection,
+                                     bool coreOverride, std::stop_token stop) {
+    SidecarPatches patches;
+    const auto ext = file::extensionLower(path);
+    if (!isArchive(ext)) {
+        const bool possibleGenesis =
+            ext == "bin" && std::ranges::any_of(selection.choices, [](const auto* system) {
+                return system->id == systems::SystemId::Genesis;
+            });
+        if (patchableContent(ext, &selection) ||
+            (!selection.extension.empty() && patchableContent(selection.extension, &selection)) ||
+            possibleGenesis)
+            patches.source = readSidecar(path, stop);
+        return patches;
+    }
+
+    auto archive = selection.archive;
+    if (!archive && coreOverride && !stop.stop_requested()) {
+        std::string error;
+        archive = openArchive(path, ext, error);
+    }
+    if (!archive || (!coreOverride && !patchableContent(selection.extension, &selection)))
+        return patches;
+
+    patches.source = readSidecar(path, stop);
+    if (patches.source) return patches;
+
+    const unsigned first = coreOverride ? 0 : selection.archiveIndex;
+    const unsigned end = coreOverride ? archive->count() : first + 1;
+    for (unsigned i = first; i < end && !stop.stop_requested(); ++i) {
+        const auto entry = archive->name(i);
+        if (!entry || !archive->supported(i)) continue;
+        const auto stem = std::string(stemOf(*entry));
+        if (stem.empty() || patches.members.contains(stem)) continue;
+        if (auto patch = readSidecar(memberSidecarBase(path, *entry), stop))
+            patches.members.emplace(stem, std::move(*patch));
+    }
+    return patches;
+}
 
 std::string detectContent(const fs::path& path, ContentSelection& out) {
     out = {};
@@ -370,7 +450,7 @@ std::string detectContent(const fs::path& path, ContentSelection& out) {
 std::string openContent(const fs::path& path, const std::function<bool(std::string_view)>& accepts,
                         const std::function<bool(std::string_view)>& needFullpath,
                         const fs::path& tempDir, Content& out, const ContentSelection* selection,
-                        bool blockExtract, bool autoPatch) {
+                        bool blockExtract, bool autoPatch, const SidecarPatches* sidecars) {
     releaseContent(out);
     out = Content{};
     out.sourcePath = path;
@@ -434,9 +514,10 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
         const bool renamed = out.extension != original;
         const bool byPath = needFullpath(out.extension);
         // Not an archive the core opens itself: a patch is for the game, not the archive.
-        const auto patch = autoPatch && !archived && patchableContent(out.extension, selection)
-                               ? findPatch(path, {}, nullptr)
-                               : std::nullopt;
+        std::optional<SidecarPatch> localPatch;
+        const auto* patch = autoPatch && !archived && patchableContent(out.extension, selection)
+                                ? findPatch(path, {}, nullptr, sidecars, localPatch)
+                                : nullptr;
         if (byPath && !renamed && !patch) return {};
         std::error_code sizeEc;
         if (byPath && fs::file_size(path, sizeEc) > std::uintmax_t{256} * 1024 * 1024) {
@@ -486,7 +567,8 @@ std::string openContent(const fs::path& path, const std::function<bool(std::stri
                    : archiveError(path, archive->problem());
     }
     if (autoPatch && patchableContent(ext, selection)) {
-        if (const auto patch = findPatch(path, *entry, archive.get()))
+        std::optional<SidecarPatch> localPatch;
+        if (const auto* patch = findPatch(path, *entry, archive.get(), sidecars, localPatch))
             applyFound(*patch, *data, out);
     }
 

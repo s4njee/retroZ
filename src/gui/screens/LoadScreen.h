@@ -5,8 +5,10 @@
 
 #include "gui/Screen.h"
 #include "gui/screens/FileList.h"
+#include "library/FileWork.h"
 
 #include <string>
+#include <variant>
 
 namespace retroz::gui {
 
@@ -16,6 +18,8 @@ public:
 
     std::string_view title() const override { return "LOAD GAME"; }
     void opened(Gui& gui) override;
+    void closed(Gui& gui) override;
+    void tick(Gui& gui) override;
     void draw(Gui& gui, Painter& p) override;
     void click(Gui& gui, int x, int y) override;
     void drag(Gui& gui, int x, int y) override;
@@ -41,7 +45,16 @@ private:
     Pane files() { return {view_, cursor_, static_cast<int>(list_.names.size())}; }
     Pane dirs() { return {dirView_, dirCursor_, static_cast<int>(list_.dirs.size())}; }
 
-    void refresh(Gui& gui);     // GetLoadData
+    struct TypedFile {
+        std::filesystem::path path;
+        bool remember = false;
+    };
+    // A typed prefix which didn't name a file or directory uses the highlighted entry.
+    using BrowseResult = std::variant<std::monostate, DirListing, TypedFile>;
+    void browse(Gui& gui, library::FileWork<BrowseResult>::Work work);
+    void applyBrowse(Gui& gui, BrowseResult result);
+    void refresh(Gui& gui); // GetLoadData
+    void refresh(Gui& gui, std::filesystem::path dir);
     void chooseEntry(Gui& gui); // GUILoadData
     void enterTyped(Gui& gui);  // GUILoadManualDir
     void changeDir(Gui& gui, const std::filesystem::path& dir);
@@ -61,6 +74,7 @@ private:
     void scrollTimers(Gui& gui);
 
     DirListing list_;
+    library::FileWork<BrowseResult> browse_;
     int view_ = 0, cursor_ = 0, dirView_ = 0, dirCursor_ = 0; // GUIcurrent*loc
     bool dirPane_ = false;                                    // GUIcurrentfilewin
     std::string typed_;                                       // GUILoadTextA

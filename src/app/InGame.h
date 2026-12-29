@@ -12,12 +12,15 @@
 #include "emu/StateSlots.h"
 #include "gui/Osd.h"
 #include "input/Hotkeys.h"
+#include "library/FileWork.h"
 #include "video/Frame.h"
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -38,6 +41,7 @@ public:
         std::function<void()> openLoadWindow; // QUICK LOAD
         std::function<void()> quit;           // QUICK EXIT
         std::function<void()> inputChanged;   // USE PLAYER 1/2 WITH 3/4 toggled
+        bool backgroundStateFiles = false;
     };
 
     InGame(emu::Session& session, config::Settings& settings, Actions actions);
@@ -69,9 +73,16 @@ public:
 
     // GAME > SAVE STATE / OPEN STATE / PICK STATE.
     int slot() const { return slots_.current(); }
-    void setSlot(int slot) { slots_.select(slot); }
+    void setSlot(int slot);
     void saveState(std::int64_t now);
+    // Starts the automatic state write for a pending Windows game exit, if enabled.
+    bool requestAutoState(std::int64_t now);
     void loadState();
+    bool stateSavePending() const { return stateWrite_.valid(); }
+    bool stateLoadPending() const { return queuedLoad_ || stateRead_.running(); }
+    bool cancelStateLoad();
+    // Runs on the game thread. A reported write result lets the app finish a pending exit.
+    std::optional<bool> pollStateFiles();
 
     std::filesystem::path moviePath(int slot) const;
     std::string recordMovie(int slot, emu::MovieStart start);
@@ -119,7 +130,16 @@ private:
     void configureRewind();
     int rewindInterval() const;
     std::array<std::string, 4> romInfo() const;
+    void showLoadedGameInfo();
     void loadPickerThumbnail();
+    struct LoadRequest {
+        int slot;
+        bool keepSram;
+    };
+    void checkInitialStates(bool openAutoState);
+    void startStateLoad(LoadRequest request);
+    bool startStateWrite(int slot, std::int64_t now);
+    bool finishStateWrite();
 
     emu::Session& session_;
     config::Settings& settings_;
@@ -127,6 +147,19 @@ private:
 
     gui::Osd osd_;
     emu::StateSlots slots_;
+    std::future<bool> stateWrite_;
+    int savedSlot_ = 0, previousSlot_ = 0;
+    std::uint64_t slotSelection_ = 0, saveSelection_ = 0;
+    struct StateRead {
+        std::optional<emu::StateSlots::ReadResult> state = std::nullopt;
+        bool keepSram = false;
+        std::optional<std::uint64_t> selectionAtOpen = std::nullopt;
+        int latestSlot = -1;
+    };
+    library::FileWork<StateRead> stateRead_;
+    bool initialStatesPending_ = false;
+    std::optional<std::uint64_t> autoStateFrame_; // the frame requestAutoState() saved
+    std::optional<LoadRequest> queuedLoad_;
     emu::Rewind rewind_;
     std::vector<emu::Cheat> cheats_;
     emu::CheatSearch search_;
@@ -154,7 +187,8 @@ private:
     bool pickerOpen_ = false;
     bool pickerWhite_ = true;
     unsigned pickerTicks_ = 0;
-    video::Frame pickerThumb_;
+    emu::StateSlots::Preview pickerPreview_;
+    library::FileWork<emu::StateSlots::Preview> pickerRead_;
 };
 
 } // namespace retroz

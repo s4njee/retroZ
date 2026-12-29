@@ -172,6 +172,22 @@ TEST_CASE("auto increment moves to the next slot, wrapping at 100") {
     CHECK(detached.current() == 0);
 }
 
+TEST_CASE("a state from another core leaves the active game untouched") {
+    Game g;
+    g.run(5);
+    std::vector<std::uint8_t> payload;
+    REQUIRE(g.session.serializeState(payload).empty());
+    emu::StateInfo info;
+    info.coreName = "Different core";
+    REQUIRE(retroz::file::writeAtomic(g.slots.path(0), emu::encodeState(info, payload)).empty());
+    g.run(7);
+    const auto before = sramCounter(g.session);
+    bool loaded = true;
+    CHECK(g.slots.loadCurrent(g.session, false, loaded) == "STATE 0 NEEDS A DIFFERENT CORE.");
+    CHECK_FALSE(loaded);
+    CHECK(sramCounter(g.session) == before);
+}
+
 TEST_CASE("LOAD SRAM WITH STATE off keeps the battery save") {
     Game g;
     g.run(5);

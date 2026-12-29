@@ -15,6 +15,8 @@
 
 extern "C" void* objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void* pool);
+#elif defined(_WIN32)
+#include <windows.h>
 #endif
 
 namespace retroz::platform {
@@ -91,8 +93,14 @@ SharedSurface::~SharedSurface() = default;
 bool SharedSurface::attachToTexture() const { return false; }
 void waitUntilScheduled(void*) {}
 std::vector<std::filesystem::path> vulkanLibraries() {
-#ifdef _WIN32
-    return {"vulkan-1.dll"};
+#if defined(_WIN32)
+    // Use the system loader even when a game is launched from an untrusted folder.
+    wchar_t directory[MAX_PATH];
+    const UINT size = GetSystemDirectoryW(directory, MAX_PATH);
+    if (size != 0 && size < MAX_PATH) {
+        return {std::filesystem::path(directory) / "vulkan-1.dll"};
+    }
+    return {};
 #else
     return {"libvulkan.so.1"};
 #endif

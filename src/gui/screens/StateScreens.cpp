@@ -269,9 +269,10 @@ void DiscSystemScreen::load(Gui& gui) {
     if (cursor_ >= static_cast<int>(question.choices.size())) return;
     gui.closeWindow(id());
     const auto system = question.choices[static_cast<std::size_t>(cursor_)]->id;
-    if (!gui.host().loadDisc(question.path, system)) return;
-    gui.rememberGame(question.path);
-    gui.closeWindow(WindowId::Load);
+    gui.host().requestDisc(question.path, system, [&gui, path = question.path] {
+        gui.rememberGame(path);
+        gui.closeWindow(WindowId::Load);
+    });
 }
 
 } // namespace retroz::gui

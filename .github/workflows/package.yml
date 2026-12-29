@@ -1,9 +1,10 @@
 name: Package
 
 # Builds the Linux AppImage (one file with the bundled cores) and tests it on several
-# distributions, builds and tests the macOS app, and publishes both:
+# distributions, and builds and tests the macOS app and Windows ZIP:
 #   - a push to main replaces the assets of the rolling "continuous" prerelease;
-#   - a pushed tag vX.Y.Z creates the GitHub release for that tag.
+#   - a pushed tag vX.Y.Z creates the GitHub release for that tag; Windows assets
+#     use the separately qualified candidate in publish-windows.yml.
 # Pull requests build and test it only. See docs/packaging.md.
 
 on:
@@ -25,6 +26,7 @@ jobs:
     container: ubuntu:22.04
     outputs:
       name: ${{ steps.name.outputs.name }}
+      artifact: appimage-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,7 +64,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: appimage
+          name: appimage-${{ github.run_attempt }}
           path: |
             out/${{ steps.name.outputs.name }}
             out/${{ steps.name.outputs.name }}.sha256
@@ -132,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: appimage
+          name: ${{ needs.appimage.outputs.artifact }}
           path: out
       - name: Smoke test
         env:
@@ -144,6 +146,8 @@ jobs:
   macos:
     name: macOS app
     runs-on: macos-latest
+    outputs:
+      artifact: macos-app-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
 
@@ -189,70 +193,211 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-app
+          name: macos-app-${{ github.run_attempt }}
           path: |
             out/${{ steps.name.outputs.name }}
             out/${{ steps.name.outputs.name }}.sha256
           if-no-files-found: error
 
   windows:
-    name: Windows package
+    name: Windows x64 ZIP
     runs-on: windows-latest
+    outputs:
+      name: ${{ steps.archive.outputs.name }}
+      sign: ${{ steps.archive.outputs.sign }}
+      artifact: ${{ steps.archive.outputs.artifact }}
+      symbols: windows-x64-symbols-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
       - uses: actions/cache@v4
-        with:
-          path: out/shader-build
-          key: windows-shaders-${{ hashFiles('tools/build-shader-runtime.sh') }}
-      - name: Install NSIS
-        run: choco install nsis --version 3.11.0 --no-progress -y
-      - name: Build and smoke-test the development ZIP
         if: github.ref_type != 'tag'
+        with:
+          path: build/windows-cores-cache
+          key: windows-x64-core-archives-${{ hashFiles('cores.lock.json') }}
+      - name: Set up software OpenGL for CTest
+        shell: pwsh
         run: |
-          $name = 'retroZ-continuous-windows-x86_64.zip'
-          $env:Path += ";$env:ProgramFiles/7-Zip;$env:ProgramFiles/Git/usr/bin"
-          & ./packaging/windows/package.ps1 -OutDir out -Installer -AssetName $name
-      - name: Build and sign the tagged application
-        if: github.ref_type == 'tag'
+          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa"
+          "SDL_OPENGL_LIBRARY=$(Join-Path $driver 'opengl32.dll')" >> $env:GITHUB_ENV
+          'GALLIUM_DRIVER=llvmpipe', 'LP_NUM_THREADS=4' >> $env:GITHUB_ENV
+          $driver >> $env:GITHUB_PATH
+      - name: Name the ZIP
+        id: archive
+        shell: pwsh
+        run: |
+          $version = 'continuous'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME -replace '^v', '' }
+          $sign = $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          $artifact = if ($sign) { 'windows-x64-unsigned' } else { 'windows-x64' }
+          "sign=$($sign.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "name=retroZ-$version-windows-x64.zip" >> $env:GITHUB_OUTPUT
+          "artifact=$artifact-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - name: Build, test and package
+        shell: pwsh
         env:
-          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
-          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          RETROZ_ZIP_NAME: ${{ steps.archive.outputs.name }}
         run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1)
-          $name = "retroZ-$version-windows-x86_64.zip"
-          $env:Path += ";$env:ProgramFiles/7-Zip;$env:ProgramFiles/Git/usr/bin"
-          & ./packaging/windows/package.ps1 -OutDir out -Small -Installer -Sign -AssetName $name
-      - name: Test the installer and generate checksums
-        run: |
-          $setup = Get-ChildItem out -Filter '*-setup.exe' -File
-          & ./packaging/windows/installer-smoke.ps1 -Installer $setup.FullName
-          Get-ChildItem out -File | Where-Object Extension -in '.zip','.exe' | ForEach-Object {
-            $digest = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$digest  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii
-          }
+          $releaseTag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
+          tools/build-shader-runtime.ps1 -OutputDirectory build/windows-shader
+          packaging/windows/package.ps1 -ArchiveName $env:RETROZ_ZIP_NAME -ReleaseTag $releaseTag `
+            -ShaderRuntime build/windows-shader/librashader.dll
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-app
+          name: ${{ steps.archive.outputs.artifact }}
           path: |
-            out/*.zip
-            out/*-setup.exe
-            out/*.sha256
+            out/windows/*.zip
+            out/windows/*.zip.sha256
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-symbols-${{ github.run_attempt }}
+          path: out/windows/*.pdb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64-ctest-${{ github.run_attempt }}
+          path: |
+            build/windows-release/Testing/Temporary/*.log
+            build/windows-release/Testing/Temporary/windows-ctest.xml
+            build/windows-release/Testing/Temporary/library-shots/*.png
+
+  windows-sign:
+    name: Sign the stable Windows ZIP
+    needs: windows
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref_type == 'tag' && needs.windows.outputs.sign == 'true'
+    runs-on: windows-latest
+    environment: windows-release
+    permissions:
+      contents: read
+    outputs:
+      artifact: windows-x64-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows.outputs.artifact }}
+          path: out/windows-unsigned
+      - name: Sign both executables and checksum the final ZIP
+        shell: pwsh
+        env:
+          RETROZ_ZIP_NAME: ${{ needs.windows.outputs.name }}
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: packaging/windows/sign-release.ps1 "out/windows-unsigned/$env:RETROZ_ZIP_NAME" out/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-${{ github.run_attempt }}
+          path: |
+            out/windows/*.zip
+            out/windows/*.zip.sha256
+          if-no-files-found: error
+
+  windows-smoke:
+    name: Test the extracted Windows ZIP
+    needs: [windows, windows-sign]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.windows-sign.result == 'success' || needs.windows.outputs.sign == 'false') }}
+    runs-on: windows-latest
+    outputs:
+      artifact: windows-x64-smoke-logs-${{ github.run_attempt }}
+      package: ${{ needs.windows-sign.outputs.artifact || needs.windows.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows-sign.outputs.artifact || needs.windows.outputs.artifact }}
+          path: out/windows
+      - uses: actions/cache@v4
+        if: github.ref_type == 'tag'
+        with:
+          path: build/windows-cores-cache
+          key: windows-x64-core-archives-${{ hashFiles('cores.lock.json') }}
+      - name: Run packaged smoke tests
+        shell: pwsh
+        env:
+          RETROZ_ZIP_NAME: ${{ needs.windows.outputs.name }}
+          RETROZ_ZIP_ARTIFACT: ${{ needs.windows-sign.outputs.artifact || needs.windows.outputs.artifact }}
+          RETROZ_SYMBOLS_ARTIFACT: ${{ needs.windows.outputs.symbols }}
+        run: |
+          New-Item -ItemType Directory -Force out/windows-smoke | Out-Null
+          $env:RETROZ_ZIP_ARTIFACT > out/windows-smoke/package-artifact.txt
+          $report = 'out/windows-smoke/summary.log'
+          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa"
+          $fixtureArgs = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $testBundle = "$env:RUNNER_TEMP/retroz-core-fixture"
+            python tools/fetch-cores.py --platform windows-x86_64 --cache build/windows-cores-cache `
+              --out "$testBundle/cores" --licenses "$testBundle/licenses/cores"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $fixtureArgs = @('--test-core-bundle', $testBundle)
+          }
+          python -u packaging/windows/smoke-test.py "out/windows/$env:RETROZ_ZIP_NAME" `
+            --logs out/windows-smoke --software-gl $driver --check-default-profile @fixtureArgs 2>&1 |
+            Tee-Object -FilePath $report
+          $status = $LASTEXITCODE
+          $lines = Get-Content -LiteralPath $report
+          '## Windows package checks', '' >> $env:GITHUB_STEP_SUMMARY
+          "- Windows ZIP artifact: $env:RETROZ_ZIP_ARTIFACT" >> $env:GITHUB_STEP_SUMMARY
+          "- Windows symbols artifact: $env:RETROZ_SYMBOLS_ARTIFACT" >> $env:GITHUB_STEP_SUMMARY
+          $lines | Where-Object { $_ -match '^(Archive|SHA-256|Windows|Version|Result) ' } |
+            ForEach-Object { "- $_" >> $env:GITHUB_STEP_SUMMARY }
+          foreach ($outcome in @('Passed', 'Skipped', 'Unavailable', 'Failed')) {
+            $checks = $lines | Where-Object { $_ -match "^$outcome[ :]" }
+            if ($checks) {
+              '', "### $outcome", '', '```text' >> $env:GITHUB_STEP_SUMMARY
+              $checks >> $env:GITHUB_STEP_SUMMARY
+              '```' >> $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64-smoke-logs-${{ github.run_attempt }}
+          path: |
+            out/windows-smoke/*.log
+            out/windows-smoke/package-artifact.txt
 
   channels:
     name: Generate tagged distribution manifests
-    if: github.ref_type == 'tag'
-    needs: [appimage, appimage-arm64, macos, windows]
+    needs: [appimage, appimage-arm64, macos, windows, windows-sign, windows-smoke]
+    # Package channels only take stable versions, whose Windows ZIP is signed.
+    if: >-
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.windows.outputs.sign == 'true' &&
+      needs.appimage.result == 'success' && needs.appimage-arm64.result == 'success' &&
+      needs.macos.result == 'success' && needs.windows-smoke.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: ${{ needs.appimage.outputs.artifact }}
           path: out
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-arm64
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.macos.outputs.artifact }}
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows-smoke.outputs.package }}
+          path: out
       - name: Archive the corresponding source
         run: |
           version=${GITHUB_REF_NAME#v}
@@ -283,13 +428,13 @@ jobs:
 
   publish:
     name: Publish
-    needs: [appimage, appimage-arm64, distros, macos, windows, channels]
+    needs: [appimage, appimage-arm64, distros, macos, windows, windows-smoke, channels]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
       needs.appimage.result == 'success' && needs.appimage-arm64.result == 'success' &&
       needs.distros.result == 'success' && needs.macos.result == 'success' &&
-      needs.windows.result == 'success' &&
-      (github.ref_type != 'tag' || needs.channels.result == 'success') }}
+      needs.windows-smoke.result == 'success' &&
+      (needs.windows.outputs.sign != 'true' || needs.channels.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -297,9 +442,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/main' && vars.RETROZ_PUBLISH_WINDOWS == 'true'
       - uses: actions/download-artifact@v4
         with:
-          name: appimage
+          name: ${{ needs.appimage.outputs.artifact }}
           path: out
 
       - uses: actions/download-artifact@v4
@@ -309,16 +456,31 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: macos-app
+          name: ${{ needs.macos.outputs.artifact }}
           path: out
-
+      # Continuous can attach its smoke-tested development ZIP once the bundle is approved.
+      # A versioned release requires clean-machine results tied to the exact ZIP.
       - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/main' && vars.RETROZ_PUBLISH_WINDOWS == 'true'
         with:
-          name: windows-app
+          name: ${{ needs.windows-smoke.outputs.package }}
           path: out
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/main' && vars.RETROZ_PUBLISH_WINDOWS == 'true'
+        with:
+          name: ${{ needs.windows-smoke.outputs.artifact }}
+          path: windows-verification
+
+      - name: Verify continuous Windows asset before publishing
+        if: github.ref == 'refs/heads/main' && vars.RETROZ_PUBLISH_WINDOWS == 'true'
+        env:
+          WINDOWS_ZIP: ${{ needs.windows.outputs.name }}
+        run: |
+          (cd out && sha256sum --check "$WINDOWS_ZIP.sha256")
+          bash packaging/windows/verify-smoke-receipt.sh windows-verification/candidate.log "out/$WINDOWS_ZIP"
 
       - uses: actions/download-artifact@v4
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && needs.windows.outputs.sign == 'true'
         with:
           name: tagged-distribution
           path: out
@@ -335,7 +497,9 @@ jobs:
           export GNUPGHOME
           GNUPGHOME=$(mktemp -d)
           printf '%s' "$RELEASE_GPG_KEY" | base64 --decode | gpg --batch --import
-          sha256sum ./*.AppImage ./*.zip ./*-setup.exe ./*.tar.gz > SHA256SUMS
+          sha256sum ./*.AppImage ./*.zip > SHA256SUMS
+          shopt -s nullglob
+          for source in ./*.tar.gz; do sha256sum "$source" >> SHA256SUMS; done
           sha256sum --check SHA256SUMS
           printf '%s\n' "$RELEASE_GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
             --passphrase-fd 0 --local-user "$RELEASE_GPG_FINGERPRINT" --armor --detach-sign SHA256SUMS
@@ -345,12 +509,34 @@ jobs:
       - name: Release ${{ github.ref_name }}
         if: github.ref_type == 'tag'
         run: |
+          if release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets 2>/dev/null); then
+            if ! jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+              echo "The existing release for $GITHUB_REF_NAME is still a draft." >&2
+              exit 1
+            fi
+            for asset in out/*; do
+              if ! jq -e --arg asset "${asset##*/}" 'any(.assets[]; .name == $asset)' <<< "$release" >/dev/null; then
+                echo "The existing release for $GITHUB_REF_NAME is missing ${asset##*/}." >&2
+                exit 1
+              fi
+            done
+            echo "The Linux and macOS assets for $GITHUB_REF_NAME are already published."
+            exit 0
+          fi
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then prerelease=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes \
-            --title "retroZ ${GITHUB_REF_NAME#v}"
+            "${prerelease[@]}" --title "retroZ ${GITHUB_REF_NAME#v}"
 
       - name: Update the continuous prerelease
+        id: rolling-release
         if: github.ref == 'refs/heads/main'
         run: |
+          latest=$(gh api "repos/${GH_REPO}/git/ref/heads/main" --jq .object.sha)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "This run built $GITHUB_SHA. The current main commit is $latest."
+            exit 0
+          fi
           notes="Built from ${GITHUB_SHA} on main. This is a development build, replaced on every push."
           if gh release view continuous >/dev/null 2>&1; then
             gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/continuous" -f sha="$GITHUB_SHA" -F force=true
@@ -360,3 +546,16 @@ jobs:
             gh release create continuous out/* --prerelease --target "$GITHUB_SHA" \
               --title "Continuous build" --notes "$notes"
           fi
+          echo 'published=true' >> "$GITHUB_OUTPUT"
+
+      - name: Verify published continuous Windows asset
+        if: steps.rolling-release.outputs.published == 'true' && vars.RETROZ_PUBLISH_WINDOWS == 'true'
+        env:
+          WINDOWS_ZIP: ${{ needs.windows.outputs.name }}
+        run: |
+          mkdir published-windows
+          gh release download continuous --pattern "$WINDOWS_ZIP" --pattern "$WINDOWS_ZIP.sha256" \
+            --dir published-windows
+          cmp "out/$WINDOWS_ZIP.sha256" "published-windows/$WINDOWS_ZIP.sha256"
+          cd published-windows
+          sha256sum --check "$WINDOWS_ZIP.sha256"

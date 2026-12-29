@@ -267,12 +267,12 @@ missing or stale core.
 
 **S12.3.1** As a player with a retroZ checkout, I want one command to install GameCube and Wii
 support.
-- [x] `python3 tools/install-dolphin.py`, plain Python with no dependencies like the other
-  tools (Linux so far; Windows and macOS paths are written but untested):
+- [x] `tools/install-dolphin.py`, a Python script for Linux, Windows x64 and macOS:
   1. **Checks what's needed first** and stops with a clear list of what's missing:
-     - git, CMake 3.25+ (4.2+ on Windows) and a C++23 compiler (GCC 13+, Clang 17+,
-       Visual Studio 2026, Xcode 15+)
-     - Ninja (except on Windows, which uses the Visual Studio generator)
+     - Git, CMake 3.25+ and a C++23 compiler (GCC 13+, Clang 17+, Xcode 15+,
+       or MSVC 19.51.36252+ and Windows SDK 10.0.22621+).
+     - Ninja. The default Windows build uses the Visual Studio 2026 generator
+       with CMake 4.2+ instead.
      - on Linux, the headers the build needs
 
      It prints the package manager command for the distribution (Debian/Ubuntu, Fedora,
@@ -331,10 +331,11 @@ support.
     (from the bundled libusb or hidapi), besides the C and C++ runtimes. The buildbot core
     also needed X11, EGL, libusb and liblzma. To be recorded in `docs/packaging.md`.
   - **Size:** the core is 29 MB, Release, unstripped.
-- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio 2026
-  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Dolphin 2609b
-  refuses older versions, and the generator needs CMake 4.2 or later. Adds `Externals/wil` to
-  the fetched Externals on Windows.
+- [x] Windows: built the x64 core with MSVC 19.53, Windows SDK 10.0.26100,
+  Ninja and `/MT`. The installer fetches the `Externals/wil` Git submodule and
+  installs the DLL with its matching Sys assets. GameCube and Wii homebrew each
+  ran for 300 frames on native Radeon OpenGL and Mesa llvmpipe.
+  [Build and playback evidence](../backlog-windows.md#windows-dolphin-qualification)
 - [ ] macOS: the current machine's architecture by default. Packaging builds arm64 and x86_64
   separately and joins them with `lipo`.
 - [ ] CI runs the script on each OS: the `Dolphin core` jobs in `ci.yml` (added 2026-12-03).
@@ -343,9 +344,11 @@ support.
   - **On Linux:** the job builds retroZ and runs `packaging/linux/dolphin-smoke-test.sh` under
     Xvfb. That runs the GameCube test DOL for 300 frames with OpenGL, and checks the core came
     from the install folder and found its `Sys`.
-  - **Windows and macOS:** marked experimental until their first builds pass.
-  - **Still to do:** a run on GitHub (nothing is pushed yet), and the cold build times for
-    `docs/packaging.md`.
+  - **On Windows:** the job builds with x64 MSVC and runs both probes with Windows
+    Mesa llvmpipe. The hosted Windows job passed both probes.
+    [Windows Dolphin CI run](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630076)
+  - **Still to do:** record the cold build times in `docs/packaging.md` and verify the hosted
+    macOS build. The Windows and macOS Dolphin jobs are experimental.
 - [x] The packaging container builds it too, opt-in: `build-in-container.sh` with
   `WITH_DOLPHIN=1`. **Tested in `ubuntu:22.04` on 2026-12-03:** the whole packaging run, with
   retroZ's tests, the AppImage and its smoke test, took 5 minutes. The core built with GCC

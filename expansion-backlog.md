@@ -49,7 +49,10 @@ Left to do:
       program has run.
 - [ ] Pin the core in `cores.lock.json` once libretro has a stable build of it, and bundle it
       with MoltenVK and libusb.
-- [ ] Try it on Linux and Windows. X13 verified Vulkan core readback on Linux; Dolphin and Cemu still need their own platform runs.
+- [ ] Try it on Linux, where X13 verified Vulkan core readback. Windows x64 ran the Cemu homebrew probe through native
+      OpenGL and kept presenting both colors after resizing.
+      [Windows qualification](backlog-windows.md#windows-cemu-qualification)
+      · [Vulkan work](#x13--vulkan-rendering)
 
 ## What every new system needs
 
@@ -411,8 +414,10 @@ same seam.
 - [x] retroZ's game keeps its state while the other emulator runs, as with Eden.
 
 **SX12.3** As a player on Windows, I want Switch games to launch too.
-- [x] Windows x86-64 launcher lookup and the installer use Eden's verified release ZIP.
-- [ ] Run the Windows launcher with the smoke test's original homebrew NRO on native Windows.
+- [x] `tools/install-eden.py` installs the pinned Windows x64 release. RetroZ
+      finds the default install or uses a configured path and boots the
+      smoke test's homebrew NRO.
+      [Windows qualification](backlog-windows.md#windows-eden-qualification)
 
 Azahar 2127.1.1 ran the original `loop.3dsx` for 120 frames through Vulkan on Apple Silicon.
 The macOS fake-emulator tests checked argument passing, pause, resume and process lifetime
@@ -420,13 +425,14 @@ for all three standalone emulators. The published macOS ARMSX2 nightly links to 
 at build-machine paths, so the launcher skips that unloadable build. Booting a PS2 game in
 LRPS2 or ARMSX2 still needs a usable core build and a player-provided BIOS. The Eden 0.2.1
 ZIP's checksum, executable and licenses were verified.
-The Windows executable timed out under Wine on the Apple Silicon test host, before a
-guest boot could be verified.
 
 ## X13 — Vulkan rendering
 
 plan.md §6 and risk 1 (macOS dropping OpenGL) both point here, and the Dolphin plan has the
 first stories for `RETRO_HW_CONTEXT_VULKAN`. This epic is what remains after Dolphin's.
+
+Windows x64 can share Vulkan core frames with its OpenGL frontend through Direct3D 11.
+[Windows Vulkan qualification](backlog-windows.md#windows-vulkan-qualification)
 
 **SX13.1** As a player, I want accurate N64 graphics and a future-proof macOS build.
 - [x] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on

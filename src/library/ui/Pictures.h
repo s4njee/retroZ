@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -29,8 +31,11 @@ video::Frame resize(const video::Frame& picture, Size size);
 
 class Pictures {
 public:
-    // Keeps up to `budget` bytes of pictures that aren't on screen.
-    explicit Pictures(std::size_t budget = 192 * 1024 * 1024) : budget_(budget) {}
+    using Read = std::function<std::optional<video::Frame>(const std::filesystem::path&)>;
+
+    // Keeps up to `budget` bytes of pictures that aren't on screen. A custom reader
+    // owns its captures because an in-flight read can finish after the view closes.
+    explicit Pictures(std::size_t budget = 192 * 1024 * 1024, Read read = {});
     ~Pictures();
     Pictures(const Pictures&) = delete;
     Pictures& operator=(const Pictures&) = delete;
@@ -59,19 +64,24 @@ private:
         std::uint64_t used = 0; // the drawing that last asked for it
         bool ready = false;
     };
-    void work();
-    bool take(std::unique_lock<std::mutex>& lock, Key& job);
+    struct Jobs {
+        Read read;
+        std::mutex mutex;
+        std::condition_variable wake, idle;
+        std::map<Key, std::uint64_t> wanted; // with the drawing that asked last
+        std::vector<std::pair<Key, video::Frame>> made;
+        std::size_t busy = 0;
+        bool stop = false;
+
+        bool take(std::unique_lock<std::mutex>& lock, Key& job);
+        void work();
+    };
 
     std::size_t budget_;
     std::uint64_t drawing_ = 1;
     std::map<Key, Entry> entries_; // the main thread's
 
-    std::mutex mutex_;
-    std::condition_variable wake_, idle_;
-    std::map<Key, std::uint64_t> wanted_; // with the drawing that asked last
-    std::vector<std::pair<Key, video::Frame>> made_;
-    std::size_t busy_ = 0;
-    bool stop_ = false;
+    std::shared_ptr<Jobs> jobs_;
     std::vector<std::thread> threads_;
 };
 

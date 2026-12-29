@@ -106,6 +106,8 @@ const CoreDownload* CoreCatalog::find(std::string_view name) const {
 std::optional<std::vector<std::uint8_t>> CoreCatalog::licenseText(const CoreDownload& core) const {
     if (!isCoreName(core.name)) return std::nullopt;
     auto license = readLimited(directory_ / "core-licenses" / (core.name + ".txt"), 256 * 1024);
+    if (!license) // where the Windows package keeps them
+        license = readLimited(directory_ / "licenses/cores" / (core.name + ".txt"), 256 * 1024);
     if (!license || platform::sha256Hex(*license) != core.licenseSha256) return std::nullopt;
     return license;
 }

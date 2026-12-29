@@ -71,9 +71,16 @@ public:
     virtual bool linkSufami(const std::filesystem::path&) { return false; }
     virtual bool superGameBoy(const std::filesystem::path&) { return false; }
     virtual void toggleSuperGameBoy(const std::filesystem::path&) {}
+    virtual void requestGame(const std::filesystem::path& path, std::function<void()> done = {}) {
+        if (loadGame(path) && done) done();
+    }
     // The same for a disc image whose system the player chose (Gui::askDiscSystem), which the
     // host remembers if the game loads.
     virtual bool loadDisc(const std::filesystem::path&, systems::SystemId) { return false; }
+    virtual void requestDisc(const std::filesystem::path& path, systems::SystemId system,
+                             std::function<void()> done = {}) {
+        if (loadDisc(path, system) && done) done();
+    }
     virtual void saveConfig() = 0; // MISC > SAVE CFG
     // A setting changed that the host applies (video, sound, speed...).
     virtual void settingsChanged() {}
@@ -140,6 +147,7 @@ public:
     virtual bool systemDarkMode() { return true; }
     // Drives or volumes the Load window lists after the directories.
     virtual std::vector<platform::VolumeRoot> volumeRoots() { return platform::volumeRoots(); }
+    virtual bool browseFilesInBackground() const { return false; }
 };
 
 class Gui {
@@ -163,7 +171,7 @@ public:
     void rememberGame(const std::filesystem::path& path, std::string_view displayName = {});
 
     // Asks which of `choices` a disc image is for, in the DISC SYSTEM window, then loads it with
-    // GuiHost::loadDisc().
+    // GuiHost::requestDisc().
     struct DiscQuestion {
         std::filesystem::path path;
         std::vector<const systems::System*> choices;

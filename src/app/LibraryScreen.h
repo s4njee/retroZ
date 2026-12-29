@@ -37,10 +37,12 @@ public:
         std::function<void()> loadState;
         std::function<void()> reset;
         std::function<void()> closeGame;
+        std::function<void()> showDataFolder;
     };
     // `indexFile` is where the list of games is kept (empty: nowhere).
     LibraryScreen(config::Settings& settings, library::History& history,
-                  std::filesystem::path indexFile, Actions actions);
+                  std::filesystem::path indexFile, Actions actions,
+                  std::filesystem::path portableRoot = {});
     ~LibraryScreen();
 
     void scan() { shelf_.scan(); }

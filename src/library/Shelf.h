@@ -3,17 +3,15 @@
 #pragma once
 
 #include "config/Settings.h"
+#include "library/FileWork.h"
 #include "library/History.h"
 #include "library/Library.h"
 #include "library/Media.h"
 #include "library/Scan.h"
 
-#include <atomic>
 #include <cstddef>
 #include <filesystem>
-#include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace retroz::library {
@@ -23,8 +21,8 @@ public:
     // Reads the index in `file` (empty: none is kept). Nothing is scanned yet. `scraped` is the
     // folder of retroZ's own scraping (Scraper.h).
     Shelf(std::vector<std::string>& folders, History& history, std::filesystem::path file,
-          std::filesystem::path esDe = defaultEsDeFolder(), std::filesystem::path scraped = {});
-    ~Shelf();
+          std::filesystem::path esDe = defaultEsDeFolder(), std::filesystem::path scraped = {},
+          std::filesystem::path portableRoot = {});
     Shelf(const Shelf&) = delete;
     Shelf& operator=(const Shelf&) = delete;
 
@@ -49,7 +47,6 @@ public:
 
 private:
     void setIndex(Index index);
-    void stopPictures();
     void save() const;
 
     std::vector<std::string>& folders_;
@@ -57,14 +54,12 @@ private:
     std::filesystem::path file_;
     std::filesystem::path esDe_;
     std::filesystem::path scraped_;
+    std::filesystem::path portableRoot_;
     Index index_;
     std::vector<GameMedia> media_;
     Scanner scanner_;
 
-    std::thread pictures_;
-    std::atomic<bool> cancel_ = false;
-    std::atomic<bool> done_ = false;
-    std::vector<GameMedia> foundMedia_; // the thread's until done_
+    FileWork<std::vector<GameMedia>> pictures_;
 };
 
 } // namespace retroz::library

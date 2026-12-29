@@ -367,6 +367,7 @@ void Gui::closeWindow(WindowId id, bool restoreMenu) {
     const auto it = std::find(windowOrder_.begin(), windowOrder_.end(), id);
     if (it == windowOrder_.end()) return;
     windowOrder_.erase(it);
+    screen(id).closed(*this);
     hold_ = Hold::None;
     pressedButtonId_ = 0;
     if (restoreMenu && windowOrder_.empty()) menu_ = previousMenu_;
@@ -414,21 +415,25 @@ void Gui::askDiscSystem(const std::filesystem::path& path,
 
 void Gui::loadRecent(int slot) {
     // loadquickfname.
-    auto& games = settings_.recent.games;
-    const config::RecentGame game = games[static_cast<std::size_t>(slot)];
+    const config::RecentGame game = settings_.recent.games[static_cast<std::size_t>(slot)];
     if (game.empty()) return;
     const auto path = platform::pathFromUtf8(game.dir) / platform::pathFromUtf8(game.file);
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec)) {
-        showMessage("FILE NOT FOUND.");
-        return;
+    if constexpr (platform::currentOs() != platform::Os::Windows) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec)) {
+            showMessage("FILE NOT FOUND.");
+            return;
+        }
     }
     if (!windowOrder_.empty()) menu_ = previousMenu_;
-    if (host_.loadGame(path) && slot != 0 && !settings_.recent.freeze) {
-        // Move the entry to the top.
-        std::rotate(games.begin(), games.begin() + slot, games.begin() + slot + 1);
+    host_.requestGame(path, [this, game] {
+        auto& recent = settings_.recent;
+        if (recent.freeze) return;
+        const auto entry = std::ranges::find(recent.games, game);
+        if (entry == recent.games.begin() || entry == recent.games.end()) return;
+        std::rotate(recent.games.begin(), entry, entry + 1);
         refreshRecentMenu();
-    }
+    });
 }
 
 void Gui::tryMenuItem() {
@@ -718,7 +723,11 @@ void Gui::render() {
         if (doubleClickTicks_ > 0) --doubleClickTicks_;
         if (scrollTimer1_ > 0) --scrollTimer1_;
         flash_ = (flash_ + 1) & 0x0F;
-        for (const WindowId id : windowOrder_) screen(id).tick(*this);
+        // A completed file check can close its window while a screen ticks.
+        const auto openWindows = windowOrder_;
+        for (const WindowId id : openWindows) {
+            if (isOpen(id)) screen(id).tick(*this);
+        }
     }
     // ZSNES polls the mouse once per frame, so holds (auto-scrolling, sliders) keep going
     // while the pointer is still.

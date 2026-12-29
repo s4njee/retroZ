@@ -26,6 +26,22 @@ build with ParaLLEl-RDP compiled in and a working Vulkan driver. The bundled Lin
 ARM64 source build includes it. GLideN64 remains Mupen64Plus-Next's default. Dolphin
 has a separate **RENDERER** setting in **CONFIG → VIDEO → 3D**.
 
+### Windows
+
+- retroZ loads the system Vulkan loader and matches Vulkan to the adapter of its
+  current OpenGL context by LUID. A hidden Win32 surface gives the core a
+  presentation queue. The frontend checks the bridge first. Where the
+  driver can't share images, frames are copied through memory, as on Linux.
+- The core's image is copied into a Vulkan image backed by a shared Direct3D 11
+  texture. A Win32 keyed mutex controls access across both APIs. Direct3D copies
+  into a texture registered with WGL, and OpenGL takes a copy for the frontend.
+  This keeps frame pixels on the GPU and allows the frontend to retain the
+  last picture across pauses and duplicate frames.
+- Client resizing keeps the core and its context alive. When a core changes
+  picture resolution, each slot replaces its resources on its next use.
+
+### macOS
+
 - **The library:** macOS has no Vulkan of its own. retroZ loads [MoltenVK](https://github.com/KhronosGroup/MoltenVK), which runs Vulkan on Metal, from its own `Frameworks` folder or from Homebrew (`brew install molten-vk`). It isn't bundled. Without it, the RENDERER setting isn't shown and OpenGL is used. With it, Vulkan is the default for Dolphin where supported. retroZ probes the available Vulkan graphics device before loading a core so a core with an OpenGL fallback can use it if needed.
 - **The device:** the core makes its device through libretro's negotiation interface: version 2 (Dolphin) or version 1 (Cemu). retroZ adds the extensions it needs. On macOS it supplies a `VK_EXT_headless_surface` surface for
 cores such as Dolphin. Linux and Windows pass a null surface for offscreen rendering.
@@ -70,10 +86,10 @@ On macOS, the same Vulkan tests can run with a local MoltenVK installation.
 
 The core's context belongs to the window, not to a display mode, so resizing and switching to or from fullscreen keep it: the core's `context_reset` runs once after loading and `context_destroy` once before unloading.
 
-| Context the core asks for | Linux, Windows | macOS |
-|---|---|---|
-| OpenGL core profile (`OPENGL_CORE`) | Up to 4.6 | 4.1 (all macOS offers) |
-| OpenGL compatibility (`OPENGL`) | Up to 4.6 | Not available: a compatibility context can't share with the core profile |
-| Vulkan (`VULKAN`) | With a Vulkan loader and compatible driver | With MoltenVK installed |
+| Context the core asks for | Linux | Windows | macOS |
+|---|---|---|---|
+| OpenGL core profile (`OPENGL_CORE`) | Up to 4.6 | Up to 4.6 | 4.1 (all macOS offers) |
+| OpenGL compatibility (`OPENGL`) | Up to 4.6 | Up to 4.6 | Not available: a compatibility context can't share with the core profile |
+| Vulkan (`VULKAN`) | With a Vulkan loader and compatible driver | The same, through Direct3D 11/WGL sharing where available | With MoltenVK installed |
 
 `--headless` has no GL context, so hardware-rendered cores can't run there; a core with a software fallback uses it.

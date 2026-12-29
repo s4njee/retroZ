@@ -46,7 +46,9 @@ constexpr std::array kEmulators{
                "eden.app",
                "Eden",
                "",
-               "From a retroZ checkout, run:\n  python3 tools/install-eden.py"},
+               currentOs() == Os::Windows
+                   ? "From a retroZ checkout, run:\n  python tools/install-eden.py"
+                   : "From a retroZ checkout, run:\n  python3 tools/install-eden.py"},
     LaunchSpec{{EmulatorId::PCSX2, "PCSX2", "PlayStation 2", "pcsx2", kPS2Files},
                kPCSX2Names,
                kPCSX2Args,
@@ -144,11 +146,6 @@ EmulatorExecutable findEmulator(EmulatorId id, const fs::path& configured, const
             searched += pathToUtf8(bundle) + ", ";
         }
     } else if (currentOs() == Os::Windows) {
-        if (id == EmulatorId::Eden && !localPrograms.empty()) {
-            const auto managed = localPrograms / "retroZ/Eden/eden.exe";
-            if (canExecute(managed)) return {managed, {}, {}};
-            searched += pathToUtf8(managed) + ", ";
-        }
         for (const auto& dir : {localPrograms, applications}) {
             if (dir.empty()) continue;
             for (const auto name : spec.binaries) {

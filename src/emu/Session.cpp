@@ -90,8 +90,8 @@ CoreOptions::Option rendererOption() {
     option.info = "Which of the computer's graphics systems draws the game. Requires core RESTART.";
     option.values = {"opengl", std::string(kVulkan)};
     option.labels = {"OpenGL", "Vulkan"};
-    // Only listed where Vulkan can be used, and there Dolphin is far faster with it (hw-render.md).
-    option.defaultValue = kVulkan;
+    // Keep existing Windows profiles on OpenGL unless the player selects Vulkan.
+    option.defaultValue = platform::currentOs() == platform::Os::Windows ? "opengl" : kVulkan;
     return option;
 }
 
@@ -161,8 +161,9 @@ Session::~Session() {
 }
 
 std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
-                          const ContentSelection* selection, bool coreOverride) {
-    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride);
+                          const ContentSelection* selection, bool coreOverride,
+                          const SidecarPatches* sidecars) {
+    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride, sidecars);
 }
 
 std::string Session::loadSubsystem(const fs::path& corePath, std::string_view ident,
@@ -252,6 +253,7 @@ std::string Session::useTemporarySaves(const fs::path& saveDir) {
 }
 
 std::string Session::saveAllSram() {
+    if (sramSavePending()) finishSramSave();
     std::string error = sram_.save();
     for (auto& sram : subsystemSram_) {
         if (auto err = sram.save(); error.empty()) error = std::move(err);
@@ -259,9 +261,53 @@ std::string Session::saveAllSram() {
     return error;
 }
 
+std::string Session::requestSramSave() {
+    if (!sramWritable_ || sramSavePending() || movieMode() == MovieMode::Playing) return {};
+    std::vector<SramWrite> writes;
+    if (auto snapshot = sram_.snapshot()) writes.push_back({0, std::move(*snapshot), {}});
+    for (std::size_t i = 0; i < subsystemSram_.size(); ++i) {
+        if (auto snapshot = subsystemSram_[i].snapshot())
+            writes.push_back({i + 1, std::move(*snapshot), {}});
+    }
+    if (writes.empty()) return {};
+    try {
+        sramWrite_ = std::async(std::launch::async, [writes = std::move(writes)]() mutable {
+            for (auto& write : writes) write.error = write.snapshot.write();
+            return std::move(writes);
+        });
+    } catch (const std::system_error& error) {
+        return std::format("Cannot start the battery save: {}", error.what());
+    }
+    return {};
+}
+
+std::string Session::finishSramSave() {
+    try {
+        std::string error;
+        for (auto& write : sramWrite_.get()) {
+            if (write.error.empty()) {
+                auto& bank = write.bank == 0 ? sram_ : subsystemSram_[write.bank - 1];
+                bank.recordSaved(std::move(write.snapshot));
+            } else if (error.empty()) {
+                error = std::move(write.error);
+            }
+        }
+        return error;
+    } catch (const std::exception& error) {
+        return std::format("Battery save failed: {}", error.what());
+    }
+}
+
+std::optional<std::string> Session::pollSramSave() {
+    if (!sramSavePending() ||
+        sramWrite_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return std::nullopt;
+    return finishSramSave();
+}
+
 std::string Session::start(const fs::path& corePath, std::span<const fs::path> contentPaths,
                            std::string_view ident, const ContentSelection* selection,
-                           bool coreOverride) {
+                           bool coreOverride, const SidecarPatches* sidecars) {
     unload();
 
     std::string error;
@@ -325,7 +371,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     };
     error = special ? openSubsystemContent(subsystem, contentPaths, selection)
                     : openContent(contentPaths.front(), accepts, needFullpath, dirs_.temp, content_,
-                                  selection, info.blockExtract, autoPatch_);
+                                  selection, info.blockExtract, autoPatch_, sidecars);
     if (!error.empty()) {
         unload();
         return error;
@@ -353,15 +399,14 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         games[i].size = content.data.size();
     }
 
-    // Older Snes9x builds inspect both SNES header positions even for a one-bank LoROM.
-    // Give them storage for both positions while keeping the cartridge's true size.
-    constexpr std::size_t headerBankSize = 64 * 1024;
-    std::vector<std::uint8_t> cartridgeWithHeaderSpace;
+    // Snes9x 1.63 probes both SNES header locations even for a single-bank LoROM.
+    // Back those reads with storage and keep the size the cartridge reports to the core.
+    constexpr std::size_t snesHeaderProbeSize = 64 * 1024;
     if (!special && info.name == "Snes9x" && games.front().data &&
-        games.front().size < headerBankSize) {
-        cartridgeWithHeaderSpace.resize(headerBankSize);
-        std::ranges::copy(content_.data, cartridgeWithHeaderSpace.begin());
-        games.front().data = cartridgeWithHeaderSpace.data();
+        games.front().size < snesHeaderProbeSize) {
+        snesHeaderBuffer_.resize(snesHeaderProbeSize);
+        std::ranges::copy(content_.data, snesHeaderBuffer_.begin());
+        games.front().data = snesHeaderBuffer_.data();
     }
 
     // Beetle Cygne doesn't use the cartridge's orientation flag. Use it as the initial
@@ -470,15 +515,19 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     return {};
 }
 
-void Session::unload() {
-    if (!core_) return;
+std::string Session::unload() {
+    if (!core_) return {};
     if (auto error = stopMovie(); !error.empty()) {
         log::error("Could not save movie: {}", error);
         movie_.clear();
     }
+    std::string saveError;
     if (core_->gameLoaded() && sramWritable_) {
-        if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
+        saveError = saveAllSram();
+    } else if (sramSavePending()) {
+        saveError = finishSramSave();
     }
+    if (!saveError.empty()) log::error("Could not save SRAM: {}", saveError);
     sram_.detach();
     subsystemSram_.clear();
     if (core_->gameLoaded()) {
@@ -532,6 +581,7 @@ void Session::unload() {
     contentOverrides_.clear();
     releaseContent(content_);
     content_ = Content{};
+    snesHeaderBuffer_.clear();
     for (auto& content : extraContents_) releaseContent(content);
     extraContents_.clear();
     contentPathsUtf8_.clear();
@@ -552,6 +602,7 @@ void Session::unload() {
         }
         gRumbleInput = nullptr;
     }
+    return saveError;
 }
 
 void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
@@ -924,12 +975,16 @@ std::string Session::frameHash() const {
     return h.hex();
 }
 
-void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
+void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval,
+                       bool background) {
     if (netplayActive_ || now - lastAutosave_ < interval || !sramWritable_ ||
         movieMode() == MovieMode::Playing)
         return;
     lastAutosave_ = now;
-    if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
+    if (auto err = background ? requestSramSave() : saveAllSram(); !err.empty()) {
+        log::error("Could not save SRAM: {}", err);
+        if (onMessage) onMessage("COULD NOT WRITE BATTERY SAVE. SEE RETROZ.LOG.", 240);
+    }
 }
 
 std::string Session::saveSram() {

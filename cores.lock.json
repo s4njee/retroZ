@@ -19,6 +19,11 @@
     },
     "linux-arm64": {
       "build_from_source": true
+    },
+    "windows-arm64": {
+      "build": [
+        "mesen"
+      ]
     }
   },
   "cores": [
@@ -37,7 +42,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/snes9x/tar.gz/204ea1c0b851f960cbf223075eb1c25641cb483c",
         "sha256": "506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c"
-      }
+      },
+      "windows_build": "1.63 5a40cd5",
+      "windows_revision": "5a40cd5514e63e691e39141d64267798357a1424"
     },
     {
       "name": "mesen",
@@ -49,12 +56,30 @@
       },
       "files": {
         "linux-x86_64": "552f8ab6ac1fd08bd555f589eb999be73a469c79ccfa929f884adb2cf3366b43",
-        "windows-x86_64": "3c95a20cbdd8882e2fe12ca26ee88dde809c12f8cfd11f45e1436b17000ce972"
+        "windows-x86_64": "efdc0e314cc5661efdb5cd1f8fad9a9289c19030c5e8f3c028d865993c071551",
+        "windows-arm64": "fd9e57333ec3860192b2d8626a6b37e4a7f77ad7dee2b8746128a8dd24cfe9b5"
       },
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/Mesen/tar.gz/db07fcfce64cb09e95b4c61bff39d94c457eeddb",
         "sha256": "3060a8dc05e27291a3c997a6f823c1969540e54eb7523489f5392a1b9f47a527"
-      }
+      },
+      "windows_build": "0.9.9",
+      "windows_revision": "791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+      "windows_source": {
+        "url": "https://codeload.github.com/libretro/Mesen/zip/791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "sha256": "574c5bd2c67bc5cef37073961aea81866e5ece8a42785034f5012e2769695a39",
+        "member_dir": "Mesen-791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "toolchain": {
+          "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip",
+          "sha256": "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35",
+          "member_dir": "llvm-mingw-20260616-ucrt-x86_64",
+          "license": {
+            "member": "LICENSE.TXT",
+            "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+          }
+        }
+      },
+      "windows_buildbot_sha256": "3c95a20cbdd8882e2fe12ca26ee88dde809c12f8cfd11f45e1436b17000ce972"
     },
     {
       "name": "gambatte",
@@ -71,7 +96,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/gambatte-libretro/tar.gz/b14881d382d251c75dcf465ccc9e0f1e1bb39ca9",
         "sha256": "21abe48057798d39d22b5fc1a3da3472a461cd8d46b42b86d1ca36b3371c4a8a"
-      }
+      },
+      "windows_build": "v0.5.0-netlink 6924c76",
+      "windows_revision": "6924c76ba03dadddc6e97fa3660f3d3bc08faa94"
     },
     {
       "name": "mgba",
@@ -88,7 +115,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/mgba/tar.gz/7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
         "sha256": "5cbf639e527fb586bf33e14d59037eab35f78f45154e0b79c784fff474c3bc37"
-      }
+      },
+      "windows_build": "0.11-dev c758314",
+      "windows_revision": "c758314a639aa0066e7b65a8341448181b73c804"
     },
     {
       "name": "swanstation",
@@ -105,7 +134,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/swanstation/tar.gz/631f0fb31b809e0f889d7c551fe695788e39c1d3",
         "sha256": "a7da357d6eea94b5b88c0cbb8d6d55980d027af34eac96fcd88496ec11202852"
-      }
+      },
+      "windows_build": "1.0.0 4d309c0",
+      "windows_revision": "4d309c05fd7bdc503d91d267bd542edb8d192b09"
     },
     {
       "name": "mupen64plus_next",
@@ -122,7 +153,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/mupen64plus-libretro-nx/tar.gz/8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
         "sha256": "8a1221f45668effab37a0d1cf70585e8eb5b0402637c1dafbed9b6893f0c3533"
-      }
+      },
+      "windows_build": "2.8-Vulkan 680e033",
+      "windows_revision": "680e033fc8ed1a49df7b156d97164e0050ee13bc"
     },
     {
       "name": "melondsds",
@@ -134,7 +167,7 @@
       },
       "files": {
         "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8",
-        "windows-x86_64": "e4c3b13ccec6bbea4ea2c0ad6b29d79dd602677c230c6f9acfa3014dc3436739"
+        "windows-x86_64": "2e86f4c737daca67600a4373424be4b3e6db10b59cd79315109f443031fe123b"
       },
       "linux_arm64_source": {
         "url": "https://codeload.github.com/JesseTG/melonds-ds/tar.gz/33c48260402865ef77667487528efd5ca7ce1233",
@@ -196,7 +229,21 @@
             "sha256": "d9e270d46252734aa49770fbc544125391617956266f220bd63216c834f3a522"
           }
         ]
-      }
+      },
+      "windows_build": "1.2.0",
+      "windows_revision": "33c48260402865ef77667487528efd5ca7ce1233",
+      "windows_archive": {
+        "url": "https://github.com/JesseTG/melonds-ds/releases/download/v1.2.0/melondsds_libretro-win32-x86_64-Release.zip",
+        "sha256": "b19ddc37b9ea96f643b87651ec99f2fd5b63ddba0c75a77acc316dce0bfa207b",
+        "size": 2675221,
+        "member_dir": "melondsds_libretro-win32-x86_64-Release/cores",
+        "release_tag": "v1.2.0",
+        "license": {
+          "member": "melondsds-LICENSE.txt",
+          "sha256": "3ff2af7787e042a470a11b245c8d970e053a8d8ca818d2592300fdcc823a946a"
+        }
+      },
+      "windows_buildbot_sha256": "e4c3b13ccec6bbea4ea2c0ad6b29d79dd602677c230c6f9acfa3014dc3436739"
     },
     {
       "name": "genesis_plus_gx",
@@ -213,7 +260,9 @@
       "linux_arm64_source": {
         "url": "https://codeload.github.com/libretro/Genesis-Plus-GX/tar.gz/46a55214d0dab654e5a525ae0c54921ca9716872",
         "sha256": "95b9b35c3f4bc11ad58e6f290dc35761d8a1b926a6b9c7c392ae8b581bce5e81"
-      }
+      },
+      "windows_build": "v1.7.4 46a5521",
+      "windows_revision": "46a55214d0dab654e5a525ae0c54921ca9716872"
     },
     {
       "name": "picodrive",
@@ -257,7 +306,9 @@
             "sha256": "458519aaa70916528e593f1f052aa45f704670fba094b409478a8197e6f076a7"
           }
         ]
-      }
+      },
+      "windows_build": "2.05-046e5ff",
+      "windows_revision": "046e5ff91eb4bfa728e51e01304ff73cf6b4ee96"
     },
     {
       "name": "mednafen_pce",

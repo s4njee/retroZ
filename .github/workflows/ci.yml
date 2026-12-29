@@ -22,6 +22,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +31,7 @@ jobs:
           - { name: Linux Clang,        os: ubuntu-24.04,  preset: linux-clang-debug, smoke: false }
           - { name: Linux ASan+UBSan,   os: ubuntu-24.04,  preset: linux-asan,        smoke: false }
           - { name: Windows MSVC,       os: windows-latest, preset: windows-debug,    smoke: false, video: retroz-video.dll }
+          - { name: Windows ARM64,      os: windows-11-arm, preset: windows-arm64-release, smoke: false, experimental: true }
           - { name: macOS Universal,    os: macos-latest,  preset: macos-debug,       smoke: false, video: libretroz-video.dylib }
 
     steps:
@@ -77,6 +79,8 @@ jobs:
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
 
       - name: Cache downloaded dependencies
         uses: actions/cache@v4
@@ -88,12 +92,86 @@ jobs:
         run: cmake --preset ${{ matrix.preset }} -DRETROZ_WARNINGS_AS_ERRORS=ON
 
       - name: Build
+        id: build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Set up software OpenGL for CTest
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa" `
+              -Architecture $env:RUNNER_ARCH.ToLowerInvariant()
+          "SDL_OPENGL_LIBRARY=$(Join-Path $driver 'opengl32.dll')" >> $env:GITHUB_ENV
+          'GALLIUM_DRIVER=llvmpipe', 'LP_NUM_THREADS=4' >> $env:GITHUB_ENV
+          $driver >> $env:GITHUB_PATH
 
       - name: Test
         env:
           RETROZ_VIDEO_LIBRARY: ${{ matrix.video && format('{0}/build/video/{1}', github.workspace, matrix.video) || '' }}
         run: ctest --preset ${{ matrix.preset }}
+
+      - name: Run an NES test program with ARM64 Mesen
+        id: arm64_mesen
+        if: ${{ !cancelled() && matrix.preset == 'windows-arm64-release' && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip'
+          if (Test-Path (Join-Path $sevenZip '7z.exe')) { $env:Path += ";$sevenZip" }
+          $work = 'build/windows-arm64-release/mesen-smoke'
+          python tools/fetch-cores.py --platform windows-arm64 --out "$work/cores"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/make-test-roms.py "$work/roms"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $core = (Resolve-Path "$work/cores/mesen_libretro.dll").Path
+          $rom = (Resolve-Path "$work/roms/loop.nes").Path
+          $exe = 'build/windows-arm64-release/retroz.exe'
+          foreach ($binary in @($exe, 'build/windows-arm64-release/retroZ Launcher.exe')) {
+            $headers = dumpbin /nologo /headers $binary
+            if ($LASTEXITCODE -ne 0 -or !($headers -match '^\s+AA64 machine\b')) {
+              throw "$binary is not native ARM64."
+            }
+          }
+          $play = @('--headless', '--frames', '120', '--hash', '--core', $core,
+                    '--data-dir', "$work/player data", $rom)
+          & $exe @play 2>&1 | Tee-Object -FilePath "$work/retroz.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $trace = Get-Content "$work/retroz.log" -Raw
+          if ($trace -notmatch ('(?m)Core: Mesen .*\(' + [regex]::Escape($core) + '\)') -or
+              $trace -notmatch '(?m)^frame-hash: [0-9a-f]+\r?$' -or
+              $trace -notmatch '(?m)^frames: 120\r?$') {
+            throw 'The native ARM64 Mesen run did not reach 120 frames.'
+          }
+
+      - name: Run windowed ARM64 Mesen with Mesa
+        if: ${{ !cancelled() && steps.arm64_mesen.outcome == 'success' }}
+        shell: pwsh
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          $work = 'build/windows-arm64-release/mesen-smoke'
+          $core = (Resolve-Path "$work/cores/mesen_libretro.dll").Path
+          $rom = (Resolve-Path "$work/roms/loop.nes").Path
+          $play = @('--frames', '120', '--hash', '--core', $core,
+                    '--data-dir', "$work/windowed player data", $rom)
+          & build/windows-arm64-release/retroz.exe @play 2>&1 | Tee-Object -FilePath "$work/windowed.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $trace = Get-Content "$work/windowed.log" -Raw
+          $headless = Get-Content "$work/retroz.log" -Raw
+          $frameHash = [regex]::Match($headless, '(?m)^frame-hash: [0-9a-f]+').Value
+          if (!$frameHash -or $trace -notmatch '(?m)OpenGL .*llvmpipe' -or !$trace.Contains($frameHash) -or
+              $trace -notmatch '(?m)^frames: 120\r?$') {
+            throw 'Windowed ARM64 Mesen did not render the same 120 frames with Mesa llvmpipe.'
+          }
+
+      - name: Upload ARM64 gameplay log
+        if: always() && matrix.preset == 'windows-arm64-release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-arm64-mesen
+          path: |
+            build/windows-arm64-release/mesen-smoke/retroz.log
+            build/windows-arm64-release/mesen-smoke/windowed.log
+          if-no-files-found: ignore
 
       - name: OpenGL sanitizer tests (Xvfb)
         if: matrix.preset == 'linux-asan'
@@ -173,7 +251,7 @@ jobs:
     # GameCube and Wii: build the Dolphin core with the same script a player with a checkout
     # runs (tools/install-dolphin.py), cached by everything that decides what it builds, so
     # it's only rebuilt when the pin or the build settings change. Windows and macOS are
-    # marked experimental until their first builds pass (docs/dolphin-plan.md, E12.3).
+    # marked experimental until their first hosted builds pass (docs/dolphin-plan.md, E12.3).
     name: Dolphin core (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental }}
@@ -183,7 +261,7 @@ jobs:
       matrix:
         include:
           - { name: Linux,   os: ubuntu-24.04,   python: python3, experimental: false }
-          - { name: Windows, os: windows-latest, python: python,  experimental: true }
+          - { name: Windows, os: windows-latest, python: python,  experimental: true, install_args: --ninja }
           - { name: macOS,   os: macos-latest,   python: python3, experimental: true }
     steps:
       - uses: actions/checkout@v4
@@ -198,6 +276,12 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
 
+      - name: Set up x64 MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Restore the built core
         id: core
         uses: actions/cache@v4
@@ -207,7 +291,9 @@ jobs:
 
       - name: Build and install the core
         if: steps.core.outputs.cache-hit != 'true'
-        run: ${{ matrix.python }} tools/install-dolphin.py --install-to dolphin-core
+        run: >-
+          ${{ matrix.python }} tools/install-dolphin.py --install-to dolphin-core
+          ${{ matrix.install_args }}
 
       - name: Check the core matches the pin
         run: ${{ matrix.python }} tools/install-dolphin.py --install-to dolphin-core --check
@@ -243,6 +329,33 @@ jobs:
               build/linux-release/tests/retroz_gl_tests -tc="Dolphin*"
           done
 
+      - name: Build retroZ on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake --preset windows-release -DRETROZ_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset windows-release
+
+      - name: Run the GameCube and Wii probes (Windows Mesa llvmpipe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa"
+          $env:SDL_OPENGL_LIBRARY = Join-Path $driver 'opengl32.dll'
+          $env:GALLIUM_DRIVER = 'llvmpipe'
+          $env:LP_NUM_THREADS = '4'
+          $env:Path = "$driver;$env:Path"
+          python packaging/windows/dolphin-smoke-test.py build/windows-release/retroz.exe dolphin-core --logs out/dolphin-smoke
+
+      - name: Upload Windows Dolphin logs
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dolphin-smoke-windows
+          path: out/dolphin-smoke/*.log
+          if-no-files-found: ignore
+
   dolphin-pin:
     name: Dolphin pin
     runs-on: ubuntu-24.04
@@ -277,6 +390,7 @@ jobs:
       - name: Configure (generates compile_commands.json)
         run: cmake --preset linux-clang-debug
       - name: Run clang-tidy
+        shell: bash
         run: |
           jq -r --arg src "$PWD/src/" '.[].file | select(startswith($src) and endswith(".cpp"))' \
             build/linux-clang-debug/compile_commands.json | sort -u > build/linux-clang-debug/tidy-sources

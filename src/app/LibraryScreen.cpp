@@ -147,9 +147,10 @@ std::optional<ui::Key> libraryKeyFor(const SDL_KeyboardEvent& key) {
 }
 
 LibraryScreen::LibraryScreen(config::Settings& settings, library::History& history,
-                             fs::path indexFile, Actions actions)
-    : settings_(settings), shelf_(settings.library.folders, history, indexFile,
-                                  library::defaultEsDeFolder(), scrapedFolder(indexFile)),
+                             fs::path indexFile, Actions actions, fs::path portableRoot)
+    : settings_(settings),
+      shelf_(settings.library.folders, history, indexFile, library::defaultEsDeFolder(),
+             scrapedFolder(indexFile), std::move(portableRoot)),
       actions_(std::move(actions)), chosen_(std::make_shared<Chosen>()),
       view_(settings.library,
             [this] {
@@ -173,6 +174,7 @@ LibraryScreen::LibraryScreen(config::Settings& settings, library::History& histo
                 };
                 a.scan = [this] { shelf_.scan(); };
                 a.classicMenus = [this] { actions_.classicMenus(); };
+                a.showDataFolder = actions_.showDataFolder;
                 a.checkScraper = [this] {
                     view_.setScraper(!scraped_.empty() &&
                                      !platform::findSkyscraper(

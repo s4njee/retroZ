@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LAYOUTS = {
     "linux": ("usr/bin/retroz", "usr/share/licenses/retroz", "LICENSE", "third-party/SDL3.txt", "cores"),
     "macos": ("Contents/MacOS/retroz", "Contents/Resources", "LICENSE.txt", "SDL-LICENSE.txt", "core-licenses"),
-    "windows": ("retroz.exe", ".", "LICENSE", "SDL3-LICENSE.txt", "core-licenses"),
+    "windows": ("retroz.exe", "licenses", "retroZ.txt", "third-party/SDL3.txt", "cores"),
 }
 ROM_SUFFIXES = {
     ".32x", ".3ds", ".3dsx", ".7z", ".a26", ".a78", ".bin", ".bs", ".cdi", ".cci", ".chd",
@@ -24,6 +24,7 @@ ROM_SUFFIXES = {
     ".zso",
 }
 CORE = re.compile(r"(.+)_libretro\.(?:so|dylib|dll)$", re.IGNORECASE)
+MSVC_RUNTIME = re.compile(r"(?:concrt|msvcp|vccorlib|vcomp|vcruntime)\d+[a-z0-9_]*\.dll")
 SOURCE_ROW = re.compile(r"^\| ([\w+-]+) \| [^|]+ \| (https://[^\s|]+) \|$", re.MULTILINE)
 
 
@@ -85,7 +86,7 @@ def record_sources(args, files):
         require_file(licenses / runtime_license)
         sources.append(("AppImage runtime", args.appimage_source, runtime_license))
 
-    optional_lib_dir = "third-party/" if args.layout == "linux" else ""
+    optional_lib_dir = "" if args.layout == "macos" else "third-party/"
     core_sources = None
     for path in files:
         lower = path.name.lower()
@@ -115,7 +116,7 @@ def record_sources(args, files):
             require_source_notice(licenses / notice)
             require_file(licenses / (optional_lib_dir + "FFmpeg-build.sh"))
             sources.append((path.name, notice, license_file))
-        elif lower not in {"retroz.exe", "sdl3.dll"}:
+        elif lower not in {"retroz.exe", "retroz launcher.exe", "sdl3.dll"} and not MSVC_RUNTIME.fullmatch(lower):
             raise ValueError(f"unrecorded executable or shared library: {path}")
 
     lines = ["# Sources", "", "| Component | Source | License file |", "| --- | --- | --- |"]

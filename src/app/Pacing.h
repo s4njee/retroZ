@@ -46,6 +46,7 @@ struct PresentTiming {
     std::uint64_t estimatedMisses = 0;
     std::uint64_t repeatedFrames = 0;
     std::uint64_t maxIntervalNs = 0;
+    std::uint64_t durationNs = 0;
 };
 
 // Samples swap-completion times. A long interval can estimate a missed refresh; the OS and
@@ -72,6 +73,7 @@ public:
         if (refreshes > 1) timing_.estimatedMisses += static_cast<std::uint64_t>(refreshes - 1);
         if (now - start_ < 60'000'000'000) return std::nullopt;
 
+        timing_.durationNs = now - start_;
         const auto result = timing_;
         timing_ = {};
         start_ = now;

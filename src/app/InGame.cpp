@@ -14,10 +14,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <exception>
 #include <format>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -42,7 +45,7 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system, bool
     system_ = system;
     const fs::path dir = platform::pathFromUtf8(settings_.paths.states) /
                          (system ? system->dataSubdirectory() : fs::path{});
-    slots_.attach(dir, rom, settings_.saves.startAtLatest); // zst_init
+    slots_.attach(dir, rom, settings_.saves.startAtLatest && !actions_.backgroundStateFiles);
     paused_ = advanceFrame_ = ffLock_ = sdLock_ = false;
     muted_ = gameFocus_ = false;
     lastRunNs_ = 0;
@@ -60,19 +63,26 @@ void InGame::gameLoaded(const fs::path& rom, const systems::System* system, bool
     if (settings_.cheats.autoLoad) loadCheatFile(); // AutoLoadCht
     cheatsChanged();
 
-    // initc.c: SHOW ROM INFO ON LOAD, then AUTO STATE SAVE/LOAD's LoadSecondState.
-    if (settings_.options.showRomInfo) osd_.showInfo(romInfo());
-    // retroZ: what auto-patching did (ZSNES patched silently). A patch that wasn't applied is
-    // said last, so no other message hides it.
+    autoStateFrame_.reset();
+    const bool openAutoState = loadAutoState && settings_.saves.autoState;
+    if (actions_.backgroundStateFiles && (settings_.saves.startAtLatest || openAutoState)) {
+        checkInitialStates(openAutoState);
+        return;
+    }
+    showLoadedGameInfo();
     const auto patch = patchMessage(session_.content());
-    if (session_.content().patched()) osd_.show(patch);
-    if (loadAutoState && settings_.saves.autoState && slots_.exists(emu::kAutoState)) {
+    if (openAutoState && slots_.exists(emu::kAutoState)) {
         bool loaded = false;
         const auto message =
             slots_.load(session_, emu::kAutoState, !settings_.saves.loadSramWithState, loaded);
         osd_.show(message);
     }
     if (!patch.empty() && !session_.content().patched()) osd_.show(patch);
+}
+
+void InGame::showLoadedGameInfo() {
+    if (settings_.options.showRomInfo) osd_.showInfo(romInfo());
+    if (session_.content().patched()) osd_.show(patchMessage(session_.content()));
 }
 
 std::string InGame::patchMessage(const emu::Content& content) {
@@ -92,7 +102,15 @@ std::string InGame::patchMessage(const emu::Content& content) {
 
 void InGame::beforeUnload(std::int64_t now) {
     if (auto error = stopMovie(); !error.empty()) log::error("{}", error);
-    if (settings_.saves.autoState && session_.loaded() && slots_.attached()) {
+    cancelStateLoad();
+    pickerOpen_ = false;
+    pickerRead_.cancel();
+    if (stateSavePending()) finishStateWrite();
+    // requestAutoState() may have written it already. A direct reload doesn't ask for that.
+    const bool written = actions_.backgroundStateFiles &&
+                         (!session_.supportsStates() || session_.frameCount() == 0 ||
+                          autoStateFrame_ == session_.frameCount());
+    if (!written && settings_.saves.autoState && session_.loaded() && slots_.attached()) {
         slots_.save(session_, emu::kAutoState, session_.frame(), now); // SaveSecondState
     }
     slots_.detach();
@@ -205,8 +223,9 @@ void InGame::frame(const std::function<bool(const input::Binding&)>& held, std::
         return;
     }
     handleHotkeys(now);
-    if (pickerOpen_) {
+    if (pickerOpen_ || stateLoadPending()) {
         muted_ = true;
+        lastRunNs_ = 0;
         return;
     }
 
@@ -369,13 +388,21 @@ void InGame::handleHotkeys(std::int64_t now) {
     if (pressed(Hotkey::SaveState)) saveState(now);
     if (pressed(Hotkey::LoadState)) loadState();
     if (pressed(Hotkey::PickState)) openPicker();
-    if (pressed(Hotkey::QuickReset)) session_.reset();
+    if (pressed(Hotkey::QuickReset)) {
+        cancelStateLoad();
+        session_.reset();
+    }
     if (pressed(Hotkey::QuickLoad) && actions_.openLoadWindow) actions_.openLoadWindow();
     if (pressed(Hotkey::QuickExit) && actions_.quit) actions_.quit();
 }
 
-void InGame::selectSlot(int slot) {
+void InGame::setSlot(int slot) {
+    ++slotSelection_;
     slots_.select(slot);
+}
+
+void InGame::selectSlot(int slot) {
+    setSlot(slot);
     osd_.show(std::format("STATE SLOT {:02} SELECTED", slots_.current())); // sselm
 }
 
@@ -416,8 +443,55 @@ void InGame::saveState(std::int64_t now) {
         osd_.show("DISCONNECT NETPLAY FIRST.");
         return;
     }
-    osd_.show(
-        slots_.saveCurrent(session_, session_.frame(), now, settings_.saves.autoIncrementSlot));
+    if (initialStatesPending_) return;
+    if (!actions_.backgroundStateFiles) {
+        osd_.show(
+            slots_.saveCurrent(session_, session_.frame(), now, settings_.saves.autoIncrementSlot));
+        return;
+    }
+    if (stateSavePending()) {
+        osd_.show("STATE SAVE IN PROGRESS.");
+        return;
+    }
+    cancelStateLoad();
+    const int previous = slots_.current();
+    const int target =
+        settings_.saves.autoIncrementSlot ? (previous + 1) % emu::kStateSlots : previous;
+    if (!startStateWrite(target, now)) return;
+    previousSlot_ = previous;
+    if (previous != target) setSlot(target);
+    saveSelection_ = slotSelection_;
+}
+
+bool InGame::requestAutoState(std::int64_t now) {
+    // A player can leave while startup is still checking for a previous state.
+    if (!settings_.saves.autoState || !session_.supportsStates() || session_.frameCount() == 0)
+        return true;
+    if (!startStateWrite(emu::kAutoState, now)) return false;
+    autoStateFrame_ = session_.frameCount();
+    return true;
+}
+
+bool InGame::startStateWrite(int slot, std::int64_t now) {
+    if (stateSavePending()) return false;
+    std::string message;
+    auto snapshot = slots_.capture(session_, slot, session_.frame(), now, message);
+    if (!snapshot) {
+        osd_.show(std::move(message));
+        return false;
+    }
+    try {
+        stateWrite_ = std::async(std::launch::async, [snapshot = std::move(*snapshot)] {
+            return emu::StateSlots::write(snapshot);
+        });
+    } catch (const std::system_error& error) {
+        log::error("Could not start state save: {}", error.what());
+        osd_.show("UNABLE TO SAVE.");
+        return false;
+    }
+    savedSlot_ = slot;
+    osd_.show(emu::stateMessage("SAVING STATE ", slot, "."));
+    return true;
 }
 
 void InGame::loadState() {
@@ -427,6 +501,24 @@ void InGame::loadState() {
     }
     if (session_.movieMode() != emu::MovieMode::Inactive) {
         osd_.show("STOP THE CURRENT MOVIE FIRST.");
+        return;
+    }
+    if (initialStatesPending_) return;
+    if (actions_.backgroundStateFiles) {
+        if (!slots_.attached() || !session_.loaded()) {
+            osd_.show(emu::stateMessage("UNABLE TO LOAD STATE ", slots_.current(), "."));
+        } else if (!session_.supportsStates()) {
+            osd_.show("STATES NOT SUPPORTED BY CORE.");
+        } else {
+            const LoadRequest request{slots_.current(), !settings_.saves.loadSramWithState};
+            cancelStateLoad();
+            if (stateSavePending()) {
+                queuedLoad_ = request;
+                osd_.show("WAITING FOR STATE SAVE. ESC CANCELS.");
+            } else {
+                startStateLoad(request);
+            }
+        }
         return;
     }
     bool loaded = false;
@@ -445,6 +537,7 @@ std::string InGame::recordMovie(int slot, emu::MovieStart start) {
     const auto path = moviePath(slot);
     if (path.empty()) return "NO GAME LOADED.";
     if (!session_.supportsStates()) return "MOVIE COULD NOT BE STARTED.";
+    cancelStateLoad();
     if (gameFocus_) setGameFocus(false);
     if (start == emu::MovieStart::Reset) session_.reset();
     session_.applyCheats({});
@@ -462,6 +555,7 @@ std::string InGame::playMovie(int slot) {
     if (session_.movieMode() != emu::MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
     const auto path = moviePath(slot);
     if (path.empty()) return "NO GAME LOADED.";
+    cancelStateLoad();
     if (gameFocus_) setGameFocus(false);
     session_.applyCheats({});
     std::string warning;
@@ -491,6 +585,94 @@ void InGame::movieFinished(std::string_view message) {
     osd_.show(std::string(message));
 }
 
+void InGame::checkInitialStates(bool openAutoState) {
+    stateRead_.start([slots = slots_, selection = slotSelection_, saves = settings_.saves,
+                      openAutoState,
+                      supportsStates = session_.supportsStates()](library::FileProgress& progress) {
+        StateRead result{.keepSram = !saves.loadSramWithState, .selectionAtOpen = selection};
+        if (saves.startAtLatest) result.latestSlot = slots.latest(&progress.cancel);
+        if (openAutoState && !progress.cancel && slots.exists(emu::kAutoState) &&
+            !progress.cancel) {
+            if (supportsStates) {
+                result.state = emu::StateSlots::read(slots.path(emu::kAutoState), emu::kAutoState);
+            } else {
+                result.state.emplace(emu::StateSlots::ReadResult{
+                    {}, emu::kAutoState, {}, "STATES NOT SUPPORTED BY CORE."});
+            }
+        }
+        return result;
+    });
+    initialStatesPending_ = true;
+    osd_.show("CHECKING STATES. ESC CANCELS.");
+}
+
+void InGame::startStateLoad(LoadRequest request) {
+    stateRead_.start([file = slots_.path(request.slot), request](library::FileProgress&) {
+        return StateRead{.state = emu::StateSlots::read(file, request.slot),
+                         .keepSram = request.keepSram};
+    });
+    osd_.show(emu::stateMessage("LOADING STATE ", request.slot, ". ESC CANCELS."));
+}
+
+bool InGame::cancelStateLoad() {
+    if (!stateLoadPending()) return false;
+    queuedLoad_.reset();
+    stateRead_.cancel();
+    initialStatesPending_ = false;
+    osd_.show("STATE LOAD CANCELED.");
+    return true;
+}
+
+bool InGame::finishStateWrite() {
+    bool saved = false;
+    try {
+        saved = stateWrite_.get();
+    } catch (const std::exception& error) {
+        log::error("Could not save state: {}", error.what());
+    }
+    if (!saved && savedSlot_ != emu::kAutoState && slotSelection_ == saveSelection_)
+        setSlot(previousSlot_);
+    osd_.show(saved ? emu::stateMessage("STATE ", savedSlot_, " SAVED.") : "UNABLE TO SAVE.");
+    if (pickerOpen_) loadPickerThumbnail();
+    if (const auto next = std::exchange(queuedLoad_, {});
+        next && (saved || next->slot != savedSlot_))
+        startStateLoad(*next);
+    return saved;
+}
+
+std::optional<bool> InGame::pollStateFiles() {
+    std::optional<bool> saved;
+    if (stateSavePending() &&
+        stateWrite_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        saved = finishStateWrite();
+
+    const bool reading = stateRead_.running();
+    if (auto result = stateRead_.poll()) {
+        initialStatesPending_ = false;
+        if (result->selectionAtOpen) {
+            if (result->latestSlot >= 0 && *result->selectionAtOpen == slotSelection_)
+                setSlot(result->latestSlot);
+            osd_.clear();
+            showLoadedGameInfo();
+        }
+        if (result->state) {
+            bool loaded = false;
+            osd_.show(emu::StateSlots::restore(session_, *result->state, result->keepSram, loaded));
+            if (loaded && !result->selectionAtOpen && settings_.saves.pauseAfterLoad)
+                paused_ = true;
+        }
+        if (result->selectionAtOpen && !session_.content().patched()) {
+            const auto patch = patchMessage(session_.content());
+            if (!patch.empty()) osd_.show(patch);
+        }
+    } else if (reading && !stateRead_.running()) {
+        initialStatesPending_ = false;
+        osd_.show("UNABLE TO LOAD STATE.");
+    }
+    if (auto preview = pickerRead_.poll()) pickerPreview_ = std::move(*preview);
+    return saved;
+}
+
 void InGame::takeSnapshot() {
     const fs::path dir = platform::pathFromUtf8(settings_.paths.screenshots);
     fs::path written;
@@ -507,6 +689,7 @@ void InGame::takeSnapshot() {
 // --- The F3 slot picker -----------------------------------------------------------------------
 
 void InGame::openPicker() {
+    cancelStateLoad();
     pickerOpen_ = true;
     pickerWhite_ = true;
     pickerTicks_ = 0;
@@ -514,7 +697,16 @@ void InGame::openPicker() {
     loadPickerThumbnail();
 }
 
-void InGame::loadPickerThumbnail() { pickerThumb_ = slots_.thumbnail(slots_.current()); }
+void InGame::loadPickerThumbnail() {
+    if (actions_.backgroundStateFiles) {
+        pickerPreview_ = {};
+        pickerRead_.start([slots = slots_](library::FileProgress& progress) {
+            return slots.preview(slots.current(), progress.cancel);
+        });
+    } else {
+        pickerPreview_.thumbnail = slots_.thumbnail(slots_.current());
+    }
+}
 
 void InGame::pickerKey(PickerKey key) {
     if (!pickerOpen_) return;
@@ -529,16 +721,17 @@ void InGame::pickerKey(PickerKey key) {
     case PickerKey::Enter:
     case PickerKey::Escape:
         pickerOpen_ = false;
+        pickerRead_.cancel();
         hotkeys_.swallowHeld();
         return;
     }
-    slots_.select(level * 10 + digit);
+    setSlot(level * 10 + digit);
     loadPickerThumbnail();
 }
 
 void InGame::pickerDigit(int digit) {
     if (!pickerOpen_ || digit < 0 || digit > 9) return;
-    slots_.select(slots_.current() / 10 * 10 + digit);
+    setSlot(slots_.current() / 10 * 10 + digit);
     loadPickerThumbnail();
 }
 
@@ -553,13 +746,19 @@ bool InGame::renderOverlay(video::Frame& out, int hour, int minute, int second) 
     if (pickerOpen_) {
         gui::SlotPickerView view;
         view.slot = slots_.current();
-        const int first = view.slot / 10 * 10;
-        for (int i = 0; i < 10; ++i)
-            view.exists[static_cast<std::size_t>(i)] = slots_.exists(first + i);
-        const int newest = slots_.newestOnLevel(view.slot);
-        view.newest = newest >= 0 ? newest - first : -1;
+        if (actions_.backgroundStateFiles) {
+            view.exists = pickerPreview_.exists;
+            view.newest = pickerPreview_.newest;
+            view.loading = pickerRead_.running();
+        } else {
+            const int first = view.slot / 10 * 10;
+            for (int i = 0; i < 10; ++i)
+                view.exists[static_cast<std::size_t>(i)] = slots_.exists(first + i);
+            const int newest = slots_.newestOnLevel(view.slot);
+            view.newest = newest >= 0 ? newest - first : -1;
+        }
         view.cursorWhite = pickerWhite_;
-        view.thumbnail = &pickerThumb_;
+        view.thumbnail = &pickerPreview_.thumbnail;
         gui::renderSlotPicker(out, view);
         return true;
     }

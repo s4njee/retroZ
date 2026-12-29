@@ -1,5 +1,6 @@
 #include "app/App.h"
 
+#include "app/GameOpen.h"
 #include "app/InGame.h"
 #include "app/LibraryScreen.h"
 #include "app/Lifecycle.h"
@@ -17,8 +18,10 @@
 #include "input/InputManager.h"
 #include "library/History.h"
 #include "libretro/CoreOptions.h"
+#include "platform/CrashReport.h"
 #include "platform/ExternalLauncher.h"
 #include "platform/Platform.h"
+#include "platform/PowerEvents.h"
 #include "platform/SharedSurface.h"
 #include "systems/Bios.h"
 #include "systems/DiscImage.h"
@@ -136,14 +139,15 @@ const char* glString(GLenum name) {
     return s ? s : "?";
 }
 
-void logStartupInfo() {
+void logStartupInfo(const fs::path& dataDir) {
     const int sdlVersion = SDL_GetVersion();
     log::info("{} {} on {}", kAppName, kVersion, platform::osName(platform::currentOs()));
     log::info("SDL {}.{}.{}", SDL_VERSIONNUM_MAJOR(sdlVersion), SDL_VERSIONNUM_MINOR(sdlVersion),
               SDL_VERSIONNUM_MICRO(sdlVersion));
     log::debug("Executable dir: {}", platform::pathToUtf8(platform::executableDir()));
-    log::debug("User data dir:  {}", platform::pathToUtf8(platform::userDataDir()));
-    for (const auto& dir : platform::coreSearchPaths()) {
+    log::debug("User data dir:  {}", platform::pathToUtf8(dataDir));
+    for (const auto& dir :
+         platform::coreSearchPaths(platform::currentOs(), platform::executableDir(), dataDir)) {
         log::debug("Core search path: {}", platform::pathToUtf8(dir));
     }
 }
@@ -155,6 +159,39 @@ double displayRefreshRate(SDL_Window* window) {
         return static_cast<double>(mode->refresh_rate_numerator) / mode->refresh_rate_denominator;
     }
     return mode->refresh_rate;
+}
+
+void fitWindowToDisplay(SDL_Window* window) {
+    if constexpr (platform::currentOs() != platform::Os::Windows) return;
+    if (SDL_GetWindowFlags(window) &
+        (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))
+        return;
+
+    SDL_Rect usable{};
+    int top = 0, left = 0, bottom = 0, right = 0;
+    int x = 0, y = 0, width = 0, height = 0;
+    if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &usable) ||
+        !SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) ||
+        !SDL_GetWindowPosition(window, &x, &y) || !SDL_GetWindowSize(window, &width, &height))
+        return;
+
+    // SDL reports client coordinates on Windows. Leave room for the title bar and frame.
+    const int maxWidth = usable.w - left - right;
+    const int maxHeight = usable.h - top - bottom;
+    if (maxWidth <= 0 || maxHeight <= 0) return;
+    const int fittedWidth = std::min(width, maxWidth);
+    const int fittedHeight = std::min(height, maxHeight);
+    const int fittedX = std::clamp(x, usable.x + left, usable.x + usable.w - fittedWidth - right);
+    const int fittedY = std::clamp(y, usable.y + top, usable.y + usable.h - fittedHeight - bottom);
+
+    if ((fittedWidth != width || fittedHeight != height) &&
+        !SDL_SetWindowSize(window, fittedWidth, fittedHeight)) {
+        log::warn("Could not fit the window to the display: {}", SDL_GetError());
+        return;
+    }
+    if ((fittedX != x || fittedY != y) && !SDL_SetWindowPosition(window, fittedX, fittedY)) {
+        log::warn("Could not move the window into the display work area: {}", SDL_GetError());
+    }
 }
 
 bool fullscreenShortcut(const SDL_KeyboardEvent& key) {
@@ -192,11 +229,13 @@ struct SpeedMeter {
     }
 
     void frame() {
+        if (paused) return;
         ++frames;
         ++windowFrames;
     }
     // Returns the fps over the window and starts a new one, if `period` has elapsed.
     std::optional<double> sample(std::chrono::seconds period) {
+        if (paused) return std::nullopt;
         const auto now = Clock::now();
         const double seconds = std::chrono::duration<double>(now - windowStart).count();
         if (seconds < static_cast<double>(period.count())) return std::nullopt;
@@ -214,11 +253,15 @@ struct SpeedMeter {
 
 // Forwards the GUI's requests to the main loop.
 struct GuiActions final : gui::GuiHost {
+    bool browseFilesInBackground() const override {
+        return platform::currentOs() == platform::Os::Windows;
+    }
     std::function<void()> onResume, onQuit, onReset, onFullscreen, onMinimize, onSaveConfig,
         onSettingsChanged, onVideoModeChanged;
     std::function<bool(const fs::path&)> onLoad, onLinkSufami, superGameBoyFn;
     std::function<void(const fs::path&)> onToggleSuperGameBoy;
-    std::function<bool(const fs::path&, systems::SystemId)> onLoadDisc;
+    std::function<void(const fs::path&, std::function<void()>)> onRequestGame;
+    std::function<void(const fs::path&, systems::SystemId, std::function<void()>)> onRequestDisc;
     emu::CoreDownloads* downloads = nullptr;
     emu::CoreDownloads* coreDownloads() override { return downloads; }
     std::function<CoreOptions*()> coreOptionsFn;
@@ -349,8 +392,12 @@ struct GuiActions final : gui::GuiHost {
     bool linkSufami(const fs::path& path) override { return onLinkSufami(path); }
     bool superGameBoy(const fs::path& path) override { return superGameBoyFn(path); }
     void toggleSuperGameBoy(const fs::path& path) override { onToggleSuperGameBoy(path); }
-    bool loadDisc(const fs::path& path, systems::SystemId system) override {
-        return onLoadDisc(path, system);
+    void requestGame(const fs::path& path, std::function<void()> done) override {
+        onRequestGame(path, std::move(done));
+    }
+    void requestDisc(const fs::path& path, systems::SystemId system,
+                     std::function<void()> done) override {
+        onRequestDisc(path, system, std::move(done));
     }
     void saveConfig() override { onSaveConfig(); }
     void settingsChanged() override { onSettingsChanged(); }
@@ -427,18 +474,49 @@ int App::run() {
     log::installSdlBridge();
     if (options_.verbose) SDL_SetLogPriorities(SDL_LOG_PRIORITY_INFO);
 
-    dataDir_ = platform::userDataDir();
+    const auto portableDir = platform::portableDataDir();
+    portableRoot_ = portableDir && !options_.dataDir ? portableDir->parent_path() : fs::path{};
+    const auto selectedDir = options_.dataDir ? options_.dataDir : portableDir;
+    if (selectedDir) {
+        std::error_code ec;
+        dataDir_ = fs::absolute(*selectedDir, ec).lexically_normal();
+        if (!ec) fs::create_directories(dataDir_, ec);
+        if (ec) {
+            showError(options_,
+                      std::format("Could not open data folder {}: {}. Choose a writable folder "
+                                  "with --data-dir.",
+                                  platform::pathToUtf8(*selectedDir), ec.message()));
+            return 1;
+        }
+    } else {
+        dataDir_ = platform::userDataDir();
+    }
     if (!dataDir_.empty()) {
         const auto logPath = dataDir_ / "retroz.log";
         if (!log::openFile(logPath)) {
+            if (selectedDir || platform::currentOs() == platform::Os::Windows) {
+                showError(options_, std::format("Cannot write to data folder {}. Choose a writable "
+                                                "folder with --data-dir.",
+                                                platform::pathToUtf8(dataDir_)));
+                return 1;
+            }
             log::warn("Could not open log file {}", platform::pathToUtf8(logPath));
         }
     } else {
+        if (platform::currentOs() == platform::Os::Windows) {
+            showError(options_,
+                      std::format("Could not open the default data folder: {}. Choose a writable "
+                                  "folder with --data-dir.",
+                                  SDL_GetError()));
+            return 1;
+        }
         log::warn("Could not determine user data directory: {}", SDL_GetError());
     }
 
+    const platform::CrashReport crashes(dataDir_, kVersion,
+                                        !options_.headless && options_.frames == 0);
     SDL_SetAppMetadata(kAppName, kVersion, nullptr);
-    logStartupInfo();
+    logStartupInfo(dataDir_);
 
     int code = 1;
     if (options_.romPath && usesEden(options_, *options_.romPath) &&
@@ -463,7 +541,13 @@ std::string discKey(const fs::path& path) {
 std::string App::detectGame(const fs::path& rom, const config::Settings& settings,
                             emu::ContentSelection& selection) const {
     auto error = emu::detectContent(rom, selection);
-    if (!error.empty()) return options_.corePath ? std::string{} : error;
+    return applyGameSettings(rom, settings, selection, std::move(error));
+}
+
+std::string App::applyGameSettings(const fs::path& rom, const config::Settings& settings,
+                                   emu::ContentSelection& selection,
+                                   std::string detectionError) const {
+    if (!detectionError.empty()) return options_.corePath ? std::string{} : detectionError;
     if (const auto type = file::extensionLower(rom); type == "wud" || type == "wux") {
         const auto bios = platform::pathFromUtf8(settings.paths.bios);
         if (!systems::hasWiiUDiscKey(bios, rom)) {
@@ -488,7 +572,8 @@ std::string App::detectGame(const fs::path& rom, const config::Settings& setting
 
 std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& core,
                              const fs::path& extraCoreDir, std::string_view preferredCore) const {
-    auto searchPaths = platform::coreSearchPaths();
+    auto searchPaths =
+        platform::coreSearchPaths(platform::currentOs(), platform::executableDir(), dataDir_);
     if (!extraCoreDir.empty()) {
         std::erase(searchPaths, extraCoreDir);
         searchPaths.insert(searchPaths.begin(), extraCoreDir);
@@ -536,19 +621,26 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
 
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "dolphin") {
         // Dolphin isn't bundled yet; a checkout installs it with either of two scripts.
-        return std::format("{} games need Dolphin's core, which isn't installed. From a retroZ "
-                           "checkout, run:\n  python3 tools/install-dolphin.py\nIt builds the "
-                           "core and puts it in {}. To download libretro's latest nightly build "
-                           "instead, run:\n  python3 tools/install-dolphin-nightly.py",
-                           selection.system->name, platform::pathToUtf8(dataDir_ / "cores"));
+        return std::format("{2} games need Dolphin's core, which isn't installed. From a retroZ "
+                           "checkout, run:\n  {0} tools/install-dolphin.py\nIt builds the "
+                           "core and puts it in {1}. To download libretro's latest nightly build "
+                           "instead, run:\n  {0} tools/install-dolphin-nightly.py",
+                           os == platform::Os::Windows ? "python" : "python3",
+                           platform::pathToUtf8(dataDir_ / "cores"), selection.system->name);
     }
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "ppsspp") {
-        return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
-               "run:\n  python3 tools/install-ppsspp.py";
+        if constexpr (platform::currentOs() == platform::Os::Windows) {
+            return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout "
+                   "in an x64 Native Tools Command Prompt, run:\n  python tools/install-ppsspp.py";
+        } else {
+            return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
+                   "run:\n  python3 tools/install-ppsspp.py";
+        }
     }
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "cemu") {
-        return "Wii U games need Cemu's core, which isn't installed. From a retroZ checkout, "
-               "run:\n  python3 tools/install-cemu.py";
+        return std::format("Wii U games need Cemu's core, which isn't installed. From a retroZ "
+                           "checkout, run:\n  {} tools/install-cemu.py",
+                           os == platform::Os::Windows ? "python" : "python3");
     }
 
     const std::string fileName = systems::coreFileName(preferences.front(), os);
@@ -576,6 +668,16 @@ void fillDefaultPaths(config::Settings::Paths& p, const fs::path& dataDir) {
     fill(p.screenshots, base / "screenshots");
     fill(p.bios, base / "system");
     fill(p.cores, base / "cores");
+}
+
+void resetDefaultPaths(config::Settings::Paths& paths, const fs::path& dataDir) {
+    config::Settings::Paths defaults;
+    fillDefaultPaths(defaults, dataDir);
+    if (paths.saves == defaults.saves) paths.saves.clear();
+    if (paths.states == defaults.states) paths.states.clear();
+    if (paths.screenshots == defaults.screenshots) paths.screenshots.clear();
+    if (paths.bios == defaults.bios) paths.bios.clear();
+    if (paths.cores == defaults.cores) paths.cores.clear();
 }
 
 emu::SessionDirs sessionDirs(const fs::path& dataDir, const Options& options,
@@ -662,7 +764,8 @@ std::string_view superGameBoyBios(const config::Settings& settings) {
 
 std::string loadContent(emu::Session& session, const fs::path& core, const fs::path& rom,
                         const emu::ContentSelection& selection, bool coreOverride,
-                        const fs::path& sgbBios, const fs::path& cartB = {}) {
+                        const fs::path& sgbBios, const fs::path& cartB = {},
+                        const emu::SidecarPatches* sidecars = nullptr) {
     if (!coreOverride && !sgbBios.empty()) {
         const std::array paths{rom, sgbBios};
         auto game = selection;
@@ -673,7 +776,7 @@ std::string loadContent(emu::Session& session, const fs::path& core, const fs::p
         const std::array paths{rom, cartB};
         return session.loadSubsystem(core, "multicart_addon", paths, &selection);
     }
-    return session.load(core, rom, &selection, coreOverride);
+    return session.load(core, rom, &selection, coreOverride, sidecars);
 }
 
 std::string missingGameBios(const config::Settings& settings,
@@ -740,8 +843,8 @@ int App::runHeadless() {
     const fs::path rom =
         options_.corePath ? *options_.romPath : emu::preferCueSheet(*options_.romPath);
     config::Settings settings;
-    const config::ConfigFile configFile((dataDir_.empty() ? fs::current_path() : dataDir_) /
-                                        "retroz.cfg");
+    const config::ConfigFile configFile(
+        (dataDir_.empty() ? fs::current_path() : dataDir_) / "retroz.cfg", portableRoot_);
     configFile.load(settings);
     fillDefaultPaths(settings.paths, dataDir_);
     fs::path core;
@@ -801,15 +904,14 @@ int App::runHeadless() {
     session.setThrottle(RETRO_THROTTLE_UNBLOCKED, 0);
     for (int i = 0; i < options_.frames; ++i) session.runFrame();
     if (options_.printHash) printHashes(session);
-    session.unload();
-    return 0;
+    return session.unload().empty() ? 0 : 1;
 }
 
 int App::runWindowed() {
     // --- Settings --------------------------------------------------------------------------
     config::Settings settings;
-    const config::ConfigFile configFile((dataDir_.empty() ? fs::current_path() : dataDir_) /
-                                        "retroz.cfg");
+    const config::ConfigFile configFile(
+        (dataDir_.empty() ? fs::current_path() : dataDir_) / "retroz.cfg", portableRoot_);
     configFile.load(settings);
     fillDefaultPaths(settings.paths, dataDir_);
     const bool gameMode = options_.gameMode || platform::gamescopeSession();
@@ -851,6 +953,7 @@ int App::runWindowed() {
             if (toSave.video.mode == kGameModeVideo) toSave.video.mode = previousMode;
             if (toSave.video.integerScale) toSave.video.integerScale = previousInteger;
         }
+        resetDefaultPaths(toSave.paths, dataDir_);
         if (auto err = configFile.save(toSave); !err.empty()) {
             log::warn("Could not save settings: {}", err);
         } else {
@@ -872,6 +975,11 @@ int App::runWindowed() {
 
     // --- Window & GL context ---------------------------------------------------------------
     setGlAttributes();
+    const auto graphicsError = [&](std::string_view detail) {
+        showError(options_, std::format("{}\nUse a desktop session with an OpenGL 3.3-capable "
+                                        "graphics driver.",
+                                        detail));
+    };
     const config::VideoMode& startMode =
         config::kVideoModes[static_cast<std::size_t>(settings.video.mode)];
     const int startScale = startMode.scale == 0 ? 3 : startMode.scale;
@@ -921,7 +1029,7 @@ int App::runWindowed() {
         sdl.window = SDL_CreateWindow(kAppName, startWidth, startHeight, flags | SDL_WINDOW_OPENGL);
     }
     if (!sdl.window) {
-        showError(options_, std::string("Could not create window: ") + SDL_GetError());
+        graphicsError(std::string("Could not create the game window: ") + SDL_GetError());
         return 1;
     }
     if (gameMode) {
@@ -952,9 +1060,8 @@ int App::runWindowed() {
     } else if (vulkan) {
         log::info("OpenGL 3.3 unavailable. Vulkan presentation will run software-rendering cores.");
     } else {
-        showError(options_,
-                  std::format("retroZ needs OpenGL 3.3. Could not start an OpenGL context: {}",
-                              SDL_GetError()));
+        graphicsError(std::format("retroZ needs OpenGL 3.3. Could not start an OpenGL context: {}",
+                                  SDL_GetError()));
         return 1;
     }
 
@@ -993,6 +1100,10 @@ int App::runWindowed() {
 
     Lifecycle life;
     bool running = true;
+    bool minimized = false;
+    bool backgroundPaused = false;
+    bool systemSuspended = false;
+    const platform::PowerEvents powerEvents(sdl.window);
     SpeedMeter speed;
 
     emu::CoreDownloads downloads;
@@ -1014,12 +1125,16 @@ int App::runWindowed() {
     SwapWatch swapWatch;
     bool vsyncWrong = false; // it doesn't wait for the window's display
     std::uint64_t nextFrameNs = 0;
+    std::uint64_t nextAudioRetryNs = 0;
 
     // Chooses VSync or timer pacing for the current core and display.
     // What cores asking for the output's rates are told (Dolphin mixes its audio for them).
     session.targetRefreshRate = displayRefreshRate(sdl.window);
-    session.targetSampleRate =
-        audioAvailable ? static_cast<unsigned>(audio::defaultDeviceSampleRate()) : 0u;
+    const auto updateOutputRate = [&] {
+        session.targetSampleRate =
+            audioAvailable ? static_cast<unsigned>(audio::defaultDeviceSampleRate()) : 0u;
+    };
+    updateOutputRate();
 
     // The library is what is shown when no game runs, unless the classic menus were opened.
     bool classicMenus = false;
@@ -1052,6 +1167,14 @@ int App::runWindowed() {
         presentMeter.reset();
         swapWatch.reset();
         log::info("Pacing: {} (display {:.3f} Hz, core {:.4f} fps)", syncMode, displayHz, coreFps);
+    };
+    const auto retryVsync = [&] {
+        if constexpr (platform::currentOs() == platform::Os::Windows) {
+            if (vsyncWrong && !minimized && !systemSuspended) {
+                vsyncWrong = false;
+                configurePacing();
+            }
+        }
     };
 
     auto setWindowedSize = [&](int scale) {
@@ -1095,8 +1218,8 @@ int App::runWindowed() {
         return std::max(settings.sound.latencyMs, static_cast<int>(session.minimumAudioLatency()));
     };
     auto configureAudio = [&] {
-        if (audioAvailable && session.loaded()) {
-            audio.open(session.avInfo().timing.sample_rate, wantedLatencyMs());
+        if (audioAvailable && session.loaded() && !systemSuspended) {
+            audio.open(session.avInfo().timing.sample_rate, wantedLatencyMs(), options_.verbose);
         }
     };
     session.onSampleRateChanged = configureAudio;
@@ -1113,21 +1236,40 @@ int App::runWindowed() {
         audio.pause();
         session.setAudioActive(false);
     };
+    const auto playingInWindow = [&] {
+        return life.state() == AppState::Running && !minimized && !backgroundPaused &&
+               !systemSuspended;
+    };
     auto resumeAudio = [&] {
+        if (!playingInWindow()) return;
         audio.resume();
+        if (!audio.isOpen()) configureAudio();
         session.setAudioActive(true);
     };
 
     std::uint64_t backdropShaderRevision = 0;
     std::uint64_t guiPhase = 0;
+    const bool backgroundSaveFiles =
+        platform::currentOs() == platform::Os::Windows && options_.frames == 0;
 
     // Shows the GUI over the current game (or the plain backdrop), as ZSNES's StartGUI did.
+    const auto showSaveError = [&](std::string_view error) {
+        if (error.empty() || options_.frames > 0) return;
+        const auto message = std::format("Could not write the battery save. {}\n"
+                                         "Check the save folder and available space.",
+                                         error);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kAppName, message.c_str(), sdl.window);
+    };
     auto showGui = [&] {
         speed.pause();
         if (session.loaded()) {
             pauseAudio();
             session.releaseKeys(); // the GUI has the keyboard now
-            if (auto err = session.saveSram(); !err.empty()) log::warn("{}", err);
+            const auto err = backgroundSaveFiles ? session.requestSramSave() : session.saveSram();
+            if (!err.empty()) {
+                log::warn("Could not save SRAM: {}", err);
+                showSaveError(err);
+            }
         }
         std::optional<video::ScaleMode> backdropMode;
         // PSX and N64 pictures are 4:3 like the SNES's, so their backdrop fills the GUI too.
@@ -1144,6 +1286,7 @@ int App::runWindowed() {
     };
 
     bool quickLoad = false;
+    std::function<void(std::string_view)> requestQuit;
     InGame inGame(session, settings,
                   {.openLoadWindow =
                        [&] {
@@ -1155,12 +1298,9 @@ int App::runWindowed() {
                            else
                                gui.openWindow(gui::WindowId::Load);
                        },
-                   .quit =
-                       [&] {
-                           life.transition(AppState::Shutdown, "quick exit");
-                           running = false;
-                       },
-                   .inputChanged = [&] { input.configure(settings.input); }});
+                   .quit = [&] { requestQuit("quick exit"); },
+                   .inputChanged = [&] { input.configure(settings.input); },
+                   .backgroundStateFiles = backgroundSaveFiles});
     video::AviWriter avi;
     fs::path dumpPath;
     bool dumpFromMovie = false;
@@ -1226,7 +1366,7 @@ int App::runWindowed() {
         inGame.resumed();
         input.releaseAll(); // the key that closed the GUI must not reach the game
         resumeAudio();
-        speed.resume();
+        if (playingInWindow()) speed.resume();
         nextFrameNs = SDL_GetTicksNS();
     };
 
@@ -1252,6 +1392,23 @@ int App::runWindowed() {
     // Goes from the game to the library's pause menu, or to the library itself.
     LibraryScreen::Actions libraryActions;
     std::optional<LibraryScreen> library;
+    std::function<void()> showDataFolder;
+    if (platform::currentOs() == platform::Os::Windows && !dataDir_.empty()) {
+        showDataFolder = [&] {
+            library->view().ask({
+                "retroZ data folder",
+                platform::pathToUtf8(dataDir_),
+                {{"Open folder",
+                  [&] {
+                      if (!platform::openWindowsFolder(dataDir_)) {
+                          library->say("Could not open data folder",
+                                       platform::pathToUtf8(dataDir_));
+                      }
+                  }},
+                 {"Close", {}}},
+            });
+        };
+    }
     if (withLibrary) {
         library.emplace(settings, history, dataDir_.empty() ? fs::path{} : dataDir_ / "library.idx",
                         LibraryScreen::Actions{
@@ -1262,7 +1419,9 @@ int App::runWindowed() {
                             .loadState = [&] { libraryActions.loadState(); },
                             .reset = [&] { libraryActions.reset(); },
                             .closeGame = [&] { libraryActions.closeGame(); },
-                        });
+                            .showDataFolder = std::move(showDataFolder),
+                        },
+                        portableRoot_);
     }
     // Shows what is there when no game runs: the pause menu over a loaded game or the library, or
     // the ZSNES GUI. showGui() has to be called first.
@@ -1290,7 +1449,7 @@ int App::runWindowed() {
         inGame.beforeUnload(wallClock()); // AUTO STATE SAVE/LOAD
         playTime.stop();
         audio.close();
-        session.unload();
+        showSaveError(session.unload());
         presenter.clear();
         shader.resetStream();
         // A game's own input settings replace the global ones while it is loaded.
@@ -1337,8 +1496,9 @@ int App::runWindowed() {
     };
 
     // Prefer the available libretro core. A standalone emulator keeps the existing session.
-    auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {},
-                        bool loadAutoState = true) {
+    const auto loadCheckedGame = [&](GameFile game, const fs::path& cartB = {},
+                                     bool loadAutoState = true) {
+        const auto& requested = game.requested;
         if (netplay.active()) {
             gui.showMessage("DISCONNECT NETPLAY FIRST.");
             return false;
@@ -1347,9 +1507,8 @@ int App::runWindowed() {
         if (usesEden(options_, requested)) {
             return startExternal(platform::EmulatorId::Eden, requested, library::kSwitch);
         }
-        std::error_code ec;
-        const fs::path rom = emu::preferCueSheet(fs::absolute(requested, ec).lexically_normal());
-        const auto reportError = [&](const std::string& error) {
+        const auto& rom = game.path;
+        const auto reportError = [&](const std::string& error, bool retry = false) {
             // The player sees it in the library; a run with a set length has nobody to ask.
             if (withLibrary && !classicMenus && options_.frames == 0) {
                 log::error("{}: {}", platform::pathToUtf8(requested), error);
@@ -1358,11 +1517,21 @@ int App::runWindowed() {
                     showGui();
                 }
                 showLibrary(false);
-                library->say("The game didn’t start",
-                             std::format("{}: {}", platform::pathToUtf8(requested.filename()),
-                                         error == emu::kUnsupportedFile
-                                             ? "retroZ can’t play this kind of file."
-                                             : error));
+                if (retry) {
+                    library->view().ask({
+                        "The game file is unavailable",
+                        error,
+                        {{"Cancel", {}},
+                         {"Retry", [&, requested] { libraryActions.play(requested); }}},
+                    });
+                    log::debug("Library: offered file retry");
+                } else {
+                    library->say("The game didn’t start",
+                                 std::format("{}: {}", platform::pathToUtf8(requested.filename()),
+                                             error == emu::kUnsupportedFile
+                                                 ? "retroZ can’t play this kind of file."
+                                                 : error));
+                }
                 return;
             }
             if (error == emu::kUnsupportedFile) {
@@ -1376,9 +1545,18 @@ int App::runWindowed() {
                 showError(options_, error);
             }
         };
+        if (!game.readable) {
+            const auto& unavailable = game.unavailable.empty() ? requested : game.unavailable;
+            reportError(std::format("Could not open {}. Reconnect its drive or make the file "
+                                    "available offline, then try again.",
+                                    platform::pathToUtf8(unavailable)),
+                        true);
+            return false;
+        }
         fs::path core;
-        emu::ContentSelection selection;
-        if (auto err = detectGame(rom, settings, selection); !err.empty()) {
+        auto& selection = game.selection;
+        if (auto err = applyGameSettings(rom, settings, selection, std::move(game.detectionError));
+            !err.empty()) {
             reportError(err);
             return false;
         }
@@ -1400,7 +1578,7 @@ int App::runWindowed() {
                     true};
                 for (const auto* system : selection.choices) {
                     question.buttons.push_back({std::string(system->name), [&actions, rom, system] {
-                                                    actions.onLoadDisc(rom, system->id);
+                                                    actions.requestDisc(rom, system->id, {});
                                                 }});
                 }
                 question.buttons.push_back({"Cancel", {}});
@@ -1466,12 +1644,13 @@ int App::runWindowed() {
         unloadGame();
         session.setDirs(sessionDirs(dataDir_, options_, settings.paths));
         session.setSramWritable(!settings.saves.noSaveSram);
-        session.setAutoPatch(settings.options.autoPatch);
+        session.setAutoPatch(game.autoPatch.value_or(settings.options.autoPatch));
+        const auto* sidecars = game.autoPatch.value_or(false) ? &game.sidecars : nullptr;
         const auto sgbBios =
             superGameBoy ? platform::pathFromUtf8(settings.paths.bios) / superGameBoyBios(settings)
                          : fs::path{};
         if (auto err = loadContent(session, core, rom, selection, options_.corePath.has_value(),
-                                   sgbBios, cartB);
+                                   sgbBios, cartB, sidecars);
             !err.empty()) {
             gui.setGameInfo({});
             SDL_SetWindowTitle(sdl.window, kAppName);
@@ -1515,7 +1694,6 @@ int App::runWindowed() {
             input.configure(settings.input);
             applyPortDevices();
         }
-        configureAudio();
         const int scale = config::kVideoModes[static_cast<std::size_t>(settings.video.mode)].scale;
         const bool portrait = settings.video.arcadePortraitWindow && (arcadeRotation() & 1u) != 0;
         if (scale > 0 && (!withLibrary || portrait)) setWindowedSize(scale);
@@ -1526,7 +1704,196 @@ int App::runWindowed() {
         life.transition(AppState::Running, "loaded");
         input.releaseAll();
         speed = SpeedMeter{};
+        if (playingInWindow()) {
+            resumeAudio();
+        } else {
+            pauseAudio();
+            speed.pause();
+        }
         return true;
+    };
+
+    const auto loadGame = [&](const fs::path& requested, const fs::path& cartB = {},
+                              bool loadAutoState = true) {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return false;
+        }
+        if (launcher.active()) return false;
+        if (!usesEden(options_, requested))
+            return loadCheckedGame(checkGameFile(requested), cartB, loadAutoState);
+        GameFile external;
+        external.requested = requested;
+        return loadCheckedGame(std::move(external));
+    };
+
+    const bool checkGamesInBackground = platform::currentOs() == platform::Os::Windows &&
+                                        options_.frames == 0 && !options_.printHash;
+    GameOpen gameOpen;
+    std::function<void()> onGameOpened;
+    bool openInLibrary = false;
+    bool resumeIfLoaded = false;
+    constexpr std::string_view openingTitle = "Opening game";
+    constexpr std::string_view openingMessage = "OPENING GAME. ESC CANCELS.";
+    const auto clearOpenNotice = [&] {
+        if (openInLibrary && library->view().asking(openingTitle)) {
+            library->view().dismissPrompt();
+        } else if (!openInLibrary && gui.message() == openingMessage) {
+            gui.showMessage("");
+        }
+    };
+    const auto cancelOpen = [&] {
+        gameOpen.cancel();
+        clearOpenNotice();
+        onGameOpened = {};
+    };
+    std::function<void()> afterSaves;
+    bool savingInLibrary = false;
+    bool quittingAfterSaves = false;
+    bool autoStateRequestedBeforeExit = false;
+    constexpr std::string_view savingTitle = "Saving the current game";
+    constexpr std::string_view savingMessage = "WAITING FOR SAVES. ESC CANCELS THE ACTION.";
+    const auto clearSaveNotice = [&] {
+        if (savingInLibrary && library->view().asking(savingTitle)) {
+            library->view().dismissPrompt();
+        } else if (!savingInLibrary && gui.message() == savingMessage) {
+            gui.showMessage("");
+        }
+    };
+    const auto cancelAfterSaves = [&] {
+        quittingAfterSaves = false;
+        autoStateRequestedBeforeExit = false;
+        if (!afterSaves) return;
+        clearSaveNotice();
+        afterSaves = {};
+    };
+    const auto notifyBatteryError = [&](std::string_view error, bool offerRetry = false) {
+        log::error("Could not save SRAM: {}", error);
+        inGame.osd().show("COULD NOT WRITE BATTERY SAVE. SEE RETROZ.LOG.", 240);
+        if (libraryVisible() && !offerRetry && !library->view().asking()) {
+            library->say("The battery save could not be written", std::string(error));
+        } else if (life.guiVisible() && !libraryVisible() && !gameOpen.pending()) {
+            gui.showMessage("COULD NOT WRITE BATTERY SAVE. SEE RETROZ.LOG.", 240);
+        }
+    };
+    const auto notifyStateError = [&] {
+        if (libraryVisible()) {
+            library->say("The state could not be written",
+                         "The current game is still open. Restore access to the state folder "
+                         "before trying again.");
+        } else if (life.guiVisible()) {
+            gui.showMessage("UNABLE TO SAVE STATE.");
+        }
+    };
+    const auto saveBefore = [&](std::function<void()> action, bool quitting = false,
+                                bool autoStateRequested = false) {
+        inGame.cancelStateLoad();
+        if (backgroundSaveFiles && session.loaded()) {
+            // The saves below are of the player's own game, not a movie's or a shared one.
+            if (netplay.active()) {
+                netplay.stop();
+                inGame.cheatsChanged();
+                applyPortDevices();
+            }
+            inGame.stopMovie();
+            if (const auto error = session.requestSramSave(); !error.empty()) {
+                notifyBatteryError(error);
+                return;
+            }
+            if (!autoStateRequested && !inGame.stateSavePending()) {
+                if (!inGame.requestAutoState(wallClock())) {
+                    notifyStateError();
+                    return;
+                }
+                autoStateRequested = true;
+            }
+            const bool writingState = inGame.stateSavePending();
+            if (session.sramSavePending() || writingState) {
+                if (life.state() == AppState::Running) {
+                    life.transition(AppState::PausedGUI, "waiting for saves");
+                    showGui();
+                }
+                afterSaves = std::move(action);
+                quittingAfterSaves = quitting;
+                autoStateRequestedBeforeExit = autoStateRequested;
+                const char* saveKind = writingState ? "state" : "battery";
+                log::debug("Waiting for the {} save before leaving the game", saveKind);
+                savingInLibrary = libraryVisible();
+                if (savingInLibrary) {
+                    showLibrary(false);
+                    library->view().ask(
+                        {std::string(savingTitle),
+                         std::format("Waiting for the {} save before leaving this game.", saveKind),
+                         {{"Cancel", {}}}});
+                } else {
+                    gui.showMessage(gui::GuiText::label(savingMessage));
+                }
+                return;
+            }
+        }
+        action();
+    };
+    requestQuit = [&](std::string_view reason) {
+        if (quittingAfterSaves) return;
+        if (gameOpen.pending()) cancelOpen();
+        cancelAfterSaves();
+        saveBefore(
+            [&, reason] {
+                life.transition(AppState::Shutdown, reason);
+                running = false;
+            },
+            true);
+    };
+    const auto finishOpen = [&](GameFile game, bool resume, const std::function<void()>& done) {
+        if (resume && session.loaded() && game.path == loadedRom) {
+            resumeGame();
+        } else if (!game.readable) {
+            loadCheckedGame(std::move(game));
+        } else {
+            saveBefore([&, game = std::move(game), done]() mutable {
+                if (loadCheckedGame(std::move(game)) && done) done();
+            });
+        }
+    };
+    const auto openGame = [&](const fs::path& requested, std::function<void()> done,
+                              bool resume = false) {
+        if (launcher.active()) return;
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return;
+        }
+        inGame.cancelStateLoad();
+        if (gameOpen.pending()) cancelOpen();
+        cancelAfterSaves();
+        if (resume && session.loaded()) {
+            std::error_code ec;
+            if (fs::absolute(requested, ec).lexically_normal() == loadedRom && !ec) {
+                resumeGame();
+                return;
+            }
+        }
+        if (usesEden(options_, requested)) {
+            if (loadGame(requested) && done) done();
+        } else if (!checkGamesInBackground) {
+            finishOpen(checkGameFile(requested), resume, done);
+        } else {
+            const bool wasRunning = life.state() == AppState::Running;
+            if (wasRunning) {
+                life.transition(AppState::PausedGUI, "opening game");
+                showGui();
+                if (!classicMenus) showLibrary(false);
+            }
+            openInLibrary = libraryVisible();
+            if (openInLibrary) {
+                library->view().ask({std::string(openingTitle),
+                                     "Checking " + platform::pathToUtf8(requested.filename()),
+                                     {{"Cancel", {}}}});
+            }
+            resumeIfLoaded = resume;
+            onGameOpened = std::move(done);
+            gameOpen.request(requested,
+                             {settings.options.autoPatch, options_.corePath.has_value()});
+        }
     };
 
     actions.onStartNetplay = [&](bool hosting, std::string_view address, unsigned delay) {
@@ -1581,11 +1948,12 @@ int App::runWindowed() {
         return advanced;
     };
 
-    actions.onResume = resumeGame;
-    actions.onQuit = [&] {
-        life.transition(AppState::Shutdown, "quit from GUI");
-        running = false;
+    actions.onResume = [&] {
+        if (gameOpen.pending()) cancelOpen();
+        cancelAfterSaves();
+        resumeGame();
     };
+    actions.onQuit = [&] { requestQuit("quit from GUI"); };
     actions.onReset = [&] {
         if (netplay.active()) {
             gui.showMessage("DISCONNECT NETPLAY FIRST.");
@@ -1595,6 +1963,9 @@ int App::runWindowed() {
             gui.showMessage("STOP THE CURRENT MOVIE FIRST.");
             return;
         }
+        if (gameOpen.pending()) cancelOpen();
+        cancelAfterSaves();
+        inGame.cancelStateLoad();
         log::info("Reset (GAME > RESET)");
         session.reset();
         shader.resetStream();
@@ -1656,13 +2027,25 @@ int App::runWindowed() {
             settings.superGameBoyGames.insert(std::move(key));
         }
     };
-    actions.onLoadDisc = [&](const fs::path& rom, systems::SystemId system) {
-        // Remembered only if it loads, so a wrong choice can be made again.
-        const std::string key = discKey(rom);
-        settings.discSystems[key] = systems::forId(system)->key;
-        const bool loaded = loadGame(rom);
-        if (!loaded) settings.discSystems.erase(key);
-        return loaded;
+    actions.onRequestGame = [&](const fs::path& rom, std::function<void()> done) {
+        openGame(rom, std::move(done));
+    };
+    actions.onRequestDisc = [&](const fs::path& rom, systems::SystemId system,
+                                std::function<void()> done) {
+        if (netplay.active()) {
+            gui.showMessage("DISCONNECT NETPLAY FIRST.");
+            return;
+        }
+        saveBefore([&, rom, system, done = std::move(done)] {
+            // Remembered only if it loads, so a wrong choice can be made again.
+            const std::string key = discKey(rom);
+            settings.discSystems[key] = systems::forId(system)->key;
+            if (loadGame(rom)) {
+                if (done) done();
+            } else {
+                settings.discSystems.erase(key);
+            }
+        });
     };
     actions.onSaveConfig = saveSettings;
     // Settings that take effect immediately.
@@ -1820,30 +2203,27 @@ int App::runWindowed() {
         log::info("Loading the game again for its video settings");
         const fs::path rom = loadedRom;
         const fs::path cartB = sufamiCartB;
-        if (!loadGame(rom, cartB)) return;
-        session.runFrame(); // Dolphin starts its console in the first frame
-        soundBuffer.clear();
-        if (auto err = session.unserializeState(place, false); !err.empty()) {
-            log::error("Could not go back to where the game was: {}", err);
-            inGame.osd().show("THE GAME STARTED OVER: ITS PLACE COULD NOT BE KEPT.");
-        }
+        saveBefore([&, rom, cartB, place = std::move(place)] {
+            if (!loadGame(rom, cartB)) return;
+            session.runFrame(); // Dolphin starts its console in the first frame
+            soundBuffer.clear();
+            if (auto err = session.unserializeState(place, false); !err.empty()) {
+                log::error("Could not go back to where the game was: {}", err);
+                inGame.osd().show("THE GAME STARTED OVER: ITS PLACE COULD NOT BE KEPT.");
+            }
+        });
     };
     applyScreenSaver();
 
     libraryActions.play = [&](const fs::path& game) {
-        std::error_code ec;
-        if (session.loaded() &&
-            emu::preferCueSheet(fs::absolute(game, ec).lexically_normal()) == loadedRom) {
-            resumeGame(); // it is the paused one
-            return;
-        }
-        if (loadGame(game)) gui.rememberGame(game);
+        openGame(game, [&, game] { gui.rememberGame(game); }, true);
     };
     libraryActions.classicMenus = [&] {
         classicMenus = true;
         gui.showMessage("ESC GOES BACK TO THE LIBRARY.", 150);
     };
     libraryActions.resume = [&] {
+        cancelAfterSaves();
         if (session.loaded()) resumeGame();
     };
     // Back in the game, which shows whether it worked.
@@ -1858,26 +2238,36 @@ int App::runWindowed() {
     libraryActions.reset = [&] { actions.onReset(); };
     libraryActions.closeGame = [&] {
         if (!session.loaded()) return;
-        life.transition(AppState::Loading, "close game");
-        unloadGame();
-        input.configure(settings.input);
-        gui.setGameInfo({});
-        SDL_SetWindowTitle(sdl.window, kAppName);
-        life.transition(AppState::NoGameGUI, "game closed");
-        showGui();
-        showLibrary(false);
+        saveBefore([&] {
+            life.transition(AppState::Loading, "close game");
+            unloadGame();
+            input.configure(settings.input);
+            gui.setGameInfo({});
+            SDL_SetWindowTitle(sdl.window, kAppName);
+            life.transition(AppState::NoGameGUI, "game closed");
+            showGui();
+            showLibrary(false);
+        });
     };
     if (library) library->scan();
 
     if (options_.romPath) {
-        if (loadGame(*options_.romPath)) {
-            gui.rememberGame(fs::absolute(*options_.romPath));
+        const auto& rom = *options_.romPath;
+        const bool external = usesEden(options_, rom);
+        if (checkGamesInBackground && !external) {
+            // Explorer and command-line launches need the event loop while the path is checked.
+            showGui();
+            showLibrary(false);
+            configurePacing();
+            openGame(rom, [&gui, rom] { gui.rememberGame(fs::absolute(rom)); });
+        } else if (loadGame(rom)) {
+            gui.rememberGame(fs::absolute(rom));
             if (launcher.active()) {
                 showGui();
                 showLibrary(false);
                 configurePacing();
             }
-        } else if (options_.frames > 0 || usesEden(options_, *options_.romPath)) {
+        } else if (options_.frames > 0 || external) {
             return 1;
         } else if (withLibrary) {
             configurePacing(); // the library says what is wrong
@@ -1895,15 +2285,10 @@ int App::runWindowed() {
     }
 
     // --- Main loop -------------------------------------------------------------------------
-    bool minimized = false;
-    bool backgroundPaused = false;
     bool textInput = false;
     int frames = 0;
     video::Rect guiViewport;
     bool cursorHidden = false;
-    // Where the game was last drawn (drawable pixels), for the mouse as a touchscreen.
-    video::Rect gameRect{};
-    bool pointerDown = false;
     std::uint64_t guiClockNs = SDL_GetTicksNS();
 
     // Maps a window position (in points) to GUI coordinates. GUI row 0 is never shown, so the
@@ -2069,14 +2454,28 @@ int App::runWindowed() {
             inGame.osd().show(message);
     };
     std::string appliedShader;
+    const auto shaderOverrideFor = [&](const fs::path& source) {
+        return video::shaderOverridePath(tunedDir,
+                                         platform::portableStoredPath(source, portableRoot_));
+    };
     const auto applyShaderSelection = [&] {
         appliedShader = settings.video.shaderPreset;
         const auto path = platform::pathFromUtf8(appliedShader);
         fs::path overlay;
         if (!path.empty() && !tunedDir.empty()) {
-            const auto tuned = video::shaderOverridePath(tunedDir, path);
+            const auto tuned = shaderOverrideFor(path);
             std::error_code ec;
-            if (fs::is_regular_file(tuned, ec)) overlay = tuned;
+            if (fs::is_regular_file(tuned, ec)) {
+                overlay = tuned;
+            } else if (!portableRoot_.empty()) {
+                // Keep overrides written by earlier builds accessible at their original location.
+                const auto old = video::shaderOverridePath(tunedDir, path);
+                if (tuned != old && fs::is_regular_file(old, ec)) {
+                    overlay = old;
+                    if (fs::copy_file(old, tuned, fs::copy_options::skip_existing, ec))
+                        overlay = tuned;
+                }
+            }
         }
         if (!path.empty()) {
             settings.video.effects.filter = video::Filter::None;
@@ -2089,6 +2488,8 @@ int App::runWindowed() {
             showShaderError(error);
         } else if (!path.empty()) {
             log::info("Loaded shader preset {}", platform::pathToUtf8(path));
+            if (!overlay.empty())
+                log::debug("Loaded shader overrides {}", platform::pathToUtf8(overlay));
         }
     };
     prepareDumpEffects = [&]() -> std::string {
@@ -2248,7 +2649,7 @@ int App::runWindowed() {
             return;
         }
         const auto original = platform::pathFromUtf8(settings.video.shaderPreset);
-        const auto dest = video::shaderOverridePath(tunedDir, original);
+        const auto dest = shaderOverrideFor(original);
         if (auto error = video::writeShaderOverride(dest, original, shader.parameters());
             !error.empty()) {
             showShaderError(error);
@@ -2287,16 +2688,56 @@ int App::runWindowed() {
 
     while (running) {
         SDL_Event event;
-        // While minimized, block instead of spinning; swaps may not wait for VSync.
-        if (minimized && (launcher.active() || netplay.active() ? SDL_WaitEventTimeout(&event, 50)
-                                                                : SDL_WaitEvent(&event))) {
-            SDL_PushEvent(&event);
+        // While minimized or suspended, block instead of spinning.
+        if (minimized || systemSuspended) {
+            if (launcher.active() ||
+                (!systemSuspended && (netplay.active() || gameOpen.pending() || afterSaves)))
+                SDL_WaitEventTimeout(nullptr, 50);
+            else
+                SDL_WaitEvent(nullptr);
         }
 
         while (SDL_PollEvent(&event)) {
             if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST &&
                 event.window.windowID != SDL_GetWindowID(sdl.window))
                 continue;
+            const auto power = powerEvents.change(event);
+            if (power == platform::PowerEvents::Change::Suspend) {
+                if (systemSuspended) continue;
+                systemSuspended = true;
+                input.releaseAll();
+                session.releaseKeys();
+                pauseAudio();
+                audio.close();
+                speed.pause();
+                log::debug("Windows suspended the session");
+                continue;
+            }
+            if (power == platform::PowerEvents::Change::Resume) {
+                systemSuspended = false;
+                input.releaseAll();
+                audio.close();
+                updateOutputRate();
+                resumeAudio();
+                if (playingInWindow()) speed.resume();
+                vsyncWrong = false;
+                configurePacing();
+                guiClockNs = pickerClockNs = nextFrameNs;
+                log::debug("Windows resumed the session");
+                continue;
+            }
+            if (event.type == SDL_EVENT_AUDIO_DEVICE_ADDED ||
+                event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
+                event.type == SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED) {
+                if (!event.adevice.recording) {
+                    updateOutputRate();
+                    if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED)
+                        audio.deviceRemoved(event.adevice.which);
+                    // SDL migrates a working stream. Retry when there was no usable output.
+                    if (!audio.isOpen() && playingInWindow()) resumeAudio();
+                }
+                continue;
+            }
             if (launcher.active()) {
                 // Keep window lifecycle and controller connections current, but do not send
                 // gameplay or menu input to retroZ while the external emulator is running.
@@ -2313,6 +2754,7 @@ int App::runWindowed() {
                 case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
                 case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
                 case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                case SDL_EVENT_DISPLAY_REMOVED:
                 case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 case SDL_EVENT_SYSTEM_THEME_CHANGED: break;
                 default: continue;
@@ -2328,21 +2770,22 @@ int App::runWindowed() {
                 continue;
             }
             input.handleEvent(event);
-            const bool guiWasVisible = life.guiVisible();
-            // In game, the mouse over the picture is libretro's pointer (the DS touchscreen):
-            // the primary button touches.
-            if (!guiWasVisible && (event.type == SDL_EVENT_MOUSE_MOTION ||
-                                   event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-                                   event.type == SDL_EVENT_MOUSE_BUTTON_UP)) {
-                const Uint8 primary =
-                    settings.gui.swapMouseButtons ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-                const bool motion = event.type == SDL_EVENT_MOUSE_MOTION;
-                if (!motion && event.button.button == primary) pointerDown = event.button.down;
-                const float density = SDL_GetWindowPixelDensity(sdl.window);
-                const float x = (motion ? event.motion.x : event.button.x) * density;
-                const float y = (motion ? event.motion.y : event.button.y) * density;
-                input.setPointer(input::pointerAt(gameRect, x, y, pointerDown));
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+                event.key.scancode == SDL_SCANCODE_ESCAPE && inGame.cancelStateLoad()) {
+                continue;
             }
+            if (afterSaves && !savingInLibrary && event.type == SDL_EVENT_KEY_DOWN &&
+                !event.key.repeat && event.key.scancode == SDL_SCANCODE_ESCAPE) {
+                cancelAfterSaves();
+                continue;
+            }
+            if (gameOpen.pending() && !openInLibrary && event.type == SDL_EVENT_KEY_DOWN &&
+                !event.key.repeat && event.key.scancode == SDL_SCANCODE_ESCAPE) {
+                cancelOpen();
+                gui.showMessage("OPEN CANCELED.");
+                continue;
+            }
+            const bool guiWasVisible = life.guiVisible();
             if (guiWasVisible && !launcher.active()) {
                 if (libraryVisible())
                     library->handleEvent(event, sdl.window);
@@ -2366,10 +2809,7 @@ int App::runWindowed() {
             }
             switch (event.type) {
             case SDL_EVENT_QUIT:
-            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                life.transition(AppState::Shutdown, "window closed");
-                running = false;
-                break;
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED: requestQuit("window closed"); break;
             case SDL_EVENT_KEY_DOWN:
                 if (inGame.pickerOpen() && !guiWasVisible) {
                     handlePickerKey(event.key);
@@ -2382,6 +2822,31 @@ int App::runWindowed() {
                     showLibrary(true);
                 }
                 break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+                if (!settings.gui.gamepadControlsGui || guiWasVisible ||
+                    life.state() != AppState::Running)
+                    break;
+                const int slot = input.padSlot(event.gbutton.which);
+                if (slot < 0) break;
+                const bool guide = event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE;
+                // Windows can reserve Guide for Xbox Game Bar.
+                const bool shortcut =
+                    platform::currentOs() == platform::Os::Windows &&
+                    event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER &&
+                    input.held(input::Binding::button(slot, SDL_GAMEPAD_BUTTON_BACK));
+                if (guide || shortcut) {
+                    if (inGame.cancelStateLoad()) break;
+                    if (inGame.pickerOpen()) {
+                        inGame.pickerKey(InGame::PickerKey::Escape);
+                        break;
+                    }
+                    life.transition(AppState::PausedGUI,
+                                    guide ? "controller Guide" : "controller shortcut");
+                    showGui();
+                    showLibrary(true);
+                }
+                break;
+            }
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
                 // RCLICK OPENS GUI (GUIRClick).
                 const Uint8 secondary =
@@ -2397,38 +2862,45 @@ int App::runWindowed() {
             case SDL_EVENT_DROP_FILE:
                 if (event.drop.data) {
                     const fs::path rom = platform::pathFromUtf8(event.drop.data);
-                    if (loadGame(rom)) gui.rememberGame(fs::absolute(rom));
+                    openGame(rom, [&, rom] { gui.rememberGame(fs::absolute(rom)); });
                 }
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 // PAUSE EMU IN BACKGROUND (PauseFocusChange).
-                if (settings.options.pauseInBackground && life.state() == AppState::Running) {
+                if (settings.options.pauseInBackground && !backgroundPaused) {
                     backgroundPaused = true;
-                    pauseAudio();
-                    speed.pause();
+                    if (life.state() == AppState::Running) {
+                        input.releaseAll();
+                        pauseAudio();
+                        speed.pause();
+                    }
                 }
                 break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 if (backgroundPaused) {
                     backgroundPaused = false;
-                    if (life.state() == AppState::Running) {
+                    if (playingInWindow()) {
                         resumeAudio();
                         speed.resume();
                     }
                     nextFrameNs = SDL_GetTicksNS();
                 }
+                retryVsync();
                 break;
             case SDL_EVENT_WINDOW_MINIMIZED:
                 minimized = true;
                 pauseAudio();
+                speed.pause();
                 break;
-            case SDL_EVENT_WINDOW_RESTORED:
+            case SDL_EVENT_WINDOW_RESTORED: fitWindowToDisplay(sdl.window); [[fallthrough]];
             case SDL_EVENT_WINDOW_SHOWN:
                 if (minimized) {
                     minimized = false;
-                    if (life.state() == AppState::Running) resumeAudio();
+                    resumeAudio();
+                    if (playingInWindow()) speed.resume();
                     nextFrameNs = SDL_GetTicksNS();
                 }
+                retryVsync();
                 break;
             case SDL_EVENT_WINDOW_RESIZED:
                 if (withLibrary && (SDL_GetWindowFlags(sdl.window) &
@@ -2437,10 +2909,19 @@ int App::runWindowed() {
                     settings.library.windowHeight = event.window.data2;
                 }
                 break;
+            case SDL_EVENT_DISPLAY_REMOVED:
+            case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                if constexpr (platform::currentOs() == platform::Os::Windows) {
+                    if (event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED &&
+                        event.display.displayID != SDL_GetDisplayForWindow(sdl.window))
+                        break;
+                } else if (event.type == SDL_EVENT_DISPLAY_REMOVED) {
+                    break;
+                }
+                [[fallthrough]];
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: fitWindowToDisplay(sdl.window); [[fallthrough]];
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
-            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-            case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 vsyncWrong = false;
                 configurePacing();
                 break;
@@ -2453,10 +2934,66 @@ int App::runWindowed() {
                 SDL_ShowCursor();
             }
         }
+        if (gameOpen.pending() &&
+            (!life.guiVisible() ||
+             (openInLibrary && (!libraryVisible() || !library->view().asking(openingTitle))))) {
+            cancelOpen();
+        }
+        if (afterSaves &&
+            (!life.guiVisible() ||
+             (savingInLibrary && (!libraryVisible() || !library->view().asking(savingTitle))))) {
+            cancelAfterSaves();
+        }
+        if (running && !systemSuspended) {
+            if (const auto saved = inGame.pollStateFiles(); saved && !*saved && afterSaves) {
+                cancelAfterSaves();
+                notifyStateError();
+            }
+            if (auto result = session.pollSramSave(); result && !result->empty()) {
+                if (afterSaves && !inGame.stateSavePending()) {
+                    clearSaveNotice();
+                    auto action = std::exchange(afterSaves, {});
+                    const bool quitting = std::exchange(quittingAfterSaves, false);
+                    autoStateRequestedBeforeExit = false;
+                    notifyBatteryError(*result, true);
+                    if (libraryVisible()) {
+                        library->view().ask({
+                            "The battery save could not be written",
+                            std::format("{}\nReconnect the save folder or free space and retry.",
+                                        *result),
+                            {{"Cancel", {}},
+                             {"Retry", [&, action = std::move(action),
+                                        quitting] { saveBefore(action, quitting); }}},
+                        });
+                        log::debug("Library: offered battery save retry");
+                    }
+                } else {
+                    cancelAfterSaves();
+                    notifyBatteryError(*result);
+                }
+            }
+            if (afterSaves && !session.sramSavePending() && !inGame.stateSavePending()) {
+                clearSaveNotice();
+                auto action = std::exchange(afterSaves, {});
+                const bool quitting = std::exchange(quittingAfterSaves, false);
+                const bool autoStateRequested = std::exchange(autoStateRequestedBeforeExit, false);
+                saveBefore(std::move(action), quitting, autoStateRequested);
+            }
+            if (!running) break;
+            if (afterSaves && !savingInLibrary && gui.message().empty()) {
+                gui.showMessage(gui::GuiText::label(savingMessage));
+            }
+            if (auto game = gameOpen.poll()) {
+                clearOpenNotice();
+                auto done = std::exchange(onGameOpened, {});
+                finishOpen(std::move(*game), resumeIfLoaded, done);
+            }
+            if (gameOpen.pending() && !openInLibrary && gui.message().empty()) {
+                gui.showMessage(gui::GuiText::label(openingMessage));
+            }
+        }
         if (const auto code = launcher.pollExit()) {
             input.releaseAll();
-            input.clearTaps();
-            pointerDown = false;
             backgroundPaused = settings.options.pauseInBackground &&
                                !(SDL_GetWindowFlags(sdl.window) & SDL_WINDOW_INPUT_FOCUS);
             nextFrameNs = SDL_GetTicksNS();
@@ -2473,17 +3010,15 @@ int App::runWindowed() {
             }
             if (libraryVisible()) library->recordsChanged();
         }
-        playTime.tick(SDL_GetTicksNS(), life.state() == AppState::Running && session.loaded() &&
-                                            !minimized && !backgroundPaused && !inGame.paused() &&
-                                            !inGame.pickerOpen());
+        playTime.tick(SDL_GetTicksNS(), playingInWindow() && session.loaded() && !inGame.paused() &&
+                                            !inGame.pickerOpen() && !inGame.stateLoadPending());
         edenTime.tick(SDL_GetTicksNS(), launcher.active());
         if (std::exchange(quickLoad, false)) showLibrary(false);
         if (library) library->setPlaying(life.state() == AppState::Running);
         if (library) library->update();
         if (library && (minimized || !libraryVisible())) library->hidden();
-        if (!running) continue;
-        if (minimized) {
-            if (netplay.active()) {
+        if (!running || minimized || systemSuspended) {
+            if (running && netplay.active()) {
                 netplay.tick(0, false);
                 if (!netplay.active()) {
                     inGame.cheatsChanged();
@@ -2491,6 +3026,7 @@ int App::runWindowed() {
                     inGame.osd().show(netplay.status());
                 }
             }
+            input.finishDraw(false);
             continue;
         }
         if (libraryVisible() != pacedForLibrary) configurePacing();
@@ -2586,7 +3122,7 @@ int App::runWindowed() {
             return image;
         };
         const auto drawGame = [&](bool paused) {
-            gameRect = gameViewport();
+            const auto gameRect = gameViewport();
             if (vulkan) {
                 const auto layer = video::VulkanPresenter::Layer::Game;
                 const auto rotation = arcadeRotation();
@@ -2700,6 +3236,16 @@ int App::runWindowed() {
             pickerClockNs += pickerTicks * 1'000'000'000 / 36;
             inGame.advanceTicks(static_cast<unsigned>(pickerTicks));
             if (life.state() == AppState::Running && session.loaded() && !backgroundPaused) {
+                // SDL can report a new device before publishing it as the default.
+                if (audioAvailable && nowNs >= nextAudioRetryNs) {
+                    nextAudioRetryNs = nowNs + SDL_NS_PER_SECOND;
+                    if (playingInWindow() && !audio.isOpen()) {
+                        updateOutputRate();
+                        if (session.targetSampleRate > 0) configureAudio();
+                    }
+                }
+                input.mapPointer(gameViewport(), SDL_GetWindowPixelDensity(sdl.window),
+                                 settings.gui.swapMouseButtons);
                 inGame.frame([&](const input::Binding& b) { return input.heldOrTapped(b); }, nowNs,
                              wallClock());
                 input.setKeyboardToCore(inGame.gameFocus());
@@ -2713,7 +3259,8 @@ int App::runWindowed() {
                 audio.update();
                 // SRAM CHECK+SAVE (SRAMSave5Sec) saves every 5 seconds instead of 30.
                 session.autosave(std::chrono::steady_clock::now(),
-                                 std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30));
+                                 std::chrono::seconds(settings.saves.sramCheckSave ? 5 : 30),
+                                 backgroundSaveFiles);
             }
             drawGame(false);
             if (session.loaded()) {
@@ -2752,9 +3299,12 @@ int App::runWindowed() {
             if (const auto timing =
                     presentMeter.sample(SDL_GetTicksNS(), presentHz, newGameFrame)) {
                 log::debug("Present timing ({}): {} swaps, {} estimated missed intervals, "
-                           "{} repeated core frames, max interval {:.2f} ms",
+                           "{} repeated core frames, mean {:.3f} ms, max {:.3f} ms, "
+                           "audio stream shortfalls since launch: {}",
                            syncMode, timing->swaps, timing->estimatedMisses, timing->repeatedFrames,
-                           static_cast<double>(timing->maxIntervalNs) / 1e6);
+                           static_cast<double>(timing->durationNs) / timing->swaps / 1e6,
+                           static_cast<double>(timing->maxIntervalNs) / 1e6,
+                           audio.playbackShortfalls());
             }
         } else {
             presentMeter.reset();
@@ -2768,7 +3318,8 @@ int App::runWindowed() {
                        audio.currentRatio());
         }
 
-        input.clearTaps(); // hotkeys read this frame's taps above
+        input.finishDraw(life.state() == AppState::Running && !backgroundPaused &&
+                         !inGame.paused() && !inGame.pickerOpen());
         ++frames;
         if (options_.frames > 0 && frames >= options_.frames) {
             log::info("Ran {} frames, exiting (--frames)", frames);
@@ -2790,8 +3341,9 @@ int App::runWindowed() {
         if (options_.printHash) printHashes(session);
     }
     audio.close();
-    session.unload();
-    return 0;
+    const auto saveError = session.unload();
+    showSaveError(saveError);
+    return saveError.empty() ? 0 : 1;
 }
 
 } // namespace retroz

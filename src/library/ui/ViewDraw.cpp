@@ -14,7 +14,6 @@
 namespace retroz::library::ui {
 namespace {
 
-constexpr float kNarrow = 720; // below it, there is no sidebar
 constexpr float kDetailsWidth = 280;
 constexpr float kPausedBar = 37;
 constexpr std::array<std::string_view, 4> kSortNames{"By name", "By last played", "By release year",
@@ -27,6 +26,8 @@ constexpr std::array<std::string_view, 3> kVideosForShort{"Selected", "Visible",
 constexpr std::string_view kAllConsoles = "All consoles";
 constexpr std::array<std::string_view, 6> kPauseItems{
     "Resume", "Save state", "Load state", "Reset game…", "Classic menus", "Back to library"};
+constexpr float kPauseMenuHeight =
+    88.0f + static_cast<float>(kPauseItems.size()) * xx::sizeControlLarge;
 
 RectF overlap(const RectF& a, const RectF& b) {
     const float x = std::max(a.x, b.x), y = std::max(a.y, b.y);
@@ -83,7 +84,10 @@ std::optional<std::pair<float, float>> View::find(Act act, std::size_t index) co
 bool View::render(int width, int height, float scale) {
     if (width <= 0 || height <= 0) return false;
     if (pictures_.poll()) dirty_ = true;
-    const float drawn = scale * static_cast<float>(settings_.interfaceSize) / 100.0f;
+    const float requested = scale * static_cast<float>(settings_.interfaceSize) / 100.0f;
+    // Leave every pause action reachable when the window is short at high DPI.
+    const float drawn =
+        pauseMenu_ ? std::min(requested, static_cast<float>(height) / kPauseMenuHeight) : requested;
     if (static_cast<int>(frame_.width) != width || static_cast<int>(frame_.height) != height ||
         drawn != scale_) {
         dirty_ = true;
@@ -143,7 +147,7 @@ bool View::render(int width, int height, float scale) {
 void View::layOut(float width, float height) {
     width_ = width;
     height_ = height;
-    narrow_ = width < kNarrow;
+    narrow_ = width < kSidebarMinWidth;
     const float left = narrow_ ? xx::space8 : xx::sizeSidebar + xx::space8;
     panel_ = {left, xx::space8, std::max(width - left - xx::space8, 0.0f),
               std::max(height - 2 * xx::space8, 0.0f)};
@@ -826,8 +830,7 @@ RectF View::drawDialog(Pen& pen, float width, float height, bool dim) {
 
 void View::drawPauseMenu(Pen& pen) {
     const float width = std::min(320.0f, width_ - 2 * xx::space8);
-    const auto rows = static_cast<float>(kPauseItems.size());
-    const RectF box = drawDialog(pen, width, 88 + rows * xx::sizeControlLarge);
+    const RectF box = drawDialog(pen, width, kPauseMenuHeight);
     const float x = box.x + xx::space24, room = box.w - 2 * xx::space24;
     pen.text({x, box.y + 16, room, 28}, paused_ ? paused_->title : "", xx::dialogTitle,
              xx::textPrimary);
@@ -988,7 +991,8 @@ void View::drawSettings(Pen& pen) {
                         : static_cast<float>(pen.wrap(stopped, xx::caption, inner).size()) * 16;
     const float top = 2 * xx::space24 + 28 + xx::space16 + 28 + xx::space8 + 28 + xx::space16;
     const float videos = (videosAvailable_ ? 28 + xx::space8 : 0) + videosNote + xx::space16;
-    const float size = 28 + xx::space16;
+    const float dataFolder = actions_.showDataFolder ? xx::sizeControl + xx::space8 : 0;
+    const float size = 28 + xx::space16 + dataFolder;
     // How many games want pictures, or why none can be got.
     const bool getting = getting_ && getting_->ended.empty();
     const std::size_t without = toGet({{}, true, false, true}).size();
@@ -1086,6 +1090,10 @@ void View::drawSettings(Pen& pen) {
                  std::ranges::find(kInterfaceSizes, std::format("{}%", settings_.interfaceSize)) -
                  kInterfaceSizes.begin()));
     y += 28 + xx::space16;
+    if (actions_.showDataFolder) {
+        button(pen, {Act::DataFolder}, x, y, "Data folder…", ButtonLook::Outline);
+        y += dataFolder;
+    }
     pen.paragraph(x, beside ? y + (last - noteHeight) / 2 : y, noteWidth, kNote, xx::caption,
                   xx::textMuted);
     if (beside)

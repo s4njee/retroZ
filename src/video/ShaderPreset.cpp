@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -97,7 +99,7 @@ using CreateChain = libra_error_t (*)(libra_shader_preset_t*, GlLoader,
 
 std::vector<fs::path> libraryPaths(const fs::path& dataDir) {
     using platform::Os;
-    const auto os = platform::currentOs();
+    constexpr auto os = platform::currentOs();
     const auto name = os == Os::Windows ? "librashader.dll"
                       : os == Os::MacOS ? "librashader.dylib"
                                         : "librashader.so";
@@ -105,10 +107,11 @@ std::vector<fs::path> libraryPaths(const fs::path& dataDir) {
     if (!dataDir.empty()) paths.push_back(dataDir / "shaders" / name);
     if (const auto base = platform::executableDir(); !base.empty()) {
         paths.push_back(base / name);
-        if (os == Os::MacOS) paths.push_back(base.parent_path() / "Frameworks" / name);
-        if (os == Os::Linux) paths.push_back(base.parent_path() / "lib" / "retroz" / name);
+        if constexpr (os == Os::MacOS) paths.push_back(base.parent_path() / "Frameworks" / name);
+        if constexpr (os == Os::Linux)
+            paths.push_back(base.parent_path() / "lib" / "retroz" / name);
     }
-    if (os != Os::Windows) paths.emplace_back(name); // system library search path
+    if constexpr (os != Os::Windows) paths.emplace_back(name); // system library search path
     return paths;
 }
 
@@ -140,19 +143,30 @@ void normalizeDrawState() {
 
 struct ShaderPreset::Runtime {
     explicit Runtime(const fs::path& dir, bool useVulkan) : dataDir(dir), vulkan(useVulkan) {}
-    ~Runtime() {
-        clear();
-        if (library) SDL_UnloadObject(library);
-    }
+    ~Runtime() { clear(); }
     Runtime(const Runtime&) = delete;
     Runtime& operator=(const Runtime&) = delete;
 
     bool open() {
         if (library) return true;
+        // librashader's Rayon workers can outlive every filter chain. Retain one loader
+        // reference per runtime so those threads can still execute until process exit.
+        static std::mutex modulesMutex;
+        static std::map<fs::path, SDL_SharedObject*> modules;
+        const std::lock_guard lock(modulesMutex);
         for (const auto& path : libraryPaths(dataDir)) {
+            if (const auto loaded = modules.find(path); loaded != modules.end()) {
+                library = loaded->second;
+                if (bindFunctions()) return true;
+                library = nullptr; // retained for the runtime that loaded it
+                continue;
+            }
             library = SDL_LoadObject(platform::pathToUtf8(path).c_str());
             if (!library) continue;
-            if (bindFunctions()) return true;
+            if (bindFunctions()) {
+                modules.emplace(path, library);
+                return true;
+            }
             SDL_UnloadObject(std::exchange(library, nullptr));
         }
         return false;

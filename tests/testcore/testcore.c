@@ -36,6 +36,10 @@
 
 #include <stdint.h>
 #include <string.h>
+#ifdef RETROZ_TEST_CRASH
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #define MAX_WIDTH 512
 #define MAX_HEIGHT 448
@@ -50,6 +54,7 @@ static retro_audio_sample_t audio_cb;
 static retro_audio_sample_batch_t audio_batch_cb;
 static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
+static retro_log_printf_t log_cb;
 
 static uint8_t framebuffer[(MAX_WIDTH * 4 + PITCH_PADDING) * MAX_HEIGHT];
 static int16_t audio_buffer[AUDIO_FRAMES * 2];
@@ -78,6 +83,8 @@ static bool initialized;
 static struct testcore_services services;
 static bool services_on;
 static bool audio_on_demand;
+static bool pointer_pressed;
+static int16_t pointer_x, pointer_y;
 static struct retro_vfs_interface* vfs;
 static uint8_t file_data[4096];
 static struct retro_microphone_interface mic_interface;
@@ -329,8 +336,12 @@ RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb;
 RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
 
 RETRO_API void retro_init(void) {
+    struct retro_log_callback logger = {0};
+    environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logger);
+    log_cb = logger.log;
     initialized = true;
     frame_counter = 0;
+    pointer_pressed = false;
     audio_phase = 0;
     memset(sram, 0, sizeof(sram));
     memset(system_ram, 0, sizeof(system_ram));
@@ -372,6 +383,9 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) 
 RETRO_API void retro_reset(void) { frame_counter = 0; }
 
 RETRO_API void retro_run(void) {
+#ifdef RETROZ_TEST_CRASH
+    RaiseException(0xE0525A01u, EXCEPTION_NONCONTINUABLE, 0, NULL);
+#endif
     bool updated = false;
     unsigned bpp;
     size_t pitch;
@@ -396,6 +410,32 @@ RETRO_API void retro_run(void) {
         const uint16_t other = (uint16_t)input_state_cb(1, RETRO_DEVICE_JOYPAD, 0,
                                                          RETRO_DEVICE_ID_JOYPAD_MASK);
         pad_history = pad_history * 31u + ((uint32_t)other << 16) + (uint16_t)mask;
+    }
+
+    if (log_cb) {
+        const unsigned start = 1u << RETRO_DEVICE_ID_JOYPAD_START;
+        const bool pressed = (mask & start) != 0;
+        const bool was_pressed = (sram[4] & start) != 0;
+        if (frame_counter == 0) log_cb(RETRO_LOG_DEBUG, "Test input ready\n");
+        if (pressed != was_pressed) {
+            log_cb(RETRO_LOG_DEBUG, pressed ? "Test Start pressed\n" : "Test Start released\n");
+        }
+        const bool touch =
+            input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
+        if (touch) {
+            const int16_t touch_x =
+                input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+            const int16_t touch_y =
+                input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+            if (!pointer_pressed || touch_x != pointer_x || touch_y != pointer_y) {
+                log_cb(RETRO_LOG_DEBUG, "Test pointer pressed %d %d\n", (int)touch_x, (int)touch_y);
+            }
+            pointer_x = touch_x;
+            pointer_y = touch_y;
+        } else if (pointer_pressed) {
+            log_cb(RETRO_LOG_DEBUG, "Test pointer released\n");
+        }
+        pointer_pressed = touch;
     }
 
     ++frame_counter;

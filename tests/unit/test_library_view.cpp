@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -125,6 +127,29 @@ TEST_CASE("pictures arrive fitted, stand in for other sizes, and are dropped whe
     pictures.beginDrawing();
     pictures.beginDrawing();
     CHECK(pictures.get(file, {168, 126}).picture == nullptr);
+}
+
+TEST_CASE("a blocked thumbnail read does not delay closing the library") {
+    using namespace std::chrono_literals;
+    auto entered = std::make_shared<std::promise<void>>();
+    auto finished = std::make_shared<std::promise<void>>();
+    auto started = entered->get_future();
+    auto returned = finished->get_future();
+    std::promise<void> release;
+    const auto blocked = release.get_future().share();
+    {
+        ui::Pictures pictures(1024, [entered, finished, blocked](const std::filesystem::path&) {
+            entered->set_value();
+            blocked.wait_for(5s);
+            finished->set_value();
+            return std::optional<Frame>{};
+        });
+        CHECK_FALSE(pictures.get("delayed.png", {32, 32}).failed);
+        REQUIRE(started.wait_for(3s) == std::future_status::ready);
+    }
+    CHECK(returned.wait_for(0ms) == std::future_status::timeout);
+    release.set_value();
+    REQUIRE(returned.wait_for(3s) == std::future_status::ready);
 }
 
 TEST_CASE("the library's places count their games and hide empty consoles") {
@@ -331,6 +356,28 @@ TEST_CASE("the paused game's menu") {
     CHECK(f.log.back() == "close");
     REQUIRE(f.click(Act::Resume));
     CHECK(f.log.back() == "resume");
+}
+
+TEST_CASE("all pause menu actions fit a short window at 200 percent display scaling") {
+    Filled f;
+    f.view.setPaused({{f.someGames()[2].path, "Cinder Valley", "Super Nintendo"}});
+    f.view.showPauseMenu();
+    constexpr int width = 720, height = 480;
+    REQUIRE(f.view.render(width, height, 2.0f));
+    for (std::size_t row = 0; row < 6; ++row) {
+        const auto hit = f.view.find(Act::PauseItem, row);
+        REQUIRE(hit);
+        CHECK(hit->first >= 0);
+        CHECK(hit->first < width);
+        CHECK(hit->second >= 0);
+        CHECK(hit->second < height);
+    }
+    const auto last = f.view.find(Act::PauseItem, 5);
+    REQUIRE(last);
+    f.view.mouseMoved(last->first, last->second);
+    f.view.mousePressed(1);
+    f.view.mouseReleased();
+    CHECK_FALSE(f.view.pauseMenu());
 }
 
 TEST_CASE("the library's settings and questions") {

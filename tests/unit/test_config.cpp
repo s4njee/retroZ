@@ -1,6 +1,7 @@
 #include "TestUtil.h"
 #include "config/Ini.h"
 #include "config/Settings.h"
+#include "platform/Platform.h"
 #include "util/File.h"
 
 #include <doctest.h>
@@ -12,6 +13,48 @@ using retroz::config::ConfigFile;
 using retroz::config::Ini;
 using retroz::config::Settings;
 using retroz::input::Binding;
+
+TEST_CASE("portable settings resolve paths after the install moves") {
+    namespace fs = std::filesystem;
+    namespace platform = retroz::platform;
+    const retroz::test::TempDir temp;
+    const auto original = temp / "original";
+    const auto moved = temp / "moved";
+    const auto cfg = fs::path("data/retroz.cfg");
+    const auto external = platform::pathToUtf8(temp / "outside" / "roms");
+    Settings before;
+    before.paths.saves = platform::pathToUtf8(original / "data/saves");
+    before.paths.states = platform::pathToUtf8(original / "data/states");
+    before.paths.bios = "data/system";
+    before.paths.cores = external;
+    before.video.shaderPreset = platform::pathToUtf8(original / "data/shaders/test.slangp");
+    before.load.dir = platform::pathToUtf8(original / "games");
+    before.recent.games[0] = {"Game", before.load.dir, "game.nes"};
+    before.recent.games[1] = {"External game", external, "other.nes"};
+    before.library.folders = {platform::pathToUtf8(original / "games"), external};
+    before.discSystems.emplace(platform::pathToUtf8(original / "games/title.cue"), "psx");
+    REQUIRE(ConfigFile(original / cfg, original).save(before).empty());
+    CHECK(platform::portableStoredPath(original / "games", original) == fs::path("games"));
+    CHECK(platform::portableStoredPath(temp / "original-other/title.cue", original).is_absolute());
+    fs::rename(original, moved);
+
+    Settings after;
+    ConfigFile(moved / cfg, moved).load(after);
+    CHECK(platform::pathFromUtf8(after.paths.saves) == moved / "data/saves");
+    CHECK(platform::pathFromUtf8(after.paths.states) == moved / "data/states");
+    CHECK(platform::pathFromUtf8(after.paths.bios) == moved / "data/system");
+    CHECK(after.paths.cores == external);
+    CHECK(platform::pathFromUtf8(after.video.shaderPreset) == moved / "data/shaders/test.slangp");
+    CHECK(platform::pathFromUtf8(after.load.dir) == moved / "games");
+    CHECK(after.recent.games[0].dir == after.load.dir);
+    CHECK(after.recent.games[0].file == "game.nes");
+    CHECK(after.recent.games[1] == before.recent.games[1]);
+    REQUIRE(after.library.folders.size() == 2);
+    CHECK(platform::pathFromUtf8(after.library.folders.front()) == moved / "games");
+    CHECK(after.library.folders.back() == external);
+    const auto discKey = platform::pathToUtf8((moved / "games/title.cue").lexically_normal());
+    CHECK(after.discSystems.at(discKey) == "psx");
+}
 
 TEST_CASE("Ini parses sections, keys and comments, case-insensitively") {
     std::vector<std::string> warnings;

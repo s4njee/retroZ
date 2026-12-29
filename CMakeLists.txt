@@ -5,6 +5,27 @@ project(retroZ
     DESCRIPTION "A ZSNES-styled libretro frontend"
     LANGUAGES C CXX)
 
+if(RETROZ_WINDOWS_ARM64 AND NOT (WIN32 AND MSVC AND
+        CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64"))
+    message(FATAL_ERROR "The Windows ARM64 preset requires an ARM64 MSVC developer shell.")
+endif()
+
+set(RETROZ_RELEASE_TAG "" CACHE STRING "Release tag for the displayed version, for example v0.1.0-rc.1")
+set(RETROZ_DISPLAY_VERSION "${PROJECT_VERSION}")
+set(RETROZ_WINDOWS_VERSION_FLAGS 0)
+if(NOT RETROZ_RELEASE_TAG STREQUAL "")
+    if(NOT RETROZ_RELEASE_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-rc\\.[0-9]+)?$")
+        message(FATAL_ERROR "RETROZ_RELEASE_TAG must be vX.Y.Z or vX.Y.Z-rc.N.")
+    endif()
+    if(NOT "${CMAKE_MATCH_1}" STREQUAL "${PROJECT_VERSION}")
+        message(FATAL_ERROR "Release tag ${RETROZ_RELEASE_TAG} must match project version ${PROJECT_VERSION}.")
+    endif()
+    string(SUBSTRING "${RETROZ_RELEASE_TAG}" 1 -1 RETROZ_DISPLAY_VERSION)
+    if(NOT "${CMAKE_MATCH_2}" STREQUAL "")
+        set(RETROZ_WINDOWS_VERSION_FLAGS VS_FF_PRERELEASE)
+    endif()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -76,6 +97,7 @@ endif()
 add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
+    src/app/GameOpen.cpp
     src/app/InGame.cpp
     src/app/LibraryScreen.cpp
     src/app/Lifecycle.cpp
@@ -158,11 +180,13 @@ add_library(retroz_lib STATIC
     src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
+    src/platform/CrashReport.cpp
     src/platform/ExternalLauncher.cpp
     src/platform/Https.cpp
     src/platform/Signatures.cpp
     src/platform/UdpPeer.cpp
     src/platform/Platform.cpp
+    src/platform/PowerEvents.cpp
     src/platform/Program.cpp
     src/platform/SharedSurface.cpp
     src/systems/Bios.cpp
@@ -195,6 +219,9 @@ target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro
 target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
+if(WIN32)
+    target_link_libraries(retroz_lib PRIVATE comctl32 d3d11 dxgi)
+endif()
 if(APPLE)
     target_sources(retroz_lib PRIVATE src/platform/HttpsMac.mm)
     set_source_files_properties(src/platform/HttpsMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -247,6 +274,22 @@ set_source_files_properties(src/emu/CoreAssets.cpp PROPERTIES COMPILE_DEFINITION
 # retroz: the application.
 # ---------------------------------------------------------------------------
 add_executable(retroz src/main.cpp)
+if(WIN32)
+    configure_file(cmake/WindowsVersion.rc.in
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc"
+        PROPERTIES OBJECT_DEPENDS
+        "${PROJECT_SOURCE_DIR}/assets/retroz.ico;${PROJECT_SOURCE_DIR}/cmake/Windows.manifest")
+    target_sources(retroz PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc")
+    add_executable(retroz_launcher WIN32 src/platform/WindowsLauncher.cpp
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc")
+    set_target_properties(retroz_launcher PROPERTIES OUTPUT_NAME "retroZ Launcher")
+    retroz_set_warnings(retroz_launcher)
+    if(MSVC)
+        target_link_options(retroz PRIVATE /MANIFEST:NO)
+        target_link_options(retroz_launcher PRIVATE /MANIFEST:NO)
+    endif()
+endif()
 file(GLOB_RECURSE RETROZ_SHADER_ASSETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets/*")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets"

@@ -19,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -71,7 +72,8 @@ public:
     // success. Any previously loaded game is unloaded first (saving its SRAM).
     std::string load(const std::filesystem::path& corePath,
                      const std::filesystem::path& contentPath,
-                     const ContentSelection* selection = nullptr, bool coreOverride = false);
+                     const ContentSelection* selection = nullptr, bool coreOverride = false,
+                     const SidecarPatches* sidecars = nullptr);
     // Starts the core's subsystem named `ident` (SET_SUBSYSTEM_INFO) with a file for each of its
     // ROMs, in its order. An empty or missing path leaves an optional ROM out. Each ROM's own
     // save memory goes where that game's saves go when it is played alone.
@@ -80,7 +82,8 @@ public:
                               const ContentSelection* selection = nullptr);
     // The loaded core's subsystems, empty if it has none.
     const std::vector<Subsystem>& subsystems() const { return subsystems_; }
-    void unload();
+    // Unloads the core and returns any error saving its battery data.
+    std::string unload();
     bool loaded() const { return core_ && core_->gameLoaded(); }
 
     // `elapsedUsec` is the time since the last frame, for cores that pace themselves by it
@@ -167,8 +170,12 @@ public:
     // --- Saves ----------------------------------------------------------------------------
     // Writes SRAM if it changed and at least `interval` passed since the last check.
     void autosave(std::chrono::steady_clock::time_point now,
-                  std::chrono::seconds interval = std::chrono::seconds(30));
-    std::string saveSram(); // immediately, if changed
+                  std::chrono::seconds interval = std::chrono::seconds(30),
+                  bool background = false);
+    std::string saveSram();        // immediately, if changed
+    std::string requestSramSave(); // snapshots changed banks if a write is not already pending
+    bool sramSavePending() const { return sramWrite_.valid(); }
+    std::optional<std::string> pollSramSave();
     const std::filesystem::path& sramFile() const { return sram_.file(); }
 
     CoreOptions& options() { return options_; }
@@ -264,7 +271,8 @@ private:
 
     std::unique_ptr<CoreHost> core_;
     Content content_;
-    std::vector<Content> extraContents_; // a subsystem's other ROMs
+    std::vector<std::uint8_t> snesHeaderBuffer_; // temporary cartridge storage kept until unload
+    std::vector<Content> extraContents_;         // a subsystem's other ROMs
     std::vector<Subsystem> subsystems_;
     std::vector<ContentOverride> contentOverrides_;
     GameInfoExt gameInfoExt_; // while the core loads its game
@@ -274,16 +282,24 @@ private:
     std::map<std::string, std::string> optionOverrides_;
     Sram sram_;
     std::vector<Sram> subsystemSram_; // the save memory a subsystem's ROMs list
+    struct SramWrite {
+        std::size_t bank;
+        Sram::Snapshot snapshot;
+        std::string error;
+    };
+    std::future<std::vector<SramWrite>> sramWrite_;
 
     std::string start(const std::filesystem::path& corePath,
                       std::span<const std::filesystem::path> contentPaths, std::string_view ident,
-                      const ContentSelection* selection, bool coreOverride);
+                      const ContentSelection* selection, bool coreOverride,
+                      const SidecarPatches* sidecars = nullptr);
     std::string openSubsystemContent(const Subsystem& subsystem,
                                      std::span<const std::filesystem::path> paths,
                                      const ContentSelection* selection);
     std::string attachSubsystemSaves(const Subsystem& subsystem);
     std::string saveAllSram();
     std::string useTemporarySaves(const std::filesystem::path& saveDir);
+    std::string finishSramSave();
 
     // Answers the calls about files, timing, sound and keys that cores can do without.
     // Returns nullopt for any other command.

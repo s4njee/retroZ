@@ -248,7 +248,7 @@ void renderSlotPicker(video::Frame& out, const SlotPickerView& v) {
         fill(out, 76 + 11 * i, 104, 10, 10, i == v.newest ? rgb565(25, 12, 0) : rgb565(24, 0, 0));
     }
     const int level = std::clamp(v.slot, 0, 99) / 10;
-    osd::text8(out, 75, 73, "PLEASE SELECT", false);
+    osd::text8(out, 75, 73, v.loading ? "READING SLOTS" : "PLEASE SELECT", false);
     osd::text8(out, 75, 83, "SAVE STATE SLOT", false);
     osd::text8(out, 75, 93, "SLOT LEVEL:", false);
     osd::text8(out, 171, 93, std::string(1, static_cast<char>('0' + level)), false);

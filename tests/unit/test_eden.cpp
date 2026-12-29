@@ -151,3 +151,29 @@ TEST_CASE("standalone emulators find a Flatpak only when it is installed") {
     CHECK(found.path == flatpak);
     CHECK(found.prefix == std::vector<std::string>{"run", "org.azahar_emu.Azahar"});
 }
+
+TEST_CASE("Windows Eden lookup honors the local install and semicolon-separated PATH") {
+    if (platform::currentOs() != platform::Os::Windows) return;
+    TempDir temp;
+    const auto programs = temp / "Local AppData/Programs";
+    const auto installed = programs / "Eden/eden.exe";
+    const auto explicitPath = temp / platform::pathFromUtf8("Eden 遊び/eden.EXE");
+    const auto onPath = temp / "Other programs/eden.exe";
+    const auto script = temp / "Eden.cmd";
+    for (const auto& path : {installed, explicitPath, onPath, script}) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << "fixture";
+    }
+    const auto search = platform::pathToUtf8(temp / "missing") + ";\"" +
+                        platform::pathToUtf8(onPath.parent_path()) + "\"";
+    const auto find = [&](const fs::path& configured) {
+        return platform::findEmulator(kEden, configured, temp / "home", search, {}, programs);
+    };
+    CHECK(find(explicitPath).path == explicitPath);
+    CHECK(find({}).path == installed);
+    fs::remove(installed);
+    CHECK(find({}).path == onPath);
+    CHECK(find(script).path.empty());
+    fs::remove(onPath);
+    CHECK(find({}).error.find("  python tools/install-eden.py") != std::string::npos);
+}

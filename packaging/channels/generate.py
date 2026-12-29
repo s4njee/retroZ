@@ -96,7 +96,7 @@ def winget(out, version, url, digest):
         "version": ("", {"DefaultLocale": "en-US"}),
         "installer": (".installer", {
             "InstallerType": "zip", "NestedInstallerType": "portable", "Scope": "user",
-            "NestedInstallerFiles": [{"RelativeFilePath": "retroZ/retroz.exe",
+            "NestedInstallerFiles": [{"RelativeFilePath": "retroz.exe",
                                       "PortableCommandAlias": "retroz"}],
             "Installers": [{"Architecture": "x64", "InstallerUrl": url,
                             "InstallerSha256": digest.upper()}],
@@ -130,11 +130,11 @@ def generate(tag, assets, out, maintainer, release_date):
     prefix = f"retroZ-{version}"
     source, source_sha = verified(assets, f"{prefix}-source.tar.gz")
     mac, mac_sha = verified(assets, f"{prefix}-macos-arm64.zip")
-    win, win_sha = verified(assets, f"{prefix}-windows-x86_64.zip")
+    win, win_sha = verified(assets, f"{prefix}-windows-x64.zip")
     for arch in ("x86_64", "aarch64"):
         verified(assets, f"{prefix}-{arch}.AppImage")
     no_cores_zip(mac, "retroZ.app/Contents/MacOS/retroz")
-    no_cores_zip(win, "retroZ/retroz.exe")
+    no_cores_zip(win, "retroz.exe")
     base = f"{REPO}/releases/download/{tag}"
     values = {
         "VERSION": version, "MAINTAINER": maintainer,
