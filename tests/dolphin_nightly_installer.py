@@ -44,7 +44,11 @@ def main(script):
         pass
 
     real_core_version = nightly.core_version
-    folder, name = nightly.target()
+    try:
+        build = nightly.target()
+    except ValueError:  # none for this machine, so go through the steps as one that has it
+        build = nightly.target("win32", "AMD64")
+    folder, name = build
     core_url = f"{nightly.BUILDBOT}/{folder}/latest/{name}.zip"
     web = {}
 
@@ -68,7 +72,8 @@ def main(script):
         web[f"{nightly.ARCHIVE}/{commit[:10]}"] = data.getvalue(), ""
 
     with TemporaryDirectory() as scratch, mock.patch.object(nightly, "download", download), \
-            mock.patch.object(nightly, "core_version", core_version):
+            mock.patch.object(nightly, "core_version", core_version), \
+            mock.patch.object(nightly, "target", lambda: build):
         cores = Path(scratch) / "cores"
 
         def run(*options):

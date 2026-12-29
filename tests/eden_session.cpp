@@ -127,10 +127,8 @@ int main(int argc, char** argv) {
         if (message == "State Loading -> Running (loaded)") started = true;
         if (message.starts_with(std::string("Launched ") + std::string(emulator) + " for"))
             ++launches;
-        if (message ==
-            std::string("State Running -> PausedGUI (") + std::string(emulator) + " launched)") {
-            paused = true;
-        }
+        // Windows checks a disc's files before it launches the emulator, with the game paused.
+        if (message.starts_with("State Running -> PausedGUI (")) paused = true;
         if (message == "State PausedGUI -> Running (resume)") ++resumes;
         if (message == std::string(emulator) + " exited with status 23") exited = true;
     });
@@ -148,6 +146,10 @@ int main(int argc, char** argv) {
         drop.type = SDL_EVENT_DROP_FILE;
         drop.drop.data = titleUtf8.c_str();
         SDL_PushEvent(&drop);
+        if (!waitFor(stop, [&] { return launches == 1; })) { // until then, Escape cancels it
+            if (!stop.stop_requested()) postQuit();
+            return;
+        }
         SDL_PushEvent(&drop);
         postEscape(); // must not resume the libretro game while Eden is alive
         if (!waitFor(stop, [&] { return paused && fs::exists(invoked) && fs::exists(sram); })) {

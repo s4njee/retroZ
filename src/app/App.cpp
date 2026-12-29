@@ -2698,8 +2698,9 @@ int App::runWindowed() {
         }
 
         while (SDL_PollEvent(&event)) {
-            if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST &&
-                event.window.windowID != SDL_GetWindowID(sdl.window))
+            if (sdl.auxiliaryGl && event.type >= SDL_EVENT_WINDOW_FIRST &&
+                event.type <= SDL_EVENT_WINDOW_LAST &&
+                event.window.windowID == SDL_GetWindowID(sdl.auxiliaryGl))
                 continue;
             const auto power = powerEvents.change(event);
             if (power == platform::PowerEvents::Change::Suspend) {
