@@ -63,3 +63,28 @@ TEST_CASE("games without save RAM are a no-op") {
     CHECK(sram.load());
     CHECK(sram.save(true).empty());
 }
+
+TEST_CASE("a save that couldn't be read is never replaced") {
+    TempDir dir;
+    const auto file = dir / "game.srm";
+    std::array<std::uint8_t, 4> mem{};
+    Sram sram;
+    sram.attach(mem.data(), mem.size(), file);
+    std::filesystem::create_directory(file); // exists, and can't be read by any user
+    CHECK_FALSE(sram.load());
+
+    // The file can be read again, but the memory still doesn't hold what was in it.
+    std::filesystem::remove(file);
+    const std::vector<std::uint8_t> kept{1, 2, 3, 4};
+    REQUIRE(retroz::file::writeAtomic(file, kept).empty());
+    mem[0] = 9;
+    CHECK_FALSE(sram.save().empty());
+    CHECK_FALSE(sram.save(true).empty());
+    CHECK(retroz::file::readAll(file) == kept);
+
+    CHECK(sram.load());
+    CHECK(mem[0] == 1);
+    mem[0] = 9;
+    CHECK(sram.save().empty());
+    CHECK(retroz::file::readAll(file) == std::vector<std::uint8_t>{9, 2, 3, 4});
+}

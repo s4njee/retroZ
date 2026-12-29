@@ -386,6 +386,42 @@ TEST_CASE("a subsystem runs two files, each with a save of its own") {
     CHECK((*save)[0] == 5);
 }
 
+TEST_CASE("a game whose save can't be read doesn't start, and the save is kept") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const auto gameSave = fx.dir / "saves" / "Sample Game.srm";
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    for (int i = 0; i < 3; ++i) s.runFrame();
+    s.unload();
+    REQUIRE(sramFrameCounter(gameSave) == 3);
+
+    // A folder in the save's place can't be read as a file, whoever runs the test.
+    const auto aside = fx.dir / "aside.srm";
+    std::filesystem::rename(gameSave, aside);
+    std::filesystem::create_directory(gameSave);
+    const auto error = s.load(kTestCore, fx.rom);
+    CHECK(error.find("Sample Game.srm") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+
+    // Once it can be read, the game carries on from it.
+    std::filesystem::remove(gameSave);
+    std::filesystem::rename(aside, gameSave);
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+    s.unload();
+    CHECK(sramFrameCounter(gameSave) == 4);
+
+    // The same goes for each save of a subsystem.
+    std::filesystem::create_directory(addonSave);
+    CHECK(s.loadSubsystem(kTestCore, "pair", files).find("Extra.sav") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+    CHECK(sramFrameCounter(gameSave) == 4);
+}
+
 TEST_CASE("a subsystem's optional file can be left out, and mistakes are explained") {
     Fixture fx;
     const auto addon = fx.dir / "Extra.rzadd";

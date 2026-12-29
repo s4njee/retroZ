@@ -18,7 +18,8 @@ public:
     bool attached() const { return memory_ != nullptr && size_ > 0; }
 
     // Copies the .srm file into the core's memory. Missing file is not an error.
-    // Returns false if the file exists but could not be read.
+    // Returns false if the file exists but could not be read. The memory then doesn't hold the
+    // player's save, so save() refuses to replace the file until a load() succeeds.
     bool load();
 
     // Writes the memory to disk if it changed since the last load/save (or always, if `force`).
@@ -33,6 +34,7 @@ private:
     std::size_t size_ = 0;
     std::filesystem::path file_;
     std::vector<std::uint8_t> lastSaved_;
+    bool unreadable_ = false;
 };
 
 } // namespace retroz::emu

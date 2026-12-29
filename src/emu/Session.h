@@ -252,7 +252,7 @@ private:
                       const ContentSelection* selection, bool coreOverride);
     std::string openSubsystemContent(const Subsystem& subsystem,
                                      std::span<const std::filesystem::path> paths);
-    void attachSubsystemSaves(const Subsystem& subsystem);
+    std::string attachSubsystemSaves(const Subsystem& subsystem);
     std::string saveAllSram();
 
     // Answers the calls about files, timing, sound and keys that cores can do without.
