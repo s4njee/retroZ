@@ -1,6 +1,6 @@
 # --- Test cores --------------------------------------------------------------------------
 # Built as real shared libraries so the tests exercise the same loading path as real cores.
-foreach(core retroz_testcore retroz_keptcore retroz_badcore retroz_glcore retroz_preferredcore
+foreach(core retroz_testcore retroz_keptcore retroz_dolphincore retroz_badcore retroz_glcore retroz_preferredcore
         retroz_vkcore retroz_vkcore1 retroz_testvideo)
     if(core STREQUAL "retroz_testcore")
         add_library(${core} MODULE testcore/testcore.c)
@@ -8,6 +8,10 @@ foreach(core retroz_testcore retroz_keptcore retroz_badcore retroz_glcore retroz
         # Has the name of a core that must not be started twice.
         add_library(${core} MODULE testcore/testcore.c)
         target_compile_definitions(${core} PRIVATE TESTCORE_NAME="Cemu")
+    elseif(core STREQUAL "retroz_dolphincore")
+        # Has the name of the core that gets its cheats and states handled another way.
+        add_library(${core} MODULE testcore/testcore.c)
+        target_compile_definitions(${core} PRIVATE TESTCORE_NAME="dolphin-emu")
     elseif(core STREQUAL "retroz_glcore")
         add_library(${core} MODULE testcore/glcore.c)
     elseif(core STREQUAL "retroz_preferredcore")
@@ -51,6 +55,7 @@ add_executable(retroz_tests
     unit/test_archive.cpp
     unit/test_bios.cpp
     unit/test_cheats.cpp
+    unit/test_dolphin_cheats.cpp
     unit/test_command_line.cpp
     unit/test_content.cpp
     unit/test_controllers.cpp
@@ -104,13 +109,14 @@ target_link_libraries(retroz_tests PRIVATE retroz_lib retroz::doctest)
 target_compile_definitions(retroz_tests PRIVATE
     RETROZ_TESTCORE_PATH="$<TARGET_FILE:retroz_testcore>"
     RETROZ_KEPTCORE_PATH="$<TARGET_FILE:retroz_keptcore>"
+    RETROZ_DOLPHINCORE_PATH="$<TARGET_FILE:retroz_dolphincore>"
     RETROZ_BADCORE_PATH="$<TARGET_FILE:retroz_badcore>"
     RETROZ_TESTVIDEO_PATH="$<TARGET_FILE:retroz_testvideo>"
     RETROZ_TESTSKYSCRAPER_PATH="$<TARGET_FILE:retroz_testskyscraper>"
     RETROZ_TEST_VIDEOS="${CMAKE_CURRENT_SOURCE_DIR}/data/video"
     RETROZ_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     RETROZ_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden-actual")
-add_dependencies(retroz_tests retroz_testcore retroz_keptcore retroz_badcore retroz_testvideo
+add_dependencies(retroz_tests retroz_testcore retroz_keptcore retroz_dolphincore retroz_badcore retroz_testvideo
     retroz_testskyscraper)
 # The .chd files the tests make are packed with the encoder libchdr brings.
 target_include_directories(retroz_tests SYSTEM PRIVATE
@@ -120,7 +126,7 @@ retroz_set_warnings(retroz_tests)
 add_test(NAME unit COMMAND retroz_tests)
 
 add_executable(retroz_gl_tests video_filters_gl.cpp hw_render_gl.cpp planar_presenter_gl.cpp
-    shader_preset_gl.cpp)
+    shader_preset_gl.cpp dolphin_core_gl.cpp)
 target_link_libraries(retroz_gl_tests PRIVATE retroz_lib retroz::doctest)
 target_include_directories(retroz_gl_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/unit")

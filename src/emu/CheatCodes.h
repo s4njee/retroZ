@@ -15,6 +15,10 @@
 //                       GameShark 8009C6E4 0FFF
 //   Nintendo DS (melonDS DS)
 //                       Action Replay DS 22123456 00000063
+//   GameCube, Wii (Dolphin)
+//                       Gecko 04123456 00000063; Action Replay with AR: in front, since its
+//                       lines look the same but mean other things (AR:04123456 00000063), or
+//                       encrypted, with or without it (1A2B-3C4D-5E6F7)
 //
 // A code may have several parts (lines), joined with "+" as in RetroArch's .cht files; spaces
 // also separate parts where that's unambiguous.
@@ -39,6 +43,11 @@ struct CheckedCode {
 // accepted, in upper case.
 std::optional<CheckedCode> checkCode(std::optional<systems::SystemId> system,
                                      std::string_view text);
+
+// How a decrypted Action Replay code for the GameCube or Wii starts.
+inline constexpr std::string_view kActionReplayPrefix = "AR:";
+// Whether a GameCube or Wii code that checkCode() wrote is Action Replay's rather than Gecko's.
+bool isActionReplay(std::string_view code);
 
 // The formats CHEAT > ADD CODE lists for `system` ("GAME GENIE AND PAR").
 std::string_view codeFormats(std::optional<systems::SystemId> system);

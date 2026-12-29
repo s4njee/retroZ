@@ -22,7 +22,7 @@ namespace {
 constexpr int kListRows = 12;           // visible list rows
 constexpr int kRowHeight = 7;           // pixels per row
 constexpr std::size_t kCodeColumn = 12; // characters of the CODE column
-constexpr std::size_t kMaxCode = 64;    // characters ADD CODE takes (ZSNES: 14)
+constexpr std::size_t kMaxCode = 512;   // characters ADD CODE takes (ZSNES: 14)
 
 std::string upperCase(std::string s) {
     std::ranges::transform(s, s.begin(),

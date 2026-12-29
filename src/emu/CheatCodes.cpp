@@ -104,6 +104,15 @@ pairs(const std::vector<std::string>& toks, std::initializer_list<std::size_t> s
     return out;
 }
 
+// A line of an encrypted Action Replay code for the GameCube: 1A2B-3C4D-5E6F7, in the letters
+// and digits such codes use (no I, L, O or S).
+bool encryptedActionReplay(std::string_view p) {
+    constexpr std::string_view kDigits = "0123456789ABCDEFGHJKMNPQRTUVWXYZ";
+    if (p.size() != 15 || p[4] != '-' || p[9] != '-') return false;
+    return std::ranges::count_if(
+               p, [&](char c) { return kDigits.find(c) != std::string_view::npos; }) == 13;
+}
+
 CheckedCode join(std::vector<std::string> parts, std::string type) {
     CheckedCode c;
     for (const auto& p : parts) c.code += (c.code.empty() ? "" : "+") + p;
@@ -185,12 +194,28 @@ std::optional<CheckedCode> checkCode(std::optional<SystemId> system, std::string
     }
     case SystemId::GameCube:
     case SystemId::Wii: {
-        // Gecko and decrypted Action Replay codes: lines of two 8-digit words.
-        const auto found = pairs(toks, {8});
+        // "AR:0412..." and "AR 0412...".
+        auto lines = toks;
+        bool actionReplay = false;
+        if (lines.front() == "AR" || lines.front() == kActionReplayPrefix) {
+            lines.erase(lines.begin());
+            actionReplay = true;
+        } else if (lines.front().starts_with(kActionReplayPrefix)) {
+            lines.front().erase(0, kActionReplayPrefix.size());
+            actionReplay = true;
+        }
+        if (lines.empty()) return std::nullopt;
+        if (std::ranges::all_of(lines, encryptedActionReplay)) {
+            return join(std::move(lines), "ACTION REPLAY");
+        }
+        // Both formats have lines of two 8-digit words.
+        const auto found = pairs(lines, {8});
         if (!found) return std::nullopt;
         std::vector<std::string> parts;
         for (const auto& [part, valueSize] : *found) parts.push_back(part);
-        return join(std::move(parts), "GECKO/AR");
+        auto code = join(std::move(parts), actionReplay ? "ACTION REPLAY" : "GECKO");
+        if (actionReplay) code.code.insert(0, kActionReplayPrefix);
+        return code;
     }
     }
     if (!single) return std::nullopt;
@@ -222,9 +247,13 @@ std::string_view codeFormats(std::optional<SystemId> system) {
     case SystemId::N64: return "GAMESHARK";
     case SystemId::NDS: return "ACTION REPLAY DS";
     case SystemId::GameCube:
-    case SystemId::Wii: return "GECKO AND ACTION REPLAY";
+    case SystemId::Wii: return "GECKO, AR:ACTION REPLAY";
     }
     return {};
+}
+
+bool isActionReplay(std::string_view code) {
+    return code.starts_with(kActionReplayPrefix) || code.find('-') != std::string_view::npos;
 }
 
 bool corePartsSeparately(std::optional<SystemId> system) {

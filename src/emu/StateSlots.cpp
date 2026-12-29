@@ -5,6 +5,8 @@
 #include "util/File.h"
 #include "util/Log.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <system_error>
@@ -17,6 +19,21 @@ std::string stateMessage(std::string_view prefix, int slot, std::string_view suf
     const std::string number = slot == kAutoState ? "AUTO" : std::to_string(slot);
     return std::format("{}{}{}", prefix, number, suffix);
 }
+
+namespace {
+
+// " IS FROM DOLPHIN 2609.0.12.", with the rest of the version where that isn't the difference.
+std::string otherDolphin(const StateInfo& state, std::string_view running) {
+    if (state.coreName != "dolphin-emu") return " IS FROM ANOTHER CORE.";
+    std::string version = state.coreVersion;
+    const auto number = [](std::string_view v) { return v.substr(0, v.find('+')); };
+    if (number(version) != number(running)) version = std::string(number(version));
+    std::ranges::transform(version, version.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return std::format(" IS FROM DOLPHIN {}.", version);
+}
+
+} // namespace
 
 void StateSlots::attach(fs::path dir, fs::path rom, bool startAtLatest) {
     dir_ = std::move(dir);
@@ -117,6 +134,14 @@ std::string StateSlots::load(Session& session, int slot, bool keepSram, bool& lo
     }
     if (const auto* core = session.coreInfo();
         core && (state->info.coreName != core->name || state->info.coreVersion != core->version)) {
+        // Dolphin's states only fit the build that made them, and it finds out halfway through
+        // loading one, when the running game is already lost.
+        if (core->name == "dolphin-emu") {
+            log::error("State {} was saved by {} {}, and this is {}: it can only be loaded with "
+                       "the version that saved it",
+                       slot, state->info.coreName, state->info.coreVersion, core->version);
+            return stateMessage("STATE ", slot, otherDolphin(state->info, core->version));
+        }
         log::warn("State {} was saved by {} {}; trying it with {} {}", slot, state->info.coreName,
                   state->info.coreVersion, core->name, core->version);
     }

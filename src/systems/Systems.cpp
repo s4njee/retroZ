@@ -464,6 +464,9 @@ std::span<const OptionDefault> optionDefaults(std::string_view libraryName, plat
     // work that wait is often long enough to miss a frame, and one thread is fast enough: a heavy
     // 3D scene takes under 4 ms a frame on an M1 Max (docs/config.md).
     static constexpr std::array kMelonDs{OptionDefault{"melonds_threaded_renderer", "disabled"}};
+    // Off, Dolphin ignores every code (emu/DolphinCheats.h). On, it changes nothing without one.
+    static constexpr std::array kDolphin{OptionDefault{"dolphin_cheats_enabled", "enabled"}};
+    if (libraryName == "dolphin-emu") return kDolphin;
     if (os == platform::Os::MacOS && libraryName == "melonDS DS") return kMelonDs;
     return {};
 }

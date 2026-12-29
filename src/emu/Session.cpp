@@ -1,6 +1,8 @@
 #include "emu/Session.h"
 
+#include "emu/CheatCodes.h"
 #include "emu/CoreAssets.h"
+#include "emu/DolphinCheats.h"
 #include "emu/Vfs.h"
 
 #include "platform/Platform.h"
@@ -215,6 +217,8 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);
     saveDirUtf8_ = platform::pathToUtf8(saveDir);
 
+    if (info.name == "dolphin-emu") clearDolphinCheats(saveDir / "User" / "GameSettings");
+
     coreAssetsDirUtf8_ = platform::pathToUtf8(coreAssetsDir(corePath));
     if (auto warning = staleDolphinWarning(corePath, pinnedDolphinCommit()); !warning.empty()) {
         log::warn("{}", warning);
@@ -367,6 +371,16 @@ void Session::unload() {
         gHwHost = nullptr;
     }
     core_.reset(); // unload game, deinit, close library
+    // The codes are the player's to load again; Dolphin would start the next game with them.
+    if (!dolphinIni_.empty()) {
+        if (auto err = writeDolphinCheats(dolphinIni_, {}); !err.empty()) {
+            log::warn("Could not take the cheat codes out of {}: {}",
+                      platform::pathToUtf8(dolphinIni_), err);
+        }
+    }
+    dolphinIni_.clear();
+    dolphinCodes_.clear();
+    dolphinCheatsPending_ = false;
     closeMicrophones();
     if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
     hwRequested_ = false;
@@ -426,6 +440,7 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
         }
     });
     ++frameCount_;
+    applyDolphinCheats();
 }
 
 // Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
@@ -579,9 +594,49 @@ void Session::applyCheats(std::span<const std::string> enabledCodes) {
     // PPSSPP's cheat_reset truncates the game's CWCheat file, even when the frontend has
     // no codes to apply. Leave native PSP cheats entirely under the core's control.
     if (core_->info().name == "PPSSPP") return;
+    if (core_->info().name == "dolphin-emu") {
+        dolphinCodes_.assign(enabledCodes.begin(), enabledCodes.end());
+        dolphinCheatsPending_ = !dolphinCodes_.empty() || !dolphinIni_.empty();
+        applyDolphinCheats();
+        return;
+    }
     core_->api().cheat_reset();
     unsigned index = 0;
     for (const auto& code : enabledCodes) core_->api().cheat_set(index++, true, code.c_str());
+}
+
+// Waits for the first frame: Dolphin starts its console there, and only then can it take codes and
+// tell which game it is.
+void Session::applyDolphinCheats() {
+    if (!dolphinCheatsPending_ || frameCount_ == 0) return;
+    if (dolphinIni_.empty()) {
+        const auto id = dolphinGameId(content_.sourcePath, memory(RETRO_MEMORY_SYSTEM_RAM));
+        if (id.empty()) {
+            constexpr std::uint64_t kLongEnough = 300;
+            if (frameCount_ == kLongEnough) {
+                log::warn("Cheat codes are waiting: Dolphin hasn't said which game this is");
+            }
+            return;
+        }
+        dolphinIni_ = platform::pathFromUtf8(saveDirUtf8_) / "User" / "GameSettings" /
+                      platform::pathFromUtf8(id + ".ini");
+    }
+    dolphinCheatsPending_ = false;
+    if (auto err = writeDolphinCheats(dolphinIni_, dolphinCodes_); !err.empty()) {
+        log::error("Could not give Dolphin the cheat codes in {}: {}",
+                   platform::pathToUtf8(dolphinIni_), err);
+        return;
+    }
+    // cheat_reset switches the codes off and reads the file. The file says they are enabled, so
+    // one cheat_set, for any of them, starts them all.
+    inCoreContext([&] {
+        core_->api().cheat_reset();
+        if (dolphinCodes_.empty()) return;
+        std::string_view code = dolphinCodes_.front();
+        if (code.starts_with(kActionReplayPrefix)) code.remove_prefix(kActionReplayPrefix.size());
+        core_->api().cheat_set(0, true, std::string(code).c_str());
+    });
+    log::info("Gave Dolphin {} cheat codes", dolphinCodes_.size());
 }
 
 CheatMemory Session::cheatMemory() const {

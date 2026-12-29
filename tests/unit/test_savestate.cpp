@@ -184,3 +184,35 @@ TEST_CASE("the newest state picks the starting slot and the level's marker") {
     slots.attach(dir / "states", rom, false);
     CHECK(slots.current() == 0);
 }
+
+TEST_CASE("a state from another Dolphin version is refused, and the game goes on") {
+    TempDir dir;
+    const auto rom = dir / "Disc.rztest";
+    REQUIRE(retroz::file::writeAtomic(rom, bytes("seed")).empty());
+    emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
+    REQUIRE(session.load(RETROZ_DOLPHINCORE_PATH, rom).empty());
+    emu::StateSlots slots;
+    slots.attach(dir / "states", rom, false);
+    session.runFrame();
+    bool loaded = false;
+    CHECK(slots.save(session, 0, session.frame(), 0) == "STATE 0 SAVED.");
+    CHECK(slots.load(session, 0, false, loaded) == "STATE 0 LOADED."); // this version's own
+
+    std::vector<std::uint8_t> payload;
+    REQUIRE(session.serializeState(payload).empty());
+    session.runFrame();
+    const auto hash = session.frameHash();
+    const auto refused = [&](std::string core, std::string version) {
+        emu::StateInfo info;
+        info.coreName = std::move(core);
+        info.coreVersion = std::move(version);
+        REQUIRE(retroz::file::writeAtomic(slots.path(3), emu::encodeState(info, payload)).empty());
+        const auto message = slots.load(session, 3, false, loaded);
+        CHECK_FALSE(loaded);
+        return message;
+    };
+    CHECK(refused("dolphin-emu", "2606.0.12+ab12cd34ef") == "STATE 3 IS FROM DOLPHIN 2606.0.12.");
+    CHECK(refused("dolphin-emu", "1.0+ab12") == "STATE 3 IS FROM DOLPHIN 1.0+AB12.");
+    CHECK(refused("Snes9x", "1.0") == "STATE 3 IS FROM ANOTHER CORE.");
+    CHECK(session.frameHash() == hash);
+}

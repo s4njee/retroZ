@@ -56,13 +56,19 @@ The line under the boxes lists the formats the running system takes:
 | PlayStation | GameShark | `8009C6E4 0FFF` |
 | Nintendo 64 | GameShark | `8033B21E 0064` |
 | Nintendo DS | Action Replay DS | `22123456 00000063` |
+| GameCube, Wii | Gecko; Action Replay with `AR:` in front; encrypted Action Replay | `04123456 00000063`, `AR:04123456 00000063`, `1A2B-3C4D-5E6F7` |
 | Genesis / Mega Drive, Sega CD, 32X | Game Genie (four characters on each side), Pro Action Replay (24-bit address and 16-bit value) | `EJCA-AEJA`, `FF0030:5555` |
 | Master System, Game Gear | Game Genie (two or three groups), Pro Action Replay, RAM codes | `224-00F-A0E`, `00C0-3055`, `C030:55` |
 
 **Codes with several lines.** Some codes are more than one line, for example an N64 "moon
 jump" with an activator line. Type the lines on one row joined with `+`:
-`D00C7BF5 0020+81369C70 4200`. Spaces between the lines work too. The box takes up to 64
+`D00C7BF5 0020+81369C70 4200`. Spaces between the lines work too. The box takes up to 512
 characters and scrolls as you type.
+
+**GameCube and Wii.** Gecko and Action Replay codes look the same, but the same digits can mean
+different things. retroZ takes a code as Gecko's, which most codes for these systems are now.
+For an Action Replay code, type `AR:` first. While any code is on, Dolphin switches off the
+fixes it has built in for a few games, until the game is loaded again.
 
 **Mistyped codes.** retroZ checks every code against the system's formats before adding it. A
 code it can't read is refused with **INVALID CODE.** at the bottom of the screen, and stays in
@@ -197,6 +203,7 @@ are kept.
 | A code does nothing | Check it's for the same version (region, revision) of the game. Some codes need a reset (GAME → RESET) or need the game to reach a certain point. Game Boy GameShark codes apply when the game redraws the screen, as on the real device. |
 | INVALID CODE. | The code isn't one of the system's formats (see the table in [Entering a code](#entering-a-code)): a missing dash in a Game Genie code, a digit too many or too few, or a code for another system. |
 | A code works, then the game crashes or glitches | Some codes need a "master" or activator line; join it to the code with `+`. |
+| No GameCube or Wii code does anything | CONFIG → CORE OPTS → Internal Cheats must be on, as it is unless you changed it. Load the game again after changing it. Try `AR:` in front of an Action Replay code. |
 | CHEAT SEARCH isn't available | The core doesn't share its RAM with frontends. All the cores retroZ bundles do. |
 | A cheat from a `.cht` file shows OFF | The code didn't fit the system's formats when it loaded; the log says which. |
 
@@ -220,6 +227,12 @@ other systems get the parts together, because a later line can depend on an earl
 | PlayStation | SwanStation | GameShark (8 + 4), any number of lines |
 | Nintendo 64 | Mupen64Plus-Next | GameShark (8 + 4), including `D0`/`D1` activators |
 | Nintendo DS | melonDS DS | Action Replay DS (8 + 8), any number of lines |
+| GameCube, Wii | Dolphin | Gecko (8 + 8); Action Replay (8 + 8) after `AR:`, or encrypted (4 + 4 + 5) |
+
+Dolphin's core only switches codes that are in its own settings file for the game, and ignores
+the rest. So retroZ writes the codes that are on to
+`saves/<gamecube or wii>/User/GameSettings/<game ID>.ini`, in a block of its own, has the core
+read that again, and takes the block out when the game closes (`src/emu/DolphinCheats.cpp`).
 
 **RAM cheats** are written by retroZ into the game's RAM before every frame, as ZSNES did.
 
@@ -237,9 +250,11 @@ The RAM comes from the core's memory map (`SET_MEMORY_MAPS`) or its
 | PlayStation | main RAM | `80000000`–`801FFFFF` | GameShark `30012345 0063` |
 | Nintendo 64 | RDRAM | `80000000`–`807FFFFF` | GameShark `80123456 0063` |
 | Nintendo DS | main RAM | `02000000`–`023FFFFF` | Action Replay DS `22123456 00000063` |
+| GameCube | main RAM | `80000000`–`817FFFFF` | Gecko `00123456 00000063` |
+| Wii | MEM1, MEM2 | `80000000`–`817FFFFF`, `90000000`–`93FFFFFF` | Gecko `00123456 00000063` (none for MEM2) |
 
-Values of 2–4 bytes are little-endian, except on the N64, where they are big-endian like the
-console. Mupen64Plus keeps RDRAM in host-order 32-bit words; retroZ reads and writes it in the
+Values of 2–4 bytes are little-endian, except on the N64, GameCube and Wii, where they are
+big-endian like the consoles. Mupen64Plus keeps RDRAM in host-order 32-bit words; retroZ reads and writes it in the
 N64's byte order. Searching the N64's 8 MB takes about 17 ms a step in a Release build.
 
 RAM cheats are saved in the `.cht` file with their system address (`cheatN_retroz_address`)
