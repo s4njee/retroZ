@@ -314,6 +314,10 @@ support.
 - [ ] The README's build section and `cores/dolphin/UPDATING.md` describe the script. Updating
   Dolphin becomes `update-dolphin.py <tag>`, then `install-dolphin.py`.
 
+- [x] `tools/install-dolphin-nightly.py` is the alternative for players who don't want to compile:
+  it downloads libretro's latest nightly core and the matching `Sys`. The pinned source build
+  stays the version retroZ is tested with, and what packages will bundle.
+
 **S12.3.2** As a player, I want the core to build on my OS.
 - [ ] Linux: GCC 13 or later and Clang, on this machine, and inside the Ubuntu 22.04
   packaging container. **Done with GCC 16 on Arch/CachyOS, and with GCC 13 in the Ubuntu

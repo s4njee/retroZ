@@ -90,6 +90,8 @@ std::string staleDolphinWarning(const fs::path& corePath, std::string_view pinne
     const auto stamp = file::readAll(corePath.parent_path() / "dolphin_libretro.json");
     if (!stamp) return {}; // not one install-dolphin.py made
     const std::string text(stamp->begin(), stamp->end());
+    // install-dolphin-nightly.py's: not the pinned version on purpose.
+    if (text.find("\"nightly\"") != std::string::npos) return {};
     // The stamp is small JSON written by the script: find "commit": "<hash>".
     const auto key = text.find("\"commit\"");
     const auto open = key == std::string::npos ? key : text.find('"', text.find(':', key) + 1);

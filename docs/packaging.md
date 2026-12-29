@@ -194,5 +194,9 @@ python3 tools/install-dolphin.py --fetch-only
 docker run --init --rm --shm-size=1g -v "$PWD:/src:ro" -v "$PWD/build/appimage:/out" -e HOST_UID=$(id -u) -e WITH_DOLPHIN=1 ubuntu:22.04 /src/packaging/linux/build-in-container.sh /out
 ```
 
+Players who don't want to compile it can run `tools/install-dolphin-nightly.py`, which downloads
+libretro's latest nightly core and the `Data/Sys` of the commit it was built from. Nothing about
+that build is pinned, so packages don't use it.
+
 The core needs only libudev besides the C and C++ runtimes. Its other libraries are Dolphin's
 bundled copies (`cores/dolphin/options.cmake`).

@@ -108,7 +108,7 @@ retroZ picks a core for each system from the list below, in order, using the fir
 | PlayStation | `.cue` `.chd` `.pbp` `.m3u` `.iso` (and `.bin`) | **swanstation** | `mednafen_psx_hw` (Beetle PSX HW) | required: `scph5500/5501/5502.bin`, `scph1001.bin`, `scph7001.bin` or `scph101.bin` |
 | Nintendo 64 | `.z64` `.n64` `.v64` | **mupen64plus_next** | `parallel_n64` | none |
 | Nintendo DS | `.nds` `.dsi` `.ids` | **melondsds** (melonDS DS 1.2.0) | `desmume` | optional `bios7.bin`, `bios9.bin`, `firmware.bin` (built-in replacements) |
-| GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (installed from a checkout with `tools/install-dolphin.py`; not bundled yet) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
+| GameCube, Wii | `.iso` `.gcm` `.rvz` `.gcz` `.wia` `.ciso` `.wbfs` `.wad` `.tgc` `.dol` `.elf` `.m3u` | **dolphin** (install separately with `tools/install-dolphin-nightly.py`, or build it with `tools/install-dolphin.py`) | — | optional GameCube IPL in `dolphin-emu/Sys/GC/<region>/IPL.bin` |
 | Wii U | `.wua` `.wux` `.wud` `.rpx` `.tmd` | **cemu** (install separately with `tools/install-cemu.py`) | — | a disc key for `.wux` and `.wud` only |
 | PlayStation Portable | `.cso` `.prx` `.elf` PSP `.iso`, `.chd` and `.pbp` | **ppsspp** (install separately with `tools/install-ppsspp.py`) | — | none |
 | Genesis / Mega Drive | `.md` `.gen` `.smd` `.bin` | **genesis_plus_gx** | — | optional `bios_MD.bin` |
@@ -452,6 +452,21 @@ packaging/macos/build-app.sh build/macos-release out/retroZ.app
 
 The script signs the app for local use and leaves any existing app untouched. Copy it to
 `~/Applications` to use it with the cores already installed in your retroZ data folder.
+
+### GameCube and Wii with Dolphin
+
+The quickest way to add GameCube and Wii support is libretro's latest nightly build of
+[Dolphin](https://dolphin-emu.org), which needs only Python and compiles nothing:
+
+```bash
+python3 tools/install-dolphin-nightly.py
+```
+
+It downloads the core and the matching Dolphin data into your retroZ core folder. Run it again to
+update, or with `--uninstall` to remove it. A nightly is newer than the Dolphin version retroZ is
+tested with, so a build can have problems of its own, and save states made with one build may not
+load in another. Memory cards and Wii saves carry over. To use the tested version, build it as
+described next; that replaces the nightly.
 
 ### Dolphin's source
 

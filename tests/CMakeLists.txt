@@ -197,6 +197,9 @@ if(Python3_Interpreter_FOUND)
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/update-dolphin.py"
                 --check --offline)
     set_tests_properties(dolphin_lock PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME dolphin_nightly_installer COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/dolphin_nightly_installer.py"
+        "${PROJECT_SOURCE_DIR}/tools/install-dolphin-nightly.py")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
         add_test(NAME cli_eden_dispatch COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/eden_dispatch.py" $<TARGET_FILE:retroz>

@@ -450,10 +450,11 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
     }
 
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "dolphin") {
-        // Dolphin isn't bundled yet; a checkout installs it with one script.
+        // Dolphin isn't bundled yet; a checkout installs it with either of two scripts.
         return std::format("{} games need Dolphin's core, which isn't installed. From a retroZ "
                            "checkout, run:\n  python3 tools/install-dolphin.py\nIt builds the "
-                           "core and puts it in {}.",
+                           "core and puts it in {}. To download libretro's latest nightly build "
+                           "instead, run:\n  python3 tools/install-dolphin-nightly.py",
                            selection.system->name, platform::pathToUtf8(dataDir_ / "cores"));
     }
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "ppsspp") {
