@@ -53,8 +53,7 @@ CoreOptions::Option rendererOption() {
 #if defined(__GNUC__)
 __attribute__((format(printf, 2, 3)))
 #endif
-void RETRO_CALLCONV
-coreLog(enum retro_log_level level, const char* fmt, ...) {
+void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
     char buffer[2048];
     va_list args;
     va_start(args, fmt);
