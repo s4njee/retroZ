@@ -23,7 +23,8 @@ std::string mirrorCoreAssets(const std::filesystem::path& corePath,
 std::string_view pinnedDolphinCommit();
 
 // A warning when the core at `corePath` is a Dolphin core tools/install-dolphin.py installed
-// from another commit than `pinned` (after a `git pull` that moved the pin); empty otherwise.
+// from another commit than `pinned` (after a `git pull` that moved the pin); empty otherwise,
+// and for a nightly build from tools/install-dolphin-nightly.py, which never matches the pin.
 std::string staleDolphinWarning(const std::filesystem::path& corePath, std::string_view pinned);
 
 } // namespace retroz::emu
