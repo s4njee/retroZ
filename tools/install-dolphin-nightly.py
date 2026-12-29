@@ -37,6 +37,8 @@ SYS = "dolphin-emu/Sys"
 STAMP = "dolphin_libretro.json"
 ASK_VERSION = """
 import ctypes, sys
+if sys.platform == "win32":  # fail instead of waiting on a "Bad Image" message box
+    ctypes.windll.kernel32.SetErrorMode(0x8003)
 class Info(ctypes.Structure):
     _fields_ = [("name", ctypes.c_char_p), ("version", ctypes.c_char_p),
                 ("extensions", ctypes.c_char_p), ("full_path", ctypes.c_bool),
@@ -100,8 +102,11 @@ def core_version(core):
 
     Asked in a process of its own, which also shows that the core loads on this system.
     """
-    result = subprocess.run([sys.executable, "-c", ASK_VERSION, str(core)], capture_output=True,
-                            text=True)
+    try:
+        result = subprocess.run([sys.executable, "-c", ASK_VERSION, str(core)],
+                                capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("the core doesn't load on this system: it stopped responding") from error
     if result.returncode != 0:
         reason = (result.stderr.strip().splitlines() or [f"exit code {result.returncode}"])[-1]
         raise ValueError(f"the core doesn't load on this system: {reason}")
