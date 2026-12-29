@@ -111,8 +111,13 @@ TEST_CASE("the library screen plays, pauses and keeps favourites") {
     retroz::LibraryScreen screen(
         settings, history, dir / "library.idx",
         {[&](const fs::path& game) { log.push_back("play " + game.stem().string()); },
-         note("classic"), note("resume"), note("save"), note("load"), note("reset"),
-         note("close")});
+         note("classic"),
+         note("resume"),
+         note("save"),
+         note("load"),
+         note("reset"),
+         note("close"),
+         {}});
     screen.scan();
     auto update = [&] { screen.update(); };
     REQUIRE(wait(update, [&] { return screen.view().shownTitles() == Titles{"Kite", "Tide"}; }));

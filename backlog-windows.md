@@ -853,7 +853,7 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
 - The Windows Package workflow now provisions a pinned Mesa llvmpipe test driver for
   CTest and for the separate extracted-ZIP check. Release promotion requires the
   windowed OpenGL, bundled shader and shader fallback results. The driver stays
-  outside the ZIP. The workflow passed local lint. A hosted run remains open.
+  outside the ZIP.
   [Mesa test driver release](https://github.com/pal1000/mesa-dist-win/releases/tag/26.2.8)
 - Candidate `5114b2f7f8e784cbcd228b24dc9606584f623bd19dce69bffe97378f4c30d995`
   passed all 14 Windows Release tests with llvmpipe. The extracted ZIP passed
@@ -875,16 +875,31 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   llvmpipe, then passed the extracted smoke run with nine bundled cores and isolated
   player data. The release verifier accepted its exact ZIP and receipt and rejected
   an interrupted receipt, skipped windowed OpenGL and a different ZIP digest.
-  This was a local run of the build, smoke and pre-upload checks. Running these
-  separate jobs on GitHub and verifying uploaded release assets remain open.
+  This was a local run of the build, smoke and pre-upload checks. Verification of
+  uploaded release assets remains open.
   [Continuous ZIP](out/windows-release-routing/continuous/retroZ-continuous-windows-x64.zip)
   · [Build and smoke log](out/windows-release-routing/continuous-build-and-smoke.log)
   · [Release gate log](out/windows-release-routing/continuous-release-gate.log)
 - GitHub Actions built and smoke-tested the development ZIP, tested the installer and
   uploaded `windows-app` on `shipping/r4-windows`. That run used the shipping branch's
-  combined Windows job. The separate package and smoke jobs for this worktree still
-  need a hosted run on the target branch.
+  combined Windows job.
   [Shipping branch Windows job](https://github.com/s4njee/retroZ/actions/runs/52303563722/job/161756178106)
+- Draft PR #4 passed the separate Windows build and extracted ZIP smoke jobs at
+  `decd632695d3c1ad6b1fad49d9b52f1b61792714`. The build uploaded the ZIP and checksum
+  as `windows-x64-1`. The smoke job verified ZIP SHA-256
+  `6dacda60fbcb349398b131ecda9535a17d49af964d0458393ee60a6f6ee05d85` and ran all eleven
+  generated games with the expected core paths from the extracted package on
+  Windows Server build 26100. Windowed OpenGL, shaders and fallback, portable save
+  relocation and default-profile checks passed. The job retained its receipt and test
+  logs as `windows-x64-smoke-logs-1`.
+  [Hosted package build](https://github.com/s4njee/retroZ/actions/runs/52511823920/job/162459281031)
+  · [Hosted smoke run](https://github.com/s4njee/retroZ/actions/runs/52511823920/job/162465925799)
+- The Windows Debug job on that PR reached CTest using the runner's OpenGL 1.1
+  driver. Four windowed tests timed out and the OpenGL suite skipped. The x64 CI
+  job now provisions the pinned Mesa driver used by Package. Running Debug CTest
+  with that driver on the Windows workstation passed all 17 tests.
+  [Hosted Debug diagnostics](https://github.com/s4njee/retroZ/actions/runs/52511823913/job/162459388088)
+  · [Local Debug tests with Mesa](out/windows-hosted/debug-with-ci-mesa.log)
 - Package artifact names now carry the attempt that produced them. In the local workflow
   checks, a smoke-only retry used the earlier ZIP and a full rebuild kept both copies.
   Promotion used the newest smoke execution and its recorded ZIP. The offline fixtures
@@ -1265,12 +1280,12 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
 
 **SW4.1** As a maintainer, I want a broken Windows download to block publication.
 
-- [ ] Add a Windows job to [package.yml](.github/workflows/package.yml). Upload the ZIP and
+- [x] Add a Windows job to [package.yml](.github/workflows/package.yml). Upload the ZIP and
       SHA-256 checksum on pull requests. In a separate job, download and unpack that artifact
       into a path containing spaces and non-ASCII text. Run outside the checkout with an
       isolated user profile. Assert each loaded core path points inside the extracted folder.
-      [Local workflow and extracted ZIP evidence](#windowed-ci-checks-and-normal-profile-upgrades)
-      · [Hosted shipping branch run with a combined Windows job](https://github.com/s4njee/retroZ/actions/runs/52303563722)
+      [Workflow and extracted ZIP evidence](#windowed-ci-checks-and-normal-profile-upgrades)
+      · [Hosted pull request package run](https://github.com/s4njee/retroZ/actions/runs/52511823920)
 - [x] Adapt [the Linux smoke checks](packaging/linux/smoke-test.sh) to Windows. Generate the
       [test ROMs](tools/make-test-roms.py), run each applicable system for 120 frames, and
       check the selected DLL, frame count and exit status. Detect the melonDS error screen.
@@ -1505,11 +1520,13 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   [Locked ARM64 core install](out/windows-arm64/mesen-arm64-install.log)
   · [Mixed-architecture check](out/windows-arm64/x64-rejects-arm64/retroz.log)
   · [mGBA compiler trace](out/windows-arm64/mgba-arm64-msvc.log)
-- The x64 test host cannot start native ARM64 executables. The experimental
-  `windows-11-arm` CI entry builds and tests the target and runs the generated
-  NES program for 120 frames with ARM64 Mesen. It awaits a hosted run. Desktop
-  graphics, input and a release bundle still need ARM64 qualification.
+- The experimental `windows-11-arm` job compiled the native target. The hosted
+  runner provided OpenGL 1.1, which prevented the windowed tests from running and
+  blocked the subsequent Mesen probe. The headless probe now runs after a successful
+  build even when the windowed tests fail. Desktop graphics, input and a release
+  bundle still need ARM64 qualification.
   [Local runtime limit](out/windows-arm64/native-runtime-gate.log)
+  · [Hosted ARM64 build and graphics diagnostics](https://github.com/s4njee/retroZ/actions/runs/52511823913/job/162459388090)
   · [CI](.github/workflows/ci.yml)
   · [Build and smoke test instructions](README-WINDOWS.md#evaluate-the-windows-arm64-build)
 
