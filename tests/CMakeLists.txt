@@ -62,6 +62,7 @@ add_executable(retroz_tests
     unit/test_eden.cpp
     unit/test_file.cpp
     unit/test_frame.cpp
+    unit/test_game_open.cpp
     unit/test_gui.cpp
     unit/test_gui_blackbird.cpp
     unit/test_gui_canvas.cpp
@@ -147,7 +148,7 @@ if(WIN32)
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
 endif()
 
-if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32) AND NOT RETROZ_SANITIZE)
     add_executable(retroz_eden_session eden_session.cpp)
     target_link_libraries(retroz_eden_session PRIVATE retroz_lib)
     target_include_directories(retroz_eden_session PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -155,11 +156,18 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
     add_test(NAME eden_session COMMAND retroz_eden_session $<TARGET_FILE:retroz_testcore>)
     if(APPLE)
         set(EDEN_TEST_VIDEO cocoa)
+    elseif(WIN32)
+        set(EDEN_TEST_VIDEO windows)
+        set_tests_properties(eden_session PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
     else()
         set(EDEN_TEST_VIDEO offscreen)
     endif()
     set_tests_properties(eden_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25
         ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
+endif()
+
+if(NOT RETROZ_SANITIZE)
     # The library in the running app: starting, pausing, leaving and closing games.
     add_executable(retroz_library_session library_session.cpp)
     target_link_libraries(retroz_library_session PRIVATE retroz_lib)
@@ -170,8 +178,12 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
     set(TESTVIDEO_NAME "libretroz-video.so")
     if(WIN32)
         set(TESTVIDEO_NAME "retroz-video.dll")
+        set(LIBRARY_TEST_VIDEO windows)
     elseif(APPLE)
         set(TESTVIDEO_NAME "libretroz-video.dylib")
+        set(LIBRARY_TEST_VIDEO cocoa)
+    else()
+        set(LIBRARY_TEST_VIDEO offscreen)
     endif()
     add_custom_command(TARGET retroz_library_session POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:retroz_testvideo>
@@ -180,7 +192,19 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND NOT RETROZ_SANITIZE)
         COMMAND retroz_library_session $<TARGET_FILE:retroz_testcore>
             $<TARGET_FILE:retroz_testskyscraper>)
     set_tests_properties(library_session PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
-        ENVIRONMENT "SDL_VIDEO_DRIVER=${EDEN_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
+        ENVIRONMENT "SDL_VIDEO_DRIVER=${LIBRARY_TEST_VIDEO};SDL_AUDIO_DRIVER=dummy")
+    if(WIN32)
+        add_test(NAME windows_session_recovery
+            COMMAND retroz_library_session --windows-recovery $<TARGET_FILE:retroz_testcore>)
+        set_tests_properties(windows_session_recovery PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
+            ENVIRONMENT "SDL_VIDEO_DRIVER=windows;SDL_AUDIO_DRIVER=disk")
+        add_test(NAME windows_pointer
+            COMMAND retroz_library_session --windows-pointer $<TARGET_FILE:retroz_testcore>)
+        set_tests_properties(windows_pointer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60
+            ENVIRONMENT "SDL_VIDEO_DRIVER=windows;SDL_AUDIO_DRIVER=dummy")
+        set_tests_properties(library_session PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:retroz>")
+    endif()
 endif()
 
 # The Blackbird theme's colors come from the design system's tokens through a generator; fail if
@@ -196,8 +220,17 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME dolphin_lock
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tools/update-dolphin.py"
                 --check --offline)
-    set_tests_properties(dolphin_lock PROPERTIES SKIP_RETURN_CODE 77)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+    set_tests_properties(dolphin_lock PROPERTIES SKIP_RETURN_CODE 77
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    if(WIN32)
+        # CTest's child environment can drop empty GIT_CONFIG_VALUE_* entries on Windows.
+        # The offline check only needs the checkout's own Git configuration.
+        set_tests_properties(dolphin_lock PROPERTIES ENVIRONMENT_MODIFICATION
+            "GIT_CONFIG_COUNT=unset:")
+        add_test(NAME windows_cemu_install COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/windows_cemu_install.py")
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
         add_test(NAME cli_eden_dispatch COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/eden_dispatch.py" $<TARGET_FILE:retroz>
             $<TARGET_FILE:retroz_testcore>)
@@ -211,27 +244,36 @@ endif()
 
 # --- CLI checks (no window is ever opened) ------------------------------------------------
 add_test(NAME cli_version COMMAND retroz --version)
-set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^retroZ ${PROJECT_VERSION}")
+string(REPLACE "." "\\." retroz_version_regex "${RETROZ_DISPLAY_VERSION}")
+set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^retroZ ${retroz_version_regex}[\r\n]*$")
 add_test(NAME cli_help COMMAND retroz --help)
 set_tests_properties(cli_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: retroz")
 add_test(NAME cli_bad_option COMMAND retroz --no-such-option)
 set_tests_properties(cli_bad_option PROPERTIES WILL_FAIL TRUE)
 
-set(RETROZ_TEST_SAVES "${CMAKE_CURRENT_BINARY_DIR}/test-saves")
 add_test(NAME cli_headless_hash
     COMMAND retroz --headless --frames 120 --hash
             --core $<TARGET_FILE:retroz_testcore>
-            --save-dir ${RETROZ_TEST_SAVES}
+            --data-dir "${CMAKE_CURRENT_BINARY_DIR}/cli-home/hash"
             ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
 set_tests_properties(cli_headless_hash PROPERTIES
     PASS_REGULAR_EXPRESSION "frame-hash: [0-9a-f]+\naudio-hash: [0-9a-f]+\nframes: 120")
 add_test(NAME cli_headless_missing_core
     COMMAND retroz --headless --frames 1 --core no-such-core.so
+            --data-dir "${CMAKE_CURRENT_BINARY_DIR}/cli-home/missing-core"
             ${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest)
 set_tests_properties(cli_headless_missing_core PROPERTIES WILL_FAIL TRUE)
-# These two start as the real app does. Keep them out of the user's data folder: they would
-# overwrite the log of the last game played.
-set(RETROZ_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/cli-home")
-file(MAKE_DIRECTORY "${RETROZ_TEST_HOME}")
-set_tests_properties(cli_headless_hash cli_headless_missing_core PROPERTIES ENVIRONMENT
-    "HOME=${RETROZ_TEST_HOME};CFFIXED_USER_HOME=${RETROZ_TEST_HOME};XDG_DATA_HOME=${RETROZ_TEST_HOME};APPDATA=${RETROZ_TEST_HOME}")
+
+if(WIN32 AND MSVC AND MSVC_CXX_ARCHITECTURE_ID MATCHES "^(x64|ARM64)$" AND
+        Python3_Interpreter_FOUND)
+    add_library(retroz_crashcore MODULE testcore/testcore.c)
+    target_compile_definitions(retroz_crashcore PRIVATE RETROZ_TEST_CRASH)
+    target_link_libraries(retroz_crashcore PRIVATE retroz::libretro)
+    set_target_properties(retroz_crashcore PROPERTIES PREFIX "" C_STANDARD 99
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cores")
+    add_test(NAME windows_crash_report COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/windows_crash_report.py" "$<TARGET_FILE:retroz>"
+        "$<TARGET_FILE:retroz_crashcore>" "${CMAKE_CURRENT_SOURCE_DIR}/data/sample.rztest"
+        "${MSVC_CXX_ARCHITECTURE_ID}")
+    set_tests_properties(windows_crash_report PROPERTIES TIMEOUT 30)
+endif()

@@ -1,6 +1,7 @@
 #include "platform/Platform.h"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_loadso.h>
 #include <SDL3/SDL_stdinc.h>
 
 #if defined(_WIN32)
@@ -10,6 +11,7 @@
 
 #include <io.h>
 #include <share.h>
+#include <shellapi.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 
 namespace fs = std::filesystem;
 
@@ -30,6 +33,14 @@ namespace {
 
 constexpr const char* kOrgName = "retroZ";
 constexpr const char* kAppName = "retroZ";
+
+#if defined(_WIN32) && defined(_MSC_VER)
+DWORD WINAPI cancelPendingFileIo(void* thread) {
+    CancelSynchronousIo(thread);
+    CloseHandle(thread);
+    return 0;
+}
+#endif
 
 // "/a/b/" -> "/a/b" so filename()/parent_path() behave.
 fs::path withoutTrailingSeparator(const fs::path& p) {
@@ -51,6 +62,33 @@ void appendUnique(std::vector<fs::path>& out, const fs::path& p) {
     const fs::path normal = withoutTrailingSeparator(p);
     if (std::ranges::find(out, normal) == out.end()) out.push_back(normal);
 }
+
+#if defined(_WIN32)
+bool hasMismatchedMachine(const fs::path& path) {
+#if defined(_M_ARM64) || defined(__aarch64__)
+    constexpr WORD native = IMAGE_FILE_MACHINE_ARM64;
+#elif defined(_M_X64) || defined(__x86_64__)
+    constexpr WORD native = IMAGE_FILE_MACHINE_AMD64;
+#else
+    constexpr WORD native = IMAGE_FILE_MACHINE_I386;
+#endif
+    std::ifstream file(path, std::ios::binary);
+    IMAGE_DOS_HEADER dos{};
+    if (!file.read(reinterpret_cast<char*>(&dos), sizeof(dos)) ||
+        dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < static_cast<LONG>(sizeof(dos)))
+        return false;
+    file.seekg(dos.e_lfanew);
+    DWORD signature = 0;
+    IMAGE_FILE_HEADER image{};
+    if (!file.read(reinterpret_cast<char*>(&signature), sizeof(signature)) ||
+        signature != IMAGE_NT_SIGNATURE ||
+        !file.read(reinterpret_cast<char*>(&image), sizeof(image)))
+        return false;
+    return image.Machine != native &&
+           (image.Machine == IMAGE_FILE_MACHINE_I386 || image.Machine == IMAGE_FILE_MACHINE_AMD64 ||
+            image.Machine == IMAGE_FILE_MACHINE_ARM64);
+}
+#endif
 
 } // namespace
 
@@ -79,6 +117,64 @@ bool isDynamicLibrary(const fs::path& path, Os os) {
     return lowercase(std::move(ext)) == expected;
 }
 
+void* openCoreLibrary(const fs::path& path, std::string& error) {
+#if defined(_WIN32)
+    std::error_code ec;
+    const auto absolute = fs::absolute(path, ec);
+    if (ec || !fs::is_regular_file(absolute, ec)) {
+        error = !ec || ec == std::errc::no_such_file_or_directory ? "The core file does not exist."
+                                                                  : ec.message();
+        return nullptr;
+    }
+    HMODULE library =
+        LoadLibraryExW(absolute.c_str(), nullptr,
+                       LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if (library) return library;
+    switch (const DWORD code = GetLastError()) {
+    case ERROR_MOD_NOT_FOUND:
+        error = "Windows found the core file but could not find a DLL it needs. "
+                "Extract the complete package or reinstall the core's dependencies.";
+        break;
+    case ERROR_BAD_EXE_FORMAT:
+    case ERROR_EXE_MACHINE_TYPE_MISMATCH:
+        if (code == ERROR_EXE_MACHINE_TYPE_MISMATCH || hasMismatchedMachine(absolute)) {
+            error = "The core uses a different Windows CPU architecture. "
+                    "Use a core built for the same architecture as retroZ.";
+        } else {
+            error = "The core or one of its dependencies is not a valid Windows DLL. "
+                    "Extract the complete package again or reinstall the core.";
+        }
+        break;
+    case ERROR_PROC_NOT_FOUND:
+        error = "A dependency is missing a required function. Reinstall the core and "
+                "the matching dependencies.";
+        break;
+    default: error = "Windows loader error " + std::to_string(code); break;
+    }
+    return nullptr;
+#else
+    auto* library = SDL_LoadObject(pathToUtf8(path).c_str());
+    if (!library) error = SDL_GetError();
+    return library;
+#endif
+}
+
+LibrarySymbol coreLibrarySymbol(void* library, const char* name) {
+#if defined(_WIN32)
+    return reinterpret_cast<LibrarySymbol>(GetProcAddress(static_cast<HMODULE>(library), name));
+#else
+    return SDL_LoadFunction(static_cast<SDL_SharedObject*>(library), name);
+#endif
+}
+
+void closeCoreLibrary(void* library) {
+#if defined(_WIN32)
+    FreeLibrary(static_cast<HMODULE>(library));
+#else
+    SDL_UnloadObject(static_cast<SDL_SharedObject*>(library));
+#endif
+}
+
 fs::path pathFromUtf8(std::string_view utf8) {
     std::u8string u8(utf8.size(), u8'\0');
     std::ranges::transform(utf8, u8.begin(), [](char c) { return static_cast<char8_t>(c); });
@@ -90,6 +186,29 @@ std::string pathToUtf8(const fs::path& path) {
     std::string out(u8.size(), '\0');
     std::ranges::transform(u8, out.begin(), [](char8_t c) { return static_cast<char>(c); });
     return out;
+}
+
+fs::path portableStoredPath(const fs::path& path, const fs::path& root) {
+    if (!path.is_absolute() || !root.is_absolute()) return path;
+    const auto source = withoutTrailingSeparator(path);
+    const auto base = withoutTrailingSeparator(root);
+    const auto equal = [](const fs::path& a, const fs::path& b) {
+#if defined(_WIN32)
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+#else
+        return a == b;
+#endif
+    };
+    const auto [rest, matched] = std::ranges::mismatch(source, base, equal);
+    if (matched != base.end()) return path;
+    fs::path relative;
+    for (auto it = rest; it != source.end(); ++it) relative /= *it;
+    return relative.empty() ? fs::path(".") : relative;
+}
+
+fs::path resolvePortablePath(const fs::path& path, const fs::path& root) {
+    if (root.empty() || path.empty() || path.has_root_path()) return path;
+    return withoutTrailingSeparator(root / path);
 }
 
 std::vector<fs::path> coreSearchPaths(Os os, const fs::path& exeDir, const fs::path& userDataDir) {
@@ -134,6 +253,24 @@ fs::path executableDir() {
     const char* raw = SDL_GetBasePath(); // owned by SDL, do not free
     if (!raw) return {};
     return withoutTrailingSeparator(pathFromUtf8(raw));
+}
+
+std::optional<fs::path> portableDataDir() {
+    if (currentOs() != Os::Windows) return std::nullopt;
+    const auto exe = executableDir();
+    std::error_code ec;
+    if (exe.empty() || !fs::is_regular_file(exe / "portable.txt", ec)) return std::nullopt;
+    return exe / "data";
+}
+
+bool openWindowsFolder(const fs::path& path) {
+#if defined(_WIN32)
+    return reinterpret_cast<INT_PTR>(
+               ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+#else
+    (void)path;
+    return false;
+#endif
 }
 
 std::vector<fs::path> coreSearchPaths() {
@@ -262,6 +399,22 @@ std::optional<FileInfo> fileInfo(const fs::path& path) {
 #endif
 #endif
     return info;
+}
+
+void cancelFileIo(std::thread& thread) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    // An unresponsive file provider can also stall the cancellation call. Keep the target
+    // handle valid after the caller releases its worker, and issue the request in the pool.
+    const HANDLE process = GetCurrentProcess();
+    HANDLE target = nullptr;
+    if (DuplicateHandle(process, thread.native_handle(), process, &target, THREAD_TERMINATE, FALSE,
+                        0) &&
+        !QueueUserWorkItem(cancelPendingFileIo, target, WT_EXECUTELONGFUNCTION)) {
+        CloseHandle(target);
+    }
+#else
+    (void)thread;
+#endif
 }
 
 NoDownloads::NoDownloads() {

@@ -63,6 +63,10 @@
 
     { "name": "windows-debug",     "displayName": "Windows Debug (MSVC)",   "inherits": ["windows", "debug"] },
     { "name": "windows-release",   "displayName": "Windows Release (MSVC)", "inherits": ["windows", "release"] },
+    { "name": "windows-arm64-release", "displayName": "Windows ARM64 Release (MSVC)",
+      "inherits": ["windows", "release"],
+      "architecture": { "value": "arm64", "strategy": "external" },
+      "cacheVariables": { "RETROZ_WINDOWS_ARM64": "ON", "RETROZ_FETCH_SDL3": "ON" } },
 
     { "name": "macos-debug",       "displayName": "macOS Debug (Universal)",   "inherits": ["macos", "debug"] },
     { "name": "macos-release",     "displayName": "macOS Release (Universal)", "inherits": ["macos", "release"] }
@@ -75,6 +79,7 @@
     { "name": "linux-asan",        "configurePreset": "linux-asan" },
     { "name": "windows-debug",     "configurePreset": "windows-debug" },
     { "name": "windows-release",   "configurePreset": "windows-release" },
+    { "name": "windows-arm64-release", "configurePreset": "windows-arm64-release" },
     { "name": "macos-debug",       "configurePreset": "macos-debug" },
     { "name": "macos-release",     "configurePreset": "macos-release" }
   ],
@@ -87,6 +92,8 @@
     { "name": "linux-asan",        "inherits": "test-base", "configurePreset": "linux-asan" },
     { "name": "windows-debug",     "inherits": "test-base", "configurePreset": "windows-debug" },
     { "name": "windows-release",   "inherits": "test-base", "configurePreset": "windows-release" },
+    { "name": "windows-arm64-release", "inherits": "test-base",
+      "configurePreset": "windows-arm64-release" },
     { "name": "macos-debug",       "inherits": "test-base", "configurePreset": "macos-debug" },
     { "name": "macos-release",     "inherits": "test-base", "configurePreset": "macos-release" }
   ]

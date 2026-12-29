@@ -3,13 +3,29 @@
 #include "platform/Platform.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <system_error>
 
 namespace fs = std::filesystem;
 
 namespace retroz::file {
+namespace {
+
+struct PendingWrite {
+    fs::path dir;
+    fs::path tmp;
+
+    ~PendingWrite() {
+        std::error_code ec;
+        fs::remove(tmp, ec);
+        fs::remove(dir, ec);
+    }
+};
+
+} // namespace
 
 std::optional<std::vector<std::uint8_t>> readAll(const fs::path& path) {
     // Linux opens a folder as well, and gives it an enormous size.
@@ -32,22 +48,27 @@ std::string writeAtomic(const fs::path& path, std::span<const std::uint8_t> data
         if (ec) return "cannot create directory: " + ec.message();
     }
 
-    fs::path tmp = path;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return "cannot open " + platform::pathToUtf8(tmp) + " for writing";
+    // Each writer reserves a directory on the destination volume. A second process can
+    // never truncate the first process's temporary file, even when both save the same game.
+    static std::atomic<unsigned> serial = 0;
+    const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir = path.parent_path() / ("retroz-" + std::to_string(tick) + "-" +
+                                           std::to_string(serial.fetch_add(1)) + ".tmp");
+    if (!fs::create_directory(dir, ec)) {
+        return "cannot reserve temporary directory for " + platform::pathToUtf8(path) + ": " +
+               (ec ? ec.message() : "already exists");
+    }
+    const PendingWrite pending{dir, dir / "write"};
+    std::ofstream out(pending.tmp, std::ios::binary | std::ios::trunc);
+    if (!out) return "cannot open temporary file for " + platform::pathToUtf8(path);
+    if (!data.empty())
         out.write(reinterpret_cast<const char*>(data.data()),
                   static_cast<std::streamsize>(data.size()));
-        out.flush();
-        if (!out) return "write failed for " + platform::pathToUtf8(tmp);
-    }
+    out.close();
+    if (!out) return "write failed for " + platform::pathToUtf8(path);
 
-    fs::rename(tmp, path, ec); // replaces an existing file on all platforms
-    if (ec) {
-        fs::remove(tmp, ec);
-        return "cannot replace " + platform::pathToUtf8(path);
-    }
+    fs::rename(pending.tmp, path, ec);
+    if (ec) return "cannot replace " + platform::pathToUtf8(path) + ": " + ec.message();
     return {};
 }
 

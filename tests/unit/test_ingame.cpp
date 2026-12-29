@@ -7,8 +7,10 @@
 
 #include <doctest.h>
 
+#include <chrono>
 #include <cstring>
 #include <set>
+#include <thread>
 
 using retroz::InGame;
 using retroz::config::Hotkey;
@@ -25,15 +27,18 @@ struct Harness {
     retroz::config::Settings settings;
     emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
     int loadWindows = 0, quits = 0, inputChanges = 0;
+    bool backgroundStateFiles;
     InGame game{session,
                 settings,
                 {.openLoadWindow = [this] { ++loadWindows; },
                  .quit = [this] { ++quits; },
-                 .inputChanged = [this] { ++inputChanges; }}};
+                 .inputChanged = [this] { ++inputChanges; },
+                 .backgroundStateFiles = backgroundStateFiles}};
     std::set<int> keys; // held keyboard scancodes
     std::uint64_t clockNs = 1;
 
-    explicit Harness(bool load = true) {
+    explicit Harness(bool load = true, bool asyncStates = false)
+        : backgroundStateFiles(asyncStates) {
         settings.paths.states = (dir / "states").string();
         settings.paths.screenshots = (dir / "shots").string();
         settings.options.showRomInfo = false;
@@ -72,6 +77,22 @@ struct Harness {
     void bind(Hotkey h, int scancode) {
         settings.hotkeys[static_cast<std::size_t>(h)] = Binding::key(scancode);
     }
+    std::vector<std::uint8_t> coreState() {
+        std::vector<std::uint8_t> state;
+        REQUIRE(session.serializeState(state).empty());
+        return state;
+    }
+    void finishStateFiles() {
+        using namespace std::chrono_literals;
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while ((game.stateSavePending() || game.stateLoadPending()) &&
+               std::chrono::steady_clock::now() < deadline) {
+            game.pollStateFiles();
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE_FALSE(game.stateSavePending());
+        REQUIRE_FALSE(game.stateLoadPending());
+    }
 };
 
 } // namespace
@@ -86,6 +107,99 @@ TEST_CASE("F2 saves and F4 loads the current state, with ZSNES's messages") {
     h.press(Hotkey::LoadState);
     CHECK(h.game.osd().message() == "STATE 0 LOADED.");
     CHECK(h.session.frameCount() > savedAt); // frame counts keep going; the game state doesn't
+}
+
+TEST_CASE("a background load waits for the queued slot write and can be cancelled") {
+    Harness h(true, true);
+    h.settings.saves.autoIncrementSlot = true;
+    h.step(5);
+    const auto saved = h.coreState();
+    h.game.saveState(1000);
+    REQUIRE(h.game.stateSavePending());
+    CHECK(h.game.slot() == 1);
+    h.step(10);
+    REQUIRE(h.coreState() != saved);
+    h.game.loadState();
+    REQUIRE(h.game.stateLoadPending());
+    CHECK(h.game.osd().message() == "WAITING FOR STATE SAVE. ESC CANCELS.");
+    h.game.setSlot(7);
+    const auto before = h.session.frameCount();
+    h.step(3);
+    CHECK(h.session.frameCount() == before);
+    h.finishStateFiles();
+    CHECK(h.game.osd().message() == "STATE 1 LOADED.");
+    CHECK(h.game.slot() == 7);
+    CHECK(h.coreState() == saved);
+
+    h.step(10);
+    const auto advanced = h.coreState();
+    h.game.setSlot(1);
+    h.game.loadState();
+    REQUIRE(h.game.cancelStateLoad());
+    CHECK_FALSE(h.game.stateLoadPending());
+    h.game.pollStateFiles();
+    CHECK(h.game.osd().message() == "STATE LOAD CANCELED.");
+    CHECK(h.coreState() == advanced);
+}
+
+TEST_CASE("a failed background write leaves a later slot choice and skips its queued load") {
+    Harness h(true, true);
+    h.settings.saves.autoIncrementSlot = true;
+    h.step(5);
+    REQUIRE(std::filesystem::create_directories(h.game.slots().path(1)));
+    h.game.saveState(1000);
+    REQUIRE(h.game.stateSavePending());
+    REQUIRE(h.game.slot() == 1);
+    h.game.loadState();
+    REQUIRE(h.game.stateLoadPending());
+    h.game.setSlot(7);
+    h.finishStateFiles();
+    CHECK(h.game.osd().message() == "UNABLE TO SAVE.");
+    CHECK(h.game.slot() == 7);
+    CHECK(std::filesystem::is_directory(h.game.slots().path(1)));
+}
+
+TEST_CASE("background startup restores the automatic state and selects the latest manual slot") {
+    Harness h(true, true);
+    h.settings.saves.autoState = true;
+    h.settings.saves.startAtLatest = true;
+    h.step(5);
+    h.game.setSlot(8);
+    h.game.saveState(1000);
+    h.finishStateFiles();
+    h.step(5);
+    const auto saved = h.coreState();
+    REQUIRE(h.game.requestAutoState(1001));
+    REQUIRE(h.game.stateSavePending());
+    h.finishStateFiles();
+    CHECK(h.game.osd().message() == "STATE AUTO SAVED.");
+    const auto automatic = h.game.slots().path(emu::kAutoState);
+    const auto savedBytes = retroz::file::readAll(automatic);
+    REQUIRE(savedBytes);
+
+    h.game.beforeUnload(1002);
+    REQUIRE(h.session.unload().empty());
+    h.start();
+    REQUIRE(h.game.stateLoadPending());
+    h.game.saveState(1002);
+    h.game.loadState();
+    CHECK_FALSE(h.game.stateSavePending());
+    CHECK(h.game.osd().message() == "CHECKING STATES. ESC CANCELS.");
+    h.step(3);
+    CHECK(h.session.frameCount() == 0);
+    REQUIRE(h.game.cancelStateLoad());
+    REQUIRE(h.game.requestAutoState(1003));
+    CHECK_FALSE(h.game.stateSavePending());
+    h.game.beforeUnload(1004);
+    REQUIRE(h.session.unload().empty());
+    CHECK(retroz::file::readAll(automatic) == savedBytes);
+
+    h.start();
+    REQUIRE(h.game.stateLoadPending());
+    h.finishStateFiles();
+    CHECK(h.game.slot() == 8);
+    CHECK(h.game.osd().message() == "STATE AUTO LOADED.");
+    CHECK(h.coreState() == saved);
 }
 
 TEST_CASE("slot hotkeys keep the slot level and say which slot is selected") {

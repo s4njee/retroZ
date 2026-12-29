@@ -493,12 +493,47 @@ void ConfigFile::overlay(const std::filesystem::path& path, Settings& settings) 
     log::info("Loaded settings from {}", platform::pathToUtf8(path));
 }
 
-void ConfigFile::load(Settings& settings) const { overlay(path_, settings); }
+namespace {
+
+void transformPaths(Settings& settings, const std::filesystem::path& root,
+                    std::filesystem::path (*transform)(const std::filesystem::path&,
+                                                       const std::filesystem::path&)) {
+    const auto change = [&](std::string_view path) {
+        return platform::pathToUtf8(transform(platform::pathFromUtf8(path), root));
+    };
+    auto& paths = settings.paths;
+    for (auto* path :
+         {&paths.saves, &paths.states, &paths.screenshots, &paths.cores, &paths.bios, &paths.eden,
+          &paths.skyscraper, &settings.video.shaderPreset, &settings.load.dir}) {
+        *path = change(*path);
+    }
+    for (auto& game : settings.recent.games) game.dir = change(game.dir);
+    for (auto& folder : settings.library.folders) folder = change(folder);
+    decltype(settings.discSystems) discs;
+    for (const auto& [path, system] : settings.discSystems) discs[change(path)] = system;
+    settings.discSystems = std::move(discs);
+}
+
+} // namespace
+
+void ConfigFile::load(Settings& settings) const {
+    overlay(path_, settings);
+    if (!portableRoot_.empty())
+        transformPaths(settings, portableRoot_, platform::resolvePortablePath);
+}
 
 std::string ConfigFile::save(const Settings& settings) const {
-    const std::string text = toIni(settings).serialize(
-        "retroZ settings. Written by retroZ on exit and by MISC > SAVE CFG.\n"
-        "Unknown keys are ignored; a bad value falls back to its default.");
+    Ini ini;
+    if (portableRoot_.empty()) {
+        ini = toIni(settings);
+    } else {
+        Settings portable = settings;
+        transformPaths(portable, portableRoot_, platform::portableStoredPath);
+        ini = toIni(portable);
+    }
+    const std::string text =
+        ini.serialize("retroZ settings. Written by retroZ on exit and by MISC > SAVE CFG.\n"
+                      "Unknown keys are ignored; a bad value falls back to its default.");
     const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
     return file::writeAtomic(path_, std::span(data, text.size()));
 }

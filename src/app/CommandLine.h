@@ -12,6 +12,7 @@ struct Options {
     std::optional<std::filesystem::path> romPath;
     std::optional<std::filesystem::path> corePath; // overrides automatic core selection
     std::optional<std::filesystem::path> saveDir;  // overrides <user data>/saves
+    std::optional<std::filesystem::path> dataDir;  // overrides the active user profile
     bool verbose = false;
     bool showHelp = false;
     bool showVersion = false;

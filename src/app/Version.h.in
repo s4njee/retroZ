@@ -4,6 +4,6 @@
 namespace retroz {
 
 inline constexpr const char* kAppName = "retroZ";
-inline constexpr const char* kVersion = "@PROJECT_VERSION@";
+inline constexpr const char* kVersion = "@RETROZ_DISPLAY_VERSION@";
 
 } // namespace retroz

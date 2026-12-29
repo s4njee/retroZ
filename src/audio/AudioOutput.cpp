@@ -10,20 +10,38 @@
 namespace retroz::audio {
 namespace {
 constexpr int kBytesPerFrame = 2 * sizeof(std::int16_t);
+
+bool playbackDevicesEmpty() {
+    int count = 0;
+    auto* devices = SDL_GetAudioPlaybackDevices(&count);
+    const bool empty = devices && count == 0;
+    SDL_free(devices);
+    return empty;
+}
+
+void SDLCALL countPlaybackShortfall(void* userdata, SDL_AudioStream*, int additionalBytes, int) {
+    // The stream pulls what is already queued. SDL estimates the extra input bytes needed
+    // after accounting for conversion and resampling.
+    if (additionalBytes > 0) {
+        auto& shortfalls = *static_cast<std::atomic<std::uint64_t>*>(userdata);
+        shortfalls.fetch_add(1, std::memory_order_relaxed);
+    }
+}
 }
 
 AudioOutput::~AudioOutput() { close(); }
 
 int defaultDeviceSampleRate() {
+    if (playbackDevicesEmpty()) return 0;
     SDL_AudioSpec spec{};
     int frames = 0;
     if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &frames)) return 0;
     return spec.freq > 0 ? spec.freq : 0;
 }
 
-bool AudioOutput::open(double sampleRate, int latencyMs) {
+bool AudioOutput::open(double sampleRate, int latencyMs, bool measurePlayback) {
     close();
-    if (sampleRate <= 0.0) return false;
+    if (sampleRate <= 0.0 || playbackDevicesEmpty()) return false;
 
     inputRate_ = static_cast<int>(std::lround(sampleRate));
     latencyMs_ = latencyMs;
@@ -32,13 +50,15 @@ bool AudioOutput::open(double sampleRate, int latencyMs) {
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
 
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, inputRate_};
-    stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                        measurePlayback ? countPlaybackShortfall : nullptr,
+                                        &playbackShortfalls_);
     if (!stream_) {
         log::warn("Could not open audio device: {}", SDL_GetError());
         return false;
     }
-    log::info("Audio: {} Hz from core ({:.3f} Hz reported), {} ms target latency", inputRate_,
-              sampleRate, latencyMs_);
+    log::info("Audio: {} Hz from core ({:.3f} Hz reported), {} ms target latency ({})", inputRate_,
+              sampleRate, latencyMs_, SDL_GetCurrentAudioDriver());
     return true;
 }
 
@@ -48,6 +68,23 @@ void AudioOutput::close() {
     started_ = false;
     paused_ = false;
     ratio_ = 1.0;
+}
+
+void AudioOutput::deviceRemoved(std::uint32_t id) {
+    // SDL keeps a default stream bound to the old device when the last endpoint disappears.
+    if (!stream_) return;
+    const bool noPlayback = playbackDevicesEmpty();
+    if (noPlayback) log::debug("No playback devices remain; closing the audio stream");
+    if (noPlayback || SDL_GetAudioStreamDevice(stream_) == id) close();
+}
+
+bool AudioOutput::isOpen() const { return stream_ && SDL_GetAudioStreamDevice(stream_) != 0; }
+
+bool AudioOutput::startPlayback() {
+    if (SDL_ResumeAudioStreamDevice(stream_)) return true;
+    log::warn("Could not start audio playback: {}", SDL_GetError());
+    close();
+    return false;
 }
 
 void AudioOutput::push(const std::int16_t* interleavedStereo, std::size_t frames) {
@@ -69,8 +106,7 @@ void AudioOutput::update() {
     if (!started_) {
         // Prefill to the target before starting, so playback doesn't begin with an underrun.
         if (queued >= target) {
-            SDL_ResumeAudioStreamDevice(stream_);
-            started_ = true;
+            started_ = startPlayback();
         }
         return;
     }
@@ -96,7 +132,7 @@ void AudioOutput::pause() {
 void AudioOutput::resume() {
     if (!stream_ || !paused_) return;
     paused_ = false;
-    if (started_) SDL_ResumeAudioStreamDevice(stream_);
+    if (started_) started_ = startPlayback();
 }
 
 } // namespace retroz::audio

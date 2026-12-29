@@ -61,6 +61,7 @@ struct SlotPickerView {
     int newest = -1;                 // index 0..9 of the newest of those, or -1
     bool cursorWhite = true;         // the blinking box: white, or red
     const video::Frame* thumbnail{}; // 64x56, or null/empty for none
+    bool loading = false;
 };
 void renderSlotPicker(video::Frame& out, const SlotPickerView& view);
 

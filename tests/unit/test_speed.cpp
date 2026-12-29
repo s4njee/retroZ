@@ -25,6 +25,7 @@ TEST_CASE("presentation meter counts a missed interval separately from a repeate
     CHECK(timing->estimatedMisses == 1);
     CHECK(timing->repeatedFrames == 1);
     CHECK(timing->maxIntervalNs == 2 * second);
+    CHECK(timing->durationNs == 60 * second);
     meter.reset();
     CHECK_FALSE(meter.sample(100 * second, 1.0, true));
 }

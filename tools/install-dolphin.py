@@ -21,13 +21,16 @@ cores/dolphin/options.cmake, and installs it with Dolphin's data where retroZ lo
     dolphin-emu/Sys/                     Dolphin's data
     dolphin_libretro.json                what was installed, from which pin
 
-It needs git, CMake 3.25+, a C++23 compiler and (except on Windows) Ninja, and says what's
-missing rather than installing anything itself. After `git pull` moves the pin, run it again.
+It needs git, CMake 3.25+, Ninja and a supported C++ compiler. On Windows it
+requires MSVC 19.51.36252 or later and Windows SDK 10.0.22621 or later. The
+default Visual Studio 2026 generator requires CMake 4.2+ instead of Ninja.
+After `git pull` moves the pin, run it again.
 See docs/dolphin-plan.md (E12.3) and cores/dolphin/UPDATING.md.
 """
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -45,6 +48,7 @@ EXTERNALS = ROOT / "cores" / "dolphin" / "externals.txt"
 OPTIONS = ROOT / "cores" / "dolphin" / "options.cmake"
 STAMP = "dolphin_libretro.json"
 TARGET = "dolphin_libretro"
+SYS_FONT = Path("dolphin-emu", "Sys", "GC", "font_western.bin")
 
 WINDOWS = sys.platform == "win32"
 MACOS = sys.platform == "darwin"
@@ -117,21 +121,25 @@ def linux_hint():
     return None
 
 
-def check_tools():
+def check_tools(generator):
     missing = []
     if not shutil.which("git"):
         missing.append("git")
     cmake = shutil.which("cmake")
-    needed = (4, 2) if WINDOWS else (3, 25)  # 4.2 added the Visual Studio 2026 generator
+    needed = (3, 25) if generator == "Ninja" else (4, 2)
     wanted = "CMake {}.{} or later".format(*needed)
     if not cmake:
         missing.append(wanted)
     else:
         version = re.search(r"(\d+)\.(\d+)", run([cmake, "--version"], capture=True))
-        if version and (int(version.group(1)), int(version.group(2))) < needed:
-            missing.append(f"{wanted} (found {version.group(0)})")
-    if not WINDOWS and not shutil.which("ninja"):
+        cmake_version = tuple(map(int, version.groups())) if version else (0, 0)
+        if cmake_version < needed:
+            found = version.group(0) if version else "unknown version"
+            missing.append(f"{wanted} (found {found})")
+    if generator == "Ninja" and not shutil.which("ninja"):
         missing.append("Ninja")
+    if WINDOWS and generator == "Ninja" and not shutil.which("cl"):
+        missing.append("x64 MSVC 19.51.36252 or later on PATH")
     if missing:
         hint = linux_hint() if sys.platform.startswith("linux") else None
         if MACOS:
@@ -140,7 +148,7 @@ def check_tools():
         if hint:
             lines.append(f"To install them: {hint}")
         if WINDOWS:
-            lines.append("On Windows you also need Visual Studio 2026 with the C++ workload.")
+            lines.append("On Windows use Visual Studio 2026 with the x64 C++ workload.")
         raise Failure("these are needed first:\n" + "\n".join(lines))
 
 
@@ -176,13 +184,25 @@ def fetch(lock):
 
 # --- Building -------------------------------------------------------------------------------
 
-def configure(build_dir, build_type, arch):
+def configure(build_dir, build_type, arch, generator):
     cmd = ["cmake", "-S", str(SOURCE), "-B", str(build_dir), "-C", str(OPTIONS),
-           f"-DCMAKE_BUILD_TYPE={build_type}"]
+           f"-DCMAKE_BUILD_TYPE={build_type}", "-G", generator]
     if WINDOWS:
-        cmd += ["-G", "Visual Studio 18 2026", "-A", "x64"]
-    else:
-        cmd += ["-G", "Ninja"]
+        cmd.append("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        if generator == "Ninja":
+            cmd += ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
+                    f"-DCMAKE_TRY_COMPILE_CONFIGURATION={build_type}"]
+        else:
+            cmd += ["-A", "x64"]
+        # MSBuild can drop empty Git config values from the custom command's
+        # environment. Read the real checkout metadata before it starts.
+        revision = run(["git", "rev-parse", "HEAD"], cwd=SOURCE, capture=True)
+        description = run(["git", "describe", "--always", "--dirty"], cwd=SOURCE, capture=True)
+        branch = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=SOURCE, capture=True)
+        cmd += ["-DCMAKE_DISABLE_FIND_PACKAGE_Git=ON",
+                f"-DDOLPHIN_WC_REVISION={revision}",
+                f"-DDOLPHIN_WC_DESCRIBE={description}",
+                f"-DDOLPHIN_WC_BRANCH={branch}"]
     if MACOS:
         if arch:
             cmd.append(f"-DCMAKE_OSX_ARCHITECTURES={arch}")
@@ -237,6 +257,7 @@ def install(core, dest, lock, build_type):
         "comment": "Installed by retroZ's tools/install-dolphin.py.",
         "tag": lock["tag"],
         "commit": lock["commit"],
+        "core_sha256": file_sha256(dest / CORE_FILE),
         "build_type": build_type,
         "installed": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "files": [CORE_FILE, "dolphin-emu/Sys", STAMP],
@@ -244,6 +265,14 @@ def install(core, dest, lock, build_type):
     (dest / STAMP).write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
     print(f"Installed Dolphin {lock['tag']} in {dest}:")
     print(f"  {CORE_FILE}, dolphin-emu/Sys and {STAMP}")
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def read_stamp(dest):
@@ -261,6 +290,14 @@ def check(dest):
         print(f"The installed Dolphin ({stamp.get('tag')}, {stamp.get('commit', '')[:12]}) isn't "
               f"this checkout's ({lock['tag']}, {lock['commit'][:12]}): run "
               "tools/install-dolphin.py again.")
+        return 1
+    for path in (Path(CORE_FILE), SYS_FONT):
+        if not (dest / path).is_file():
+            print(f"Dolphin is incomplete in {dest}. Reinstall it to restore {path}.")
+            return 1
+    expected_hash = stamp.get("core_sha256")
+    if expected_hash and file_sha256(dest / CORE_FILE) != expected_hash:
+        print(f"{dest / CORE_FILE} has changed since installation. Reinstall Dolphin.")
         return 1
     print(f"Dolphin {lock['tag']} is installed in {dest} and matches this checkout.")
     return 0
@@ -306,6 +343,8 @@ def main():
                         help="fetch the pinned source and stop")
     parser.add_argument("--no-fetch", action="store_true",
                         help="build from source fetched earlier, without writing to the checkout")
+    parser.add_argument("--ninja", action="store_true",
+                        help="Windows: build with Ninja in an x64 MSVC developer shell")
     args = parser.parse_args()
     dest = args.install_to or user_cores_dir()
     try:
@@ -319,15 +358,16 @@ def main():
                 raise Failure("git is needed")
             fetch(read_lock())
             return 0
-        check_tools()
+        build_dir = args.build_dir or ROOT / "build" / "dolphin" / (
+            args.build_type + (f"-{args.arch}" if args.arch else ""))
+        generator = "Visual Studio 18 2026" if WINDOWS and not args.ninja else "Ninja"
+        check_tools(generator)
         lock = read_lock()
         if args.no_fetch:
             verify_fetched(lock)
         else:
             fetch(lock)
-        build_dir = args.build_dir or ROOT / "build" / "dolphin" / (
-            args.build_type + (f"-{args.arch}" if args.arch else ""))
-        configure(build_dir, args.build_type, args.arch)
+        configure(build_dir, args.build_type, args.arch, generator)
         core = build(build_dir, args.build_type, args.jobs)
         install(core, dest, lock, args.build_type)
         print("Open a GameCube or Wii game in retroZ to play it.")

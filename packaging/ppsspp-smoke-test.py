@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MACOS = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
 
 
 def main():
@@ -21,16 +22,18 @@ def main():
     if MACOS and binary.suffix == ".app":
         binary /= "Contents/MacOS/retroz"
     core_dir = args.core_dir.resolve()
-    core = core_dir / ("ppsspp_libretro.dylib" if MACOS else "ppsspp_libretro.so")
+    extension = ".dll" if WINDOWS else ".dylib" if MACOS else ".so"
+    core = core_dir / ("ppsspp_libretro" + extension)
+    assets = core_dir / "PPSSPP/compat.ini"
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f"not an executable: {binary}")
-    if not core.is_file() or not (core_dir / "PPSSPP/compat.ini").is_file():
+    if not core.is_file() or not assets.is_file():
         parser.error(f"PPSSPP core or its assets are missing from {core_dir}")
 
     with tempfile.TemporaryDirectory(prefix="retroz-psp-smoke-") as scratch:
         work = Path(scratch)
-        config = (work / ("Library/Application Support" if MACOS else "data")) / "retroZ/retroZ"
-        config.mkdir(parents=True)
+        config = work / "Player data"
+        config.mkdir()
         (config / "retroz.cfg").write_text(f"[paths]\ncores={core_dir}\n", encoding="utf-8")
         fixture = "psp-loop.elf"
         # PPSSPP makes a homebrew ID from the first four characters and a filename checksum.
@@ -41,20 +44,26 @@ def main():
         cheat.parent.mkdir(parents=True)
         cheat_data = f"_S {fake_id}\n_G retroZ smoke test\n"
         cheat.write_text(cheat_data, encoding="utf-8")
-        roms = work / "roms"
+        roms = work / "PSP games \u96ea"
         subprocess.run([sys.executable, ROOT / "tools/make-test-roms.py", roms], check=True)
-        env = dict(os.environ, CFFIXED_USER_HOME=str(work), XDG_DATA_HOME=str(work / "data"),
-                   XDG_CONFIG_HOME=str(work / "config"))
+        env = dict(os.environ)
+        if WINDOWS:
+            env.setdefault("SDL_AUDIO_DRIVER", "dummy")
         result = subprocess.run([binary, "--verbose", "--frames", "120", "--hash",
-                                 roms / fixture], env=env, cwd=work, timeout=60,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 "--data-dir", config, roms / fixture],
+                                env=env, cwd=work, timeout=60,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                                 errors="replace")
-        log = result.stdout
-        required = (str(core), "Hardware rendering: OpenGL", "Copied ppsspp_libretro's data",
+        log = result.stdout.replace("\\", "/") if WINDOWS else result.stdout
+        required = (core.as_posix(), "Hardware rendering: OpenGL", "Copied ppsspp_libretro's data",
                     "/saves/psp/", "stdout: retroZ PSP smoke: guest booted", "\nframes: 120\n")
         missing = [entry for entry in required if entry not in log]
         if result.returncode or missing:
-            print(f"FAIL PSP: exit {result.returncode}, missing {missing}\n{log}", file=sys.stderr)
+            print(f"FAIL PSP: exit {result.returncode}, missing {missing}\n{result.stdout}", file=sys.stderr)
+            return 1
+        mirrored = config / "system/PPSSPP/compat.ini"
+        if not mirrored.is_file() or mirrored.read_bytes() != assets.read_bytes():
+            print("FAIL PSP: retroZ did not copy the installed compatibility data", file=sys.stderr)
             return 1
         if not cheat.is_file() or cheat.read_text(encoding="utf-8") != cheat_data:
             print("FAIL PSP: loading the game changed its CWCheat file", file=sys.stderr)

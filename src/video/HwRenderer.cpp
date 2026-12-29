@@ -9,6 +9,7 @@
 #include <SDL3/SDL_error.h>
 
 #include <algorithm>
+#include <string_view>
 
 namespace retroz::video {
 namespace {
@@ -135,6 +136,13 @@ bool HwRenderer::create(const retro_hw_render_callback& request, unsigned maxWid
     if (!coreProfile && major == 0) major = 2, minor = 1;
 
     SDL_GL_MakeCurrent(window_, frontend_);
+    if (platform::currentOs() == platform::Os::Windows) {
+        // On AMD's Windows driver, waiting on a shared context's fence can stall VSync swaps.
+        const auto* name = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        const std::string_view vendor = name ? name : "";
+        finishBeforeContextSwitch_ =
+            vendor.starts_with("ATI ") || vendor.starts_with("Advanced Micro Devices");
+    }
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, coreProfile
                                                          ? SDL_GL_CONTEXT_PROFILE_CORE
@@ -227,6 +235,7 @@ void HwRenderer::destroy() {
     frameWidth_ = frameHeight_ = 0;
     quarterTurns_ = 0;
     dirty_ = false;
+    finishBeforeContextSwitch_ = false;
 }
 
 void HwRenderer::makeCoreCurrent() {
@@ -236,14 +245,14 @@ void HwRenderer::makeCoreCurrent() {
 void HwRenderer::makeFrontendCurrent() {
     if (!core_) return;
     // Everything the core queued must land before retroZ reads the shared texture.
-    GLsync sync = glFenceSync ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
-    glFlush();
+    GLsync sync = !finishBeforeContextSwitch_ && glFenceSync
+                      ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
+    if (sync) glFlush();
+    else glFinish();
     SDL_GL_MakeCurrent(window_, frontend_);
     if (sync) {
         glWaitSync(sync, 0, GL_TIMEOUT_IGNORED);
         glDeleteSync(sync);
-    } else {
-        glFinish();
     }
 }
 

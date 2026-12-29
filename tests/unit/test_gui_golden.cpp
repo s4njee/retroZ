@@ -455,15 +455,19 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         h.g.openWindow(WindowId::About);
         h.g.mouseMoved(250, 215);
         h.g.render();
-        // The second line names the OS ("LINUX VERSION", "WIN VERSION", ...); blank it.
+        // The About text is checked by the recording theme. Mask the build version and OS here.
         Frame frame = h.g.frame();
         const auto [wx, wy] = h.g.windowPosition(WindowId::About);
-        for (int y = wy + 24; y <= wy + 31; ++y) {
-            for (int x = wx + 1; x < wx + 88; ++x) {
-                const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
-                frame.pixels[row * 256 + static_cast<std::size_t>(x)] = 0xFF000000u;
+        const auto maskText = [&](int top, int bottom, int width) {
+            for (int y = wy + top; y <= wy + bottom; ++y) {
+                for (int x = wx + 1; x < wx + width; ++x) {
+                    const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
+                    frame.pixels[row * frame.width + static_cast<std::size_t>(x)] = 0xFF000000u;
+                }
             }
-        }
+        };
+        maskText(15, 21, 175);
+        maskText(24, 31, 88);
         checkGolden("window_about", frame);
     }
 }

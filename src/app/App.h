@@ -30,6 +30,10 @@ private:
     // unrecognized file isn't an error. Returns an error message, empty on success.
     std::string detectGame(const std::filesystem::path& rom, const config::Settings& settings,
                            emu::ContentSelection& selection) const;
+    std::string applyGameSettings(const std::filesystem::path& rom,
+                                  const config::Settings& settings,
+                                  emu::ContentSelection& selection,
+                                  std::string detectionError) const;
     // Chooses the core for a detected game: --core if given, otherwise by its system.
     // Returns an error message, empty on success.
     // `extraCoreDir` (SETUP PATHS > CORES) is searched first.
@@ -38,6 +42,7 @@ private:
 
     Options options_;
     std::filesystem::path dataDir_;
+    std::filesystem::path portableRoot_;
 };
 
 } // namespace retroz

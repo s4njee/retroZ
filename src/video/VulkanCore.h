@@ -2,8 +2,7 @@
 //
 // retroZ itself draws with OpenGL. The core gets a Vulkan instance and device made the way it
 // asks (libretro's negotiation interface: version 2, which Dolphin uses, or 1, which Cemu does),
-// and each frame it presents is copied, on the GPU, into a surface that OpenGL can read
-// (platform::SharedSurface).
+// and each frame it presents stays on the GPU through the platform's OpenGL interop.
 // See docs/hw-render.md.
 #pragma once
 

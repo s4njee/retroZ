@@ -9,6 +9,12 @@
 #include <SDL3/SDL_stdinc.h>
 #include <glad/gl.h>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <filesystem>
 
@@ -82,8 +88,24 @@ TEST_CASE("slang starter collection loads and draws with the desktop OpenGL runt
         REQUIRE(output.valid());
         const auto frame = shader.readOutput();
         CHECK(std::ranges::any_of(frame.pixels, [](auto p) { return (p & 0xFFFFFFu) != 0; }));
+        const auto resized = shader.render(presenter.texture(), 256, 160, 2, 60.0f, false, error);
+        INFO(error);
+        REQUIRE(error.empty());
+        REQUIRE(resized.valid());
+        const auto larger = shader.readOutput();
+        CHECK(larger.width == 256);
+        CHECK(larger.height == 160);
+        CHECK(std::ranges::any_of(larger.pixels, [](auto p) { return (p & 0xFFFFFFu) != 0; }));
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    REQUIRE(shader.load({}).empty());
+    CHECK_FALSE(shader.active());
+    CHECK(shader.parameters().empty());
+    presenter.draw(64, 64, {0, 0, 64, 64});
+    std::uint32_t pixel = 0;
+    glReadPixels(32, 32, 1, 1, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, &pixel);
+    CHECK((pixel & 0xFFFFFFu) == 0x808080u);
+    CHECK(glGetError() == GL_NO_ERROR);
 }
 
 TEST_CASE("slang keeps history and feedback frozen across paused GUI draws") {
@@ -113,3 +135,15 @@ TEST_CASE("slang keeps history and feedback frozen across paused GUI draws") {
     CHECK(shader.readOutput().pixels.front() == 0xFF0000FFu); // prior pass output's green
     CHECK(glGetError() == GL_NO_ERROR);
 }
+
+#if defined(_WIN32)
+TEST_CASE("the Windows shader module outlives its filter chains") {
+    const char* runtime = SDL_getenv("RETROZ_TEST_LIBRASHADER_DIR");
+    if (!runtime || !*runtime) return;
+    {
+        video::ShaderPreset shader(retroz::platform::pathFromUtf8(runtime));
+        REQUIRE(shader.load(fs::path(RETROZ_STARTER_SHADER_DIR) / "handheld/lcd3x.slangp").empty());
+    }
+    CHECK(GetModuleHandleW(L"librashader.dll") != nullptr);
+}
+#endif

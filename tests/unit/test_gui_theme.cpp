@@ -1,6 +1,7 @@
 // The theme seam: what the GUI asks a theme to draw, and labels versus verbatim data.
 #include "GuiTestHost.h"
 #include "TestUtil.h"
+#include "app/Version.h"
 #include "gui/DisplayList.h"
 #include "gui/RasterTheme.h"
 #include "gui/Theme.h"
@@ -121,6 +122,7 @@ TEST_CASE("the GUI draws windows, menus, pointer and message through its theme")
     h.g.render();
 
     REQUIRE(r.windows.size() == 2);
+    CHECK(r.find("RETROZ V" + std::string(retroz::kVersion)) != nullptr);
     CHECK(r.windows[1] == h.g.screen(WindowId::Load).title()); // the front window is last
     CHECK(r.menuBars == 1);
     CHECK(r.pointers == 1);

@@ -78,6 +78,7 @@ public:
 
     // The window was opened (or reopened from the menu).
     virtual void opened(Gui&) {}
+    virtual void closed(Gui&) {}
     virtual void draw(Gui&, Painter&) = 0;
     // A click in the body, window-relative (DisplayGUI*Click). Also called every frame during
     // a slider hold, with the pointer clamped to the slider (GUIHold 2, 5, 6, 7).

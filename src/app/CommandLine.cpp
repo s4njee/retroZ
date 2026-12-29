@@ -69,6 +69,14 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
             const auto value = takeValue(i, arg);
             if (!value) return result;
             opt.corePath = platform::pathFromUtf8(*value);
+        } else if (arg == "--data-dir") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            if (value->empty()) {
+                result.error = "--data-dir needs a non-empty path";
+                return result;
+            }
+            opt.dataDir = platform::pathFromUtf8(*value);
         } else if (arg == "--save-dir") {
             const auto value = takeValue(i, arg);
             if (!value) return result;
@@ -100,6 +108,7 @@ std::string usageText(std::string_view programName) {
         "      --version         Show the version and exit\n"
         "  -v, --verbose         Enable debug logging\n"
         "      --core NAME|PATH  Use this libretro core instead of choosing one\n"
+        "      --data-dir DIR    Store settings and user data in DIR\n"
         "      --save-dir DIR    Store battery saves in DIR\n"
         "      --frames N        Run N frames, then exit\n"
         "      --headless        Run without a window or sound (needs a ROM and --frames)\n"

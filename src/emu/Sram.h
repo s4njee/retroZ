@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,12 @@ namespace retroz::emu {
 // The memory belongs to the core; this class only reads and fills it.
 class Sram {
 public:
+    struct Snapshot {
+        std::filesystem::path file;
+        std::vector<std::uint8_t> bytes;
+        std::string write() const;
+    };
+
     // `memory` may be null / `size` 0 for games without battery saves.
     void attach(void* memory, std::size_t size, std::filesystem::path file);
     void detach();
@@ -24,6 +31,10 @@ public:
     // Writes the memory to disk if it changed since the last load/save (or always, if `force`).
     // Returns an error message, empty on success or when nothing needed saving.
     std::string save(bool force = false);
+    // The worker gets a copy. Only the emulation thread reads the core's memory and
+    // records a successful write so a newer change can still be detected.
+    std::optional<Snapshot> snapshot(bool force = false) const;
+    void recordSaved(Snapshot written);
 
     bool dirty() const;
     const std::filesystem::path& file() const { return file_; }

@@ -20,14 +20,14 @@ import sys
 from pathlib import Path
 
 
-def snes():
-    rom = bytearray(32 * 1024)
+def snes(single_bank=False):
+    rom = bytearray((32 if single_bank else 64) * 1024)
     rom[0:2] = b"\x80\xfe"  # $8000: BRA -2
     header = 0x7FC0
     rom[header:header + 21] = b"RETROZ LOOP TEST".ljust(21)
     rom[header + 0x15] = 0x20  # LoROM, slow
     rom[header + 0x16] = 0x00  # ROM only
-    rom[header + 0x17] = 0x08  # 256 KiB declared (smallest common value)
+    rom[header + 0x17] = 0x05 if single_bank else 0x06  # 32 or 64 KiB
     rom[header + 0x18] = 0x00  # no SRAM
     rom[header + 0x19] = 0x01  # North America
     rom[header + 0x1A] = 0x00
@@ -312,7 +312,8 @@ def main():
         sys.exit(2)
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    for name, data in (("loop.sfc", snes()), ("loop.nes", nes()), ("loop.gb", gb()),
+    for name, data in (("loop.sfc", snes()), ("32k-lorom.sfc", snes(single_bank=True)),
+                       ("loop.nes", nes()), ("loop.gb", gb()),
                        ("loop.gba", gba()), ("loop.nds", nds()),
                        ("loop.md", sega16()), ("loop.sms", sega8(False)),
                        ("loop.gg", sega8(True)), ("loop.32x", sega16(b"SEGA 32X", mars=True)),

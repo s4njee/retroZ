@@ -9,12 +9,14 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <future>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -359,56 +361,94 @@ TEST_CASE("library: a subfolder that can't be read keeps its games") {
     CHECK(consoles(result.index) == Results{{"nes/One.nes", "nes"}, {"nes/locked/Two.nes", "nes"}});
 }
 
-TEST_CASE("library: the scan runs on its own thread and can be cancelled") {
+TEST_CASE("library: a blocked scan does not prevent rescan or quit") {
+    using namespace std::chrono_literals;
     const TempDir dir;
     for (int i = 0; i < 20; ++i) put(dir / std::format("{:02}.iso", i));
 
-    library::Scanner scanner;
-    CHECK_FALSE(scanner.running());
-    CHECK_FALSE(scanner.poll());
+    auto scanner = std::make_unique<library::Scanner>();
+    CHECK_FALSE(scanner->running());
+    CHECK_FALSE(scanner->poll());
 
-    // Holds the scan at its first file until told to go on.
-    std::promise<void> reached, go;
-    const auto gone = go.get_future().share();
-    std::atomic<int> opened = 0;
-    std::thread::id scanThread;
+    // Simulate a provider which does not complete a file request when cancelled.
+    auto reached = std::make_shared<std::promise<std::thread::id>>();
+    auto scanThread = reached->get_future();
+    auto finished = std::make_shared<std::promise<void>>();
+    auto leftProvider = finished->get_future();
+    std::promise<void> release;
+    const auto blocked = release.get_future().share();
+    auto opened = std::make_shared<std::atomic<int>>(0);
     library::ScanRequest request{.folders = {dir.path()}};
-    request.identify = [&, gone](const fs::path&) -> library::Contents {
-        if (opened++ == 0) {
-            scanThread = std::this_thread::get_id();
-            reached.set_value();
-            gone.wait();
+    request.identify = [opened, reached, finished, blocked](const fs::path&) -> library::Contents {
+        if (opened->fetch_add(1) == 0) {
+            reached->set_value(std::this_thread::get_id());
+            blocked.wait_for(5s); // keep the test bounded if cancellation regresses
+            finished->set_value();
         }
         return {true, "psx"};
     };
-    scanner.start(request);
-    reached.get_future().wait();
-    CHECK(scanner.running());
-    CHECK_FALSE(scanner.poll());
-    CHECK(scanThread != std::this_thread::get_id());
-    std::thread release([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        go.set_value();
-    });
-    scanner.stop();
-    release.join();
-    CHECK(opened < 20);
-    CHECK_FALSE(scanner.running());
-    CHECK_FALSE(scanner.poll());
+    scanner->start(request);
+    REQUIRE(scanThread.wait_for(3s) == std::future_status::ready);
+    CHECK(scanThread.get() != std::this_thread::get_id());
+    CHECK(scanner->running());
+    CHECK_FALSE(scanner->poll());
+    scanner->cancel();
+    CHECK_FALSE(scanner->running());
+    CHECK_FALSE(scanner->poll());
 
-    // It can be used again, and hands its result over once.
-    request.identify = [](const fs::path&) -> library::Contents { return {true, "psx"}; };
-    scanner.start(request);
+    request.identify = [](const fs::path&) -> library::Contents { return {true, "gamecube"}; };
+    scanner->start(request);
     std::optional<library::ScanResult> result;
-    while (!(result = scanner.poll())) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (!(result = scanner->poll()) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(1ms);
+    REQUIRE(result);
     CHECK_FALSE(result->cancelled);
-    CHECK(result->index.games.size() == 20);
-    CHECK(scanner.found() == 20);
-    CHECK_FALSE(scanner.poll());
+    REQUIRE(result->index.games.size() == 20);
+    CHECK(result->index.games.front().console == "gamecube");
+    CHECK(scanner->found() == 20);
+    CHECK_FALSE(scanner->poll());
+    scanner.reset();
+    CHECK(leftProvider.wait_for(0ms) == std::future_status::timeout);
+    release.set_value();
+    REQUIRE(leftProvider.wait_for(3s) == std::future_status::ready);
+    CHECK(opened->load() == 1);
 
     library::ScanProgress progress;
     progress.cancel = true;
     CHECK(library::scan(request, progress).cancelled);
+}
+
+TEST_CASE("library: repeated requests keep only the latest pending work") {
+    using namespace std::chrono_literals;
+    library::FileWork<int> work;
+    auto entered = std::make_shared<std::array<std::promise<void>, 2>>();
+    std::promise<void> release;
+    const auto blocked = release.get_future().share();
+    for (std::size_t i = 0; i < entered->size(); ++i) {
+        auto started = (*entered)[i].get_future();
+        work.start([entered, blocked, i](library::FileProgress&) {
+            (*entered)[i].set_value();
+            blocked.wait_for(5s);
+            return 0;
+        });
+        REQUIRE(started.wait_for(3s) == std::future_status::ready);
+    }
+
+    auto supersededRan = std::make_shared<std::atomic<bool>>(false);
+    work.start([supersededRan](library::FileProgress&) {
+        *supersededRan = true;
+        return 1;
+    });
+    work.start([](library::FileProgress&) { return 2; });
+    CHECK_FALSE(work.poll());
+    release.set_value();
+    std::optional<int> result;
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (!(result = work.poll()) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(1ms);
+    CHECK(result == 2);
+    CHECK_FALSE(supersededRan->load());
 }
 
 TEST_CASE("library: the index file keeps everything") {

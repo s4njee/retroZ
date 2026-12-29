@@ -6,6 +6,7 @@
 #include "util/Log.h"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include <atomic>
 #include <chrono>
@@ -43,14 +44,24 @@ void postQuit() {
     SDL_PushEvent(&quit);
 }
 
+int fakeEden(const fs::path& game) {
+    const auto called = fs::path(game).concat(".calls");
+    const auto release = fs::path(game).concat(".release");
+    std::ofstream(called, std::ios::app) << retroz::platform::pathToUtf8(game) << '\n';
+    if (!waitFor({}, [&] { return fs::exists(release); })) return 98;
+    std::ofstream(fs::path(game).concat(".finished")).put('\n');
+    return 23;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--game")
+        return fakeEden(retroz::platform::pathFromUtf8(argv[2]));
     if (argc != 2) return 1;
     const auto os = retroz::platform::currentOs();
     const bool macos = os == retroz::platform::Os::MacOS;
     retroz::test::TempDir work;
-    SDL_setenv_unsafe(macos ? "CFFIXED_USER_HOME" : "XDG_DATA_HOME", work.path().c_str(), 1);
 
     // Like the GL integration tests, skip if SDL cannot create a context on this runner.
     SDL_Init(SDL_INIT_VIDEO);
@@ -67,39 +78,25 @@ int main(int argc, char** argv) {
     const auto coreDir = work / "cores";
     fs::create_directories(coreDir);
     const auto suffix = retroz::platform::dynamicLibraryExtension(os);
-    fs::copy_file(argv[1], coreDir / ("mesen_libretro" + std::string(suffix)));
-    const auto fake = work / "fake eden";
-    const auto title = work / "fake game.NRO";
+    fs::copy_file(retroz::platform::pathFromUtf8(argv[1]),
+                  coreDir / ("mesen_libretro" + std::string(suffix)));
+    const auto fake = work / retroz::platform::pathFromUtf8("fake Eden 遊び.exe");
+    fs::copy_file(retroz::platform::pathFromUtf8(argv[0]), fake);
+    const auto title = work / retroz::platform::pathFromUtf8("遊び ; & (homebrew).NRO");
     const auto detachedTitle = work / "keep running.nsp";
     const auto rom = work / "ongoing.nes";
     const auto sram = work / "saves/nes/ongoing.srm";
-    const auto invoked = title.string() + ".calls";
-    const auto release = title.string() + ".release";
+    const auto invoked = fs::path(title).concat(".calls");
+    const auto release = fs::path(title).concat(".release");
     std::ofstream(rom) << "test";
     std::ofstream(title) << "test";
     std::ofstream(detachedTitle) << "test";
-    std::ofstream(fake) << "#!/bin/sh\n"
-                           "[ \"$#\" = 2 ] && [ \"$1\" = --game ] || exit 99\n"
-                           "echo invoked >> \"$2.calls\"\n"
-                           "for i in $(seq 1 200); do\n"
-                           "    if [ -f \"$2.release\" ]; then\n"
-                           "        echo finished > \"$2.finished\"\n"
-                           "        exit 23\n"
-                           "    fi\n"
-                           "    sleep .05\n"
-                           "done\n"
-                           "exit 98\n";
-    fs::permissions(fake, fs::perms::owner_exec, fs::perm_options::add);
-    const auto configDir = retroz::platform::userDataDir();
-    const auto expected =
-        work / (macos ? "Library/Application Support/retroZ/retroZ" : "retroZ/retroZ");
-    if (configDir.empty() || fs::weakly_canonical(configDir) != fs::weakly_canonical(expected)) {
-        std::cerr << "Could not isolate retroZ's preferences for the test\n";
-        return 1;
-    }
+    const auto configDir = work / "profile";
+    fs::create_directories(configDir);
     std::ofstream(configDir / "retroz.cfg")
-        << "[paths]\ncores=" << coreDir.string() << "\neden=" << fake.string()
-        << "\nsaves=" << (work / "saves").string() << "\n"
+        << "[paths]\ncores=" << retroz::platform::pathToUtf8(coreDir)
+        << "\neden=" << retroz::platform::pathToUtf8(fake)
+        << "\nsaves=" << retroz::platform::pathToUtf8(work / "saves") << "\n"
         << "[gui]\nfrontend=zsnes\n"; // library_session.cpp has the library's side
 
     std::atomic<int> coreLoads{}, launches{}, resumes{};
@@ -133,7 +130,11 @@ int main(int argc, char** argv) {
             return;
         }
         std::this_thread::sleep_for(150ms);
-        const bool ignored = resumes == 0 && coreLoads == 1 && launches == 1;
+        std::ifstream calls(invoked);
+        std::string received;
+        std::getline(calls, received);
+        const bool ignored = resumes == 0 && coreLoads == 1 && launches == 1 &&
+                             received == titleUtf8 && calls.peek() == std::char_traits<char>::eof();
         std::ofstream(release).put('\n');
         if (!waitFor(stop, [&] { return exited.load(); })) {
             if (!stop.stop_requested()) postQuit();
@@ -144,13 +145,16 @@ int main(int argc, char** argv) {
             ignored && waitFor(stop, [&] { return resumes == 1; }) && coreLoads == 1;
         drop.drop.data = detachedUtf8.c_str();
         SDL_PushEvent(&drop);
-        passed = restored && waitFor(stop, [&] { return fs::exists(detachedUtf8 + ".calls"); });
+        passed = restored && waitFor(stop, [&] {
+            return fs::exists(fs::path(detachedTitle).concat(".calls"));
+        });
         postQuit();
     });
 
     retroz::Options options;
     options.romPath = rom;
     options.verbose = true;
+    options.dataDir = configDir;
     const int result = retroz::App(options).run();
     driver.request_stop();
     driver.join();
@@ -162,8 +166,10 @@ int main(int argc, char** argv) {
                       history.get({"switch", detachedTitle}).lastPlayed > 0;
     if (passed && !kept) std::cerr << "The games' play history wasn't kept\n";
     // App and SDL have shut down. The second Eden must still be able to finish on its own.
-    std::ofstream(detachedUtf8 + ".release").put('\n');
-    if (passed && !waitFor({}, [&] { return fs::exists(detachedUtf8 + ".finished"); })) {
+    std::ofstream(fs::path(detachedTitle).concat(".release")).put('\n');
+    if (passed && !waitFor({}, [&] {
+            return fs::exists(fs::path(detachedTitle).concat(".finished"));
+        })) {
         std::cerr << "Closing retroZ stopped its Eden process\n";
         return 1;
     }

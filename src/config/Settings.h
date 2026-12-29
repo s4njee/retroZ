@@ -387,7 +387,8 @@ Ini toIni(const Settings& settings);
 // retroz.cfg: loads and saves `Settings`, layered as global, then per system, then per game.
 class ConfigFile {
 public:
-    explicit ConfigFile(std::filesystem::path path) : path_(std::move(path)) {}
+    explicit ConfigFile(std::filesystem::path path, std::filesystem::path portableRoot = {})
+        : path_(std::move(path)), portableRoot_(std::move(portableRoot)) {}
 
     // Reads the file (if it exists) into `settings`. Warnings go to the log.
     void load(Settings& settings) const;
@@ -403,6 +404,7 @@ public:
 
 private:
     std::filesystem::path path_;
+    std::filesystem::path portableRoot_;
 };
 
 } // namespace retroz::config

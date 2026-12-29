@@ -1,6 +1,7 @@
 #include "platform/Eden.h"
 
 #include "platform/Platform.h"
+#include "util/File.h"
 
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_process.h>
@@ -17,51 +18,79 @@ namespace fs = std::filesystem;
 
 namespace retroz::platform {
 
-#if defined(__linux__) || defined(__APPLE__)
 namespace {
 
 bool canExecute(const fs::path& path) {
     std::error_code error;
-    return fs::is_regular_file(path, error) && access(path.c_str(), X_OK) == 0;
+    if (!fs::is_regular_file(path, error)) return false;
+#if defined(_WIN32)
+    return file::extensionLower(path) == "exe";
+#elif defined(__linux__) || defined(__APPLE__)
+    return access(path.c_str(), X_OK) == 0;
+#else
+    return false;
+#endif
+}
+
+fs::path edenUserRoot() {
+    if constexpr (currentOs() == Os::Windows) {
+        if (const char* local = SDL_getenv("LOCALAPPDATA"); local && *local) {
+            return pathFromUtf8(local);
+        }
+        const auto home = homeDir();
+        if (home.empty()) return {};
+        return home / "AppData/Local";
+    }
+    return homeDir();
 }
 
 } // namespace
 
-EdenExecutable findEden(const fs::path& configured, const fs::path& home,
+EdenExecutable findEden(const fs::path& configured, const fs::path& userRoot,
                         std::string_view searchPath, const fs::path& systemApplications) {
     constexpr bool macos = currentOs() == Os::MacOS;
+    constexpr bool windows = currentOs() == Os::Windows;
+    constexpr auto name = windows ? "eden.exe" : "eden";
     const fs::path bundleExecutable = "Contents/MacOS/eden";
     if (!configured.empty()) {
         if (configured.is_absolute()) {
             if (canExecute(configured)) return {configured, {}};
-            if (macos && configured.extension() == ".app") {
-                const auto executable = configured / bundleExecutable;
-                if (canExecute(executable)) return {executable, {}};
+            if constexpr (macos) {
+                if (configured.extension() == ".app") {
+                    const auto executable = configured / bundleExecutable;
+                    if (canExecute(executable)) return {executable, {}};
+                }
             }
         }
         return {{},
                 std::format("[paths] eden is not an absolute path to {}: {}",
-                            macos ? "eden.app or the Eden executable" : "an executable file",
+                            macos ? "eden.app or the Eden executable" :
+                            windows ? "an .exe file" : "an executable file",
                             pathToUtf8(configured))};
     }
     std::vector<fs::path> defaults;
-    if (macos) {
-        if (!home.empty()) defaults.push_back(home / "Applications/eden.app" / bundleExecutable);
+    if constexpr (macos) {
+        if (!userRoot.empty())
+            defaults.push_back(userRoot / "Applications/eden.app" / bundleExecutable);
         if (!systemApplications.empty()) {
             defaults.push_back(systemApplications / "eden.app" / bundleExecutable);
         }
-    } else if (!home.empty()) {
-        defaults.push_back(home / ".local/bin/eden");
+    } else if (!userRoot.empty()) {
+        defaults.push_back(userRoot / (windows ? "Programs/Eden/eden.exe" : ".local/bin/eden"));
     }
     for (const auto& executable : defaults) {
         if (canExecute(executable)) return {executable, {}};
     }
     while (!searchPath.empty()) {
-        const auto next = searchPath.find(':');
-        const auto dir = searchPath.substr(0, next);
+        const auto next = searchPath.find(windows ? ';' : ':');
+        auto dir = searchPath.substr(0, next);
+        if constexpr (windows) {
+            if (dir.size() >= 2 && dir.front() == '"' && dir.back() == '"')
+                dir = dir.substr(1, dir.size() - 2);
+        }
         std::error_code ec;
         if (!dir.empty()) {
-            const auto candidate = fs::absolute(pathFromUtf8(dir) / "eden", ec);
+            const auto candidate = fs::absolute(pathFromUtf8(dir) / name, ec);
             if (!ec && canExecute(candidate)) return {candidate, {}};
         }
         if (next == std::string_view::npos) break;
@@ -71,15 +100,10 @@ EdenExecutable findEden(const fs::path& configured, const fs::path& home,
     for (const auto& path : defaults) searched += pathToUtf8(path) + ", ";
     return {{},
             std::format("Eden not found in {}PATH. From a retroZ checkout, run:\n"
-                        "  python3 tools/install-eden.py\n"
+                        "  {} tools/install-eden.py\n"
                         "For a custom install, set [paths] eden in retroz.cfg.",
-                        searched)};
+                        searched, windows ? "python" : "python3")};
 }
-#else
-EdenExecutable findEden(const fs::path&, const fs::path&, std::string_view, const fs::path&) {
-    return {{}, "Launching Switch games in Eden is available on Linux and macOS only."};
-}
-#endif
 
 EdenProcess::~EdenProcess() {
     if (process_) SDL_DestroyProcess(process_);
@@ -94,7 +118,7 @@ std::string EdenProcess::start(const fs::path& configured, const fs::path& game)
         return std::format("Switch file not found: {}", pathToUtf8(game));
     }
     const char* pathEnv = SDL_getenv("PATH");
-    const auto executable = findEden(configured, homeDir(), pathEnv ? pathEnv : "");
+    const auto executable = findEden(configured, edenUserRoot(), pathEnv ? pathEnv : "");
     if (!executable.error.empty()) return executable.error;
 
     const auto binary = pathToUtf8(executable.path);

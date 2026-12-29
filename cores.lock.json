@@ -10,6 +10,15 @@
       "sha256": "4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307",
       "size": 274237400,
       "member_dir": "RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/cores"
+    },
+    "windows-x86_64": {
+      "url": "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch_cores.7z",
+      "sha256": "86b871e11b9b4772ac644b40a38f2c8e9449da1f355eae7da08aa061148547b0",
+      "size": 229761684,
+      "member_dir": "RetroArch-Win64/cores"
+    },
+    "windows-arm64": {
+      "build": ["mesen"]
     }
   },
   "cores": [
@@ -22,8 +31,11 @@
         "sha256": "70efeee282d82a6e9d26aeed5466d08c632369858371dc6a4644c8dcedc2be78"
       },
       "files": {
-        "linux-x86_64": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"
-      }
+        "linux-x86_64": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442",
+        "windows-x86_64": "d0ed1140957a30d893c5eaa573f9edb2ded7515a6a8c92e08c21e02c10432793"
+      },
+      "windows_build": "1.63 5a40cd5",
+      "windows_revision": "5a40cd5514e63e691e39141d64267798357a1424"
     },
     {
       "name": "mesen",
@@ -34,7 +46,25 @@
         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
       },
       "files": {
-        "linux-x86_64": "552f8ab6ac1fd08bd555f589eb999be73a469c79ccfa929f884adb2cf3366b43"
+        "linux-x86_64": "552f8ab6ac1fd08bd555f589eb999be73a469c79ccfa929f884adb2cf3366b43",
+        "windows-x86_64": "efdc0e314cc5661efdb5cd1f8fad9a9289c19030c5e8f3c028d865993c071551",
+        "windows-arm64": "fd9e57333ec3860192b2d8626a6b37e4a7f77ad7dee2b8746128a8dd24cfe9b5"
+      },
+      "windows_build": "0.9.9",
+      "windows_revision": "791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+      "windows_source": {
+        "url": "https://codeload.github.com/libretro/Mesen/zip/791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "sha256": "574c5bd2c67bc5cef37073961aea81866e5ece8a42785034f5012e2769695a39",
+        "member_dir": "Mesen-791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "toolchain": {
+          "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip",
+          "sha256": "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35",
+          "member_dir": "llvm-mingw-20260616-ucrt-x86_64",
+          "license": {
+            "member": "LICENSE.TXT",
+            "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+          }
+        }
       }
     },
     {
@@ -46,8 +76,11 @@
         "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
       },
       "files": {
-        "linux-x86_64": "f1a53e310502a14fe9945388d5c9aa2dd832ee26b3f5e0ce460cf551096c2c1d"
-      }
+        "linux-x86_64": "f1a53e310502a14fe9945388d5c9aa2dd832ee26b3f5e0ce460cf551096c2c1d",
+        "windows-x86_64": "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df2364a7a1bd41abd"
+      },
+      "windows_build": "v0.5.0-netlink 6924c76",
+      "windows_revision": "6924c76ba03dadddc6e97fa3660f3d3bc08faa94"
     },
     {
       "name": "mgba",
@@ -58,8 +91,11 @@
         "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
       },
       "files": {
-        "linux-x86_64": "564c32a7214fe52f7d3b7ead5fbe70a7e45b5ccb3b52da2c07bc1b6149de75a5"
-      }
+        "linux-x86_64": "564c32a7214fe52f7d3b7ead5fbe70a7e45b5ccb3b52da2c07bc1b6149de75a5",
+        "windows-x86_64": "0209adf404a8e0525f66a5dbc9cbc62be2733ce48d0a113a25b94df91118e8eb"
+      },
+      "windows_build": "0.11-dev c758314",
+      "windows_revision": "c758314a639aa0066e7b65a8341448181b73c804"
     },
     {
       "name": "swanstation",
@@ -70,8 +106,11 @@
         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
       },
       "files": {
-        "linux-x86_64": "cf6d2cba01111f90e10652189bbb67bb429a0a6d35d2bd20cfb652ee75d3c173"
-      }
+        "linux-x86_64": "cf6d2cba01111f90e10652189bbb67bb429a0a6d35d2bd20cfb652ee75d3c173",
+        "windows-x86_64": "25b16255af154058b1d28aee279788de3a601362648bb469147130bc3b553353"
+      },
+      "windows_build": "1.0.0 4d309c0",
+      "windows_revision": "4d309c05fd7bdc503d91d267bd542edb8d192b09"
     },
     {
       "name": "mupen64plus_next",
@@ -82,8 +121,11 @@
         "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
       },
       "files": {
-        "linux-x86_64": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9"
-      }
+        "linux-x86_64": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9",
+        "windows-x86_64": "bd9146900abe380878e7c054a60eaf426779438c230bf5856f99b88847d7dd30"
+      },
+      "windows_build": "2.8-Vulkan 680e033",
+      "windows_revision": "680e033fc8ed1a49df7b156d97164e0050ee13bc"
     },
     {
       "name": "melondsds",
@@ -94,7 +136,21 @@
         "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
       },
       "files": {
-        "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8"
+        "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8",
+        "windows-x86_64": "2e86f4c737daca67600a4373424be4b3e6db10b59cd79315109f443031fe123b"
+      },
+      "windows_build": "1.2.0",
+      "windows_revision": "33c48260402865ef77667487528efd5ca7ce1233",
+      "windows_archive": {
+        "url": "https://github.com/JesseTG/melonds-ds/releases/download/v1.2.0/melondsds_libretro-win32-x86_64-Release.zip",
+        "sha256": "b19ddc37b9ea96f643b87651ec99f2fd5b63ddba0c75a77acc316dce0bfa207b",
+        "size": 2675221,
+        "member_dir": "melondsds_libretro-win32-x86_64-Release/cores",
+        "release_tag": "v1.2.0",
+        "license": {
+          "member": "melondsds-LICENSE.txt",
+          "sha256": "3ff2af7787e042a470a11b245c8d970e053a8d8ca818d2592300fdcc823a946a"
+        }
       }
     },
     {
@@ -106,8 +162,11 @@
         "sha256": "0a2318b0d9f8ad4cb0c34f8072231417673bcc775746e660cd418b83a9d17600"
       },
       "files": {
-        "linux-x86_64": "07c104765dcfe1f588d637c0fda1ab3987f86b94835d43b6506b0236948310b1"
-      }
+        "linux-x86_64": "07c104765dcfe1f588d637c0fda1ab3987f86b94835d43b6506b0236948310b1",
+        "windows-x86_64": "15728f5192f36e81dd8cd4908d65deecd3a72309a926cc57bdf5e19d9630566c"
+      },
+      "windows_build": "v1.7.4 46a5521",
+      "windows_revision": "46a55214d0dab654e5a525ae0c54921ca9716872"
     },
     {
       "name": "picodrive",
@@ -118,8 +177,11 @@
         "sha256": "a36c54a119673c1b40233f55ff23c39042f35c3e798ce78aafba5d6bd9c19de4"
       },
       "files": {
-        "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa"
-      }
+        "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa",
+        "windows-x86_64": "f692b658aa5c736f173eab93170678458070ba01b8c71249154f4d7487c59b2b"
+      },
+      "windows_build": "2.05-046e5ff",
+      "windows_revision": "046e5ff91eb4bfa728e51e01304ff73cf6b4ee96"
     }
   ]
 }

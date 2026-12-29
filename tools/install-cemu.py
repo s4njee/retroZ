@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import sys
 import tempfile
 import urllib.error
@@ -73,17 +74,42 @@ def unpack(archive, name):
 def install(core, name, destination, stamp):
     destination.mkdir(parents=True, exist_ok=True)
     path = destination / name
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError(f"not replacing unexpected filesystem entry {path}")
-    # A new file rather than new contents: macOS stops programs whose signed file changed in place.
-    with tempfile.TemporaryDirectory(prefix=".cemu-install-", dir=destination) as scratch:
-        staged = Path(scratch) / name
-        staged.write_bytes(core)
-        staged.chmod(0o755)
-        note = Path(scratch) / STAMP
-        note.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
-        staged.replace(path)
-        note.replace(destination / STAMP)
+    receipt = destination / STAMP
+    with (destination / ".cemu-install.lock").open("a+b") as lock:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError(f"another Cemu installation is using {destination}") from error
+        for target in (path, receipt):
+            if target.is_symlink() or (target.exists() and not target.is_file()):
+                raise ValueError(f"not replacing unexpected filesystem entry {target}")
+        # Install the receipt first. A locked receipt must leave the old core in place.
+        # Use file replacement so macOS does not see a signed file change in place.
+        with tempfile.TemporaryDirectory(prefix=".cemu-install-", dir=destination) as scratch:
+            stage = Path(scratch)
+            staged = stage / name
+            staged.write_bytes(core)
+            staged.chmod(0o755)
+            note = stage / STAMP
+            note.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+            previous = stage / "previous.json"
+            if receipt.is_file():
+                shutil.copy2(receipt, previous)
+            note.replace(receipt)
+            try:
+                staged.replace(path)
+            except OSError:
+                if previous.is_file():
+                    previous.replace(receipt)
+                else:
+                    receipt.unlink()
+                raise
     return path
 
 

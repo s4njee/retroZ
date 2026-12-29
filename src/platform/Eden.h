@@ -15,7 +15,8 @@ struct EdenExecutable {
 };
 
 // A configured path is authoritative. On macOS it can also name Eden's app bundle.
-EdenExecutable findEden(const std::filesystem::path& configured, const std::filesystem::path& home,
+// userRoot is the home folder on Unix and LocalAppData on Windows.
+EdenExecutable findEden(const std::filesystem::path& configured, const std::filesystem::path& userRoot,
                         std::string_view searchPath,
                         const std::filesystem::path& systemApplications = "/Applications");
 

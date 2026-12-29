@@ -26,6 +26,8 @@
 
 namespace retroz::library::ui {
 
+constexpr float kSidebarMinWidth = 720;
+
 // A game in the library, with everything known about it.
 struct Item {
     std::filesystem::path path;
@@ -54,6 +56,7 @@ struct Actions {
     std::function<void()> scan;
     std::function<void()> openGame; // asks which
     std::function<void()> classicMenus;
+    std::function<void()> showDataFolder;
     // For pictures and videos (library/Scraper.h). The view asks whether Skyscraper is there
     // whenever that matters; the answer is setScraper().
     std::function<void()> checkScraper;
@@ -165,6 +168,8 @@ public:
     bool pauseMenu() const { return pauseMenu_; }
     void ask(Prompt prompt);
     bool asking() const { return prompt_.has_value(); }
+    bool asking(std::string_view title) const { return prompt_ && prompt_->title == title; }
+    void dismissPrompt();
     bool modal() const; // a dialog or menu is open
     std::string_view screenName() const;
 
@@ -221,6 +226,7 @@ public:
         VideosFor,
         VideoSound,
         CloseSettings,
+        DataFolder,
         PromptButton,
         GetMedia, // opens the dialog of the next ones
         GetConsole,

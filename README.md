@@ -20,7 +20,7 @@ retroZ is a new C++20 program that reproduces the ZSNES 1.51 GUI pixel for pixel
 
 > **New** — retroZ opens with a library: your games by console, with the pictures and videos [Skyscraper](https://github.com/Gemba/skyscraper) finds. Its *Classic menus* are the ZSNES GUI described here, and `[gui] frontend=zsnes` in `retroz.cfg` starts with it as before.
 
-> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. CI builds a Linux AppImage. Windows and macOS packages are next. See the [roadmap](#roadmap).
+> **Status** — NES, SNES, Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS are fully playable, with savestates, rewind, cheats, fast-forward, video filters and the whole ZSNES GUI. The DS touchscreen works with the mouse. Genesis / Mega Drive, Master System, Game Gear, Sega CD and 32X also support savestates, rewind and cheats. PlayStation and Nintendo 64 run in their own OpenGL context with BIOS checks, disc swapping, analog sticks and rumble. Verification with their real cores is pending. The Package workflow targets Linux AppImage, macOS app and Windows x64 ZIP builds. [Windows setup](README-WINDOWS.md) · [Roadmap](#roadmap)
 
 ## Contents
 
@@ -121,6 +121,9 @@ Systems that share a file type are told apart by the disc itself, inside a `.chd
 
 Extract GameCube, Wii, Wii U and PSP games before opening them. Keep the track files beside a Sega CD or PlayStation cue sheet. BIOS files go in the BIOS folder (CONFIG → PATHS, by default `system/` in the data folder). CONFIG → BIOS shows which files were found and whether their checksums match.
 
+PlayStation and Nintendo 64 are preview systems on Windows while real-game graphics, input,
+save and resume checks are pending. [Windows verification backlog](backlog-windows.md#w7--qualify-and-support-a-release)
+
 ### Bundled cores and licenses
 
 The AppImage's cores are the unmodified Linux x86_64 builds from the [libretro buildbot stable 1.22.2 archive](https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/). [`cores.lock.json`](cores.lock.json) pins the archive, every core and every license file by SHA-256, and [`tools/fetch-cores.py`](tools/fetch-cores.py) downloads and verifies them. The macOS app has the same cores from libretro's nightly builds, since there are no stable ones for Apple Silicon; `Contents/Resources/core-licenses/CORES.md` in the app names the builds it has.
@@ -189,7 +192,8 @@ On an Intel Mac, [build from source](#building-from-source).
 
 ### Windows
 
-A package is planned (a portable `.zip`, see [M8](plan.md)). Until then, [build from source](#building-from-source) and put cores in the `cores/` folder next to `retroz.exe`, or in the data folder. Cores for every platform are on the [libretro buildbot](https://buildbot.libretro.com/stable/).
+Windows x64 builds can be staged as a ZIP with pinned libretro cores. The Windows guide
+covers building from source, packaging, and opening a game. [Windows guide](README-WINDOWS.md)
 
 ## Getting started
 
@@ -469,7 +473,8 @@ C++23 compiler, and says what's missing. It then installs the core and Dolphin's
 your retroZ core folder. Run it again after a `git pull` that moves the pin. `--check` says
 whether the installed core matches the checkout, and `--uninstall` removes it.
 
-GameCube and Wii games are drawn with OpenGL or, on macOS, with Vulkan. **On a Mac, install
+GameCube and Wii games support OpenGL and Vulkan. On supported Windows drivers,
+select **VULKAN** in CONFIG → VIDEO → 3D. **On a Mac, install
 MoltenVK** (`brew install molten-vk`): retroZ then uses Vulkan by itself. Metroid Prime is too
 slow with OpenGL there. **CONFIG → VIDEO → 3D** lists Dolphin's video settings:
 
@@ -481,9 +486,11 @@ slow with OpenGL there. **CONFIG → VIDEO → 3D** lists Dolphin's video settin
 
 Every other option of the core is in CONFIG → CORE OPTS.
 
-The installer and homebrew smoke tests have been verified on Linux and Apple Silicon macOS.
-Windows and Intel Macs are still unverified ([plan](docs/dolphin-plan.md), E12.3). To move
-the pin to another Dolphin release, see
+The installer and homebrew smoke tests have been verified on Linux, Windows x64
+and Apple Silicon macOS. Intel Mac verification is tracked in
+[the Dolphin plan](docs/dolphin-plan.md#e123-installing-the-core-from-a-checkout-l).
+For Windows setup see the [Windows guide](README-WINDOWS.md#gamecube-and-wii-with-dolphin).
+To move the pin to another Dolphin release, see
 [cores/dolphin/UPDATING.md](cores/dolphin/UPDATING.md).
 
 ### Wii U with Cemu
@@ -491,7 +498,8 @@ the pin to another Dolphin release, see
 [Cemu](https://cemu.info)'s [libretro core](https://github.com/WizzardSK/cemu-libretro) runs Wii U
 games inside retroZ. It is new and changes often: libretro builds it every night and keeps only
 the latest build, so there is no version to pin. The installer fetches that build; run it again to
-update. It works on macOS; on Linux and Windows retroZ hasn't been tried with it.
+update. The core has run the homebrew smoke test on macOS and Windows x64.
+Linux and commercial-game checks remain open.
 
 ```bash
 python3 tools/install-cemu.py
@@ -502,6 +510,8 @@ On macOS the core also needs MoltenVK and libusb:
 ```bash
 brew install molten-vk libusb
 ```
+
+On Windows, use the OpenGL path in the [Cemu setup and removal instructions](README-WINDOWS.md#wii-u-with-cemu).
 
 Open one of these from **Load Game**:
 
@@ -529,21 +539,24 @@ python3 tools/install-ppsspp.py
 Open a PSP game from **Load Game**. It runs inside retroZ and needs no PSP BIOS.
 See [PPSSPP setup and verification](docs/ppsspp.md) for build dependencies, saves and the smoke test.
 
-### Eden on Linux and Apple Silicon macOS
+### Eden on Windows, Linux and Apple Silicon macOS
 
 [Eden](https://git.eden-emu.dev/eden-emu/eden) is a standalone Nintendo Switch emulator.
 Unlike Dolphin, it is not a libretro core. retroZ launches it in a separate window. Its source
 is an optional top-level git submodule at `eden/` and is not bundled with retroZ.
 
-Install [Eden's build dependencies](https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/Deps.md),
-then run this from your retroZ checkout:
+On Windows x64, the installer verifies and extracts an official Eden release for
+the current user. [Windows Eden instructions](README-WINDOWS.md#switch-homebrew-with-eden)
+
+On Linux and Apple Silicon macOS, install the build dependencies, then run this
+from your retroZ checkout. [Eden build dependencies](https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/Deps.md)
 
 ```bash
 python3 tools/install-eden.py
 retroz /path/to/game.nro
 ```
 
-The installer fetches the revision pinned by this checkout and builds it under `build/eden/`.
+On Linux and macOS the installer builds the pinned source revision under `build/eden/`.
 It installs under `~/.local` on Linux and as `~/Applications/eden.app` on macOS, without
 `sudo`. For the Mac build, use native Apple Silicon Python, Xcode's macOS SDK, and Homebrew
 LLVM and Qt Charts. Use `--install-to DIR` to choose another location, `--build-dir DIR` to
@@ -552,9 +565,10 @@ the submodule without building it. Run the installer again after a `git pull` th
 the Eden pin. A normal retroZ build does not fetch or build Eden.
 
 Open an `.xci`, `.nsp` or `.nro` from LOAD GAME, recent games, drag and drop, or the command
-line. retroZ looks for `~/.local/bin/eden` on Linux and `eden.app` in your Applications folder
-on macOS. See [Eden configuration](docs/config.md#eden) for the full search order and custom
-paths. Close Eden to return to retroZ. If
+line. retroZ searches the default installation folder for your platform and accepts
+a custom path. [Eden configuration](docs/config.md#eden)
+
+Close Eden to return to retroZ. If
 you had a libretro game loaded, it is still there, paused. Unzip archives before opening
 their contents. retroZ's overlay, filters, input bindings, savestates, and headless tools
 don't apply to Eden.

@@ -108,24 +108,193 @@ the cores and tries cheats on them. It builds the shader runtime with Rust
   ([plan](../plan.md), E8.3).
 - **Dolphin, PPSSPP and Cemu** aren't in it. Their installers put them in the player's data folder.
 
+## Windows core updates
+
+The Windows development package uses the default Libretro archive in
+[`cores.lock.json`](../cores.lock.json) and any per-core `windows_archive` overrides.
+An override records the upstream release tag, full source commit, ZIP hash, member
+directory, DLL hash and the hash of the notices shipped with that binary. The
+packager copies those notices from the verified ZIP. It builds Mesen from the pinned
+source archive using the pinned x64 LLVM-MinGW toolchain. The installer checks the built
+DLL against the lock and includes the Mesen and toolchain notices. Linux and macOS use
+their own core entries and license files.
+
+Use `python tools/fetch-cores.py --platform windows-x86_64 --print-hashes` to
+inspect the selected DLL hashes after changing an archive or the Mesen build.
+Rebuild from an x64 Windows host with CMake and Ninja, then run the extracted Windows
+smoke test to verify the inventory and exercise the selected cores.
+
+## Build the optional Windows installer
+
+Build the installer from the final tagged Windows x64 ZIP and its adjacent
+`.sha256` file. Use Inno Setup with the command-line compiler `ISCC.exe`. The
+installer was built with Inno Setup 6.7.4. Pass `-Compiler` if `ISCC.exe` is
+outside `PATH`. [Inno Setup downloads](https://jrsoftware.org/inno-setup/downloads)
+
+```powershell
+.\packaging\windows\build-installer.ps1 `
+    -Archive .\out\windows\retroZ-0.1.0-rc.1-windows-x64.zip
+```
+
+The command verifies the ZIP checksum and executable version, then writes the
+setup executable and its SHA-256 checksum. Setup keeps the ZIP's application
+files and uses `%LOCALAPPDATA%\Programs\retroZ` by default. Its optional
+**Open with** task registers a per-user handler for common cartridge extensions.
+[Windows Open with registration](https://learn.microsoft.com/en-us/windows/win32/shell/how-to-include-an-application-on-the-open-with-dialog-box)
+
+Qualify setup from a standard account. Verify the Start menu shortcut, a
+cartridge opened from **Open with** after opting in, and an in-place upgrade
+with an existing profile and an existing default app. Uninstall from **Installed
+apps** and check the profile and other file handlers. Keep the tagged ZIP in the
+release for players who prefer extracting it or using portable mode. The local
+installer build does not publish release assets.
+
 ## CI and releases
 
 `.github/workflows/package.yml`:
 
 1. **Linux AppImage**: builds and tests as above, and uploads the AppImage and its `.sha256`
-   as the `appimage` artifact.
+   as `appimage-<attempt>`.
 2. **Run on …**: runs the smoke test on Ubuntu 24.04, Debian 12, Fedora and Arch containers
    with Xvfb and Mesa.
 3. **macOS app**: builds and tests as above on an Apple Silicon runner, and uploads the `.zip` and
-   its `.sha256` as the `macos-app` artifact.
-4. **Publish** (pushes only, once all of these pass):
+   its `.sha256` as `macos-app-<attempt>`.
+4. **Windows x64 ZIP** builds the package, with symbols, CTest logs, its JUnit report and
+   available screenshots in separate artifacts. Stable tags use a dedicated signing job before
+   uploading the final ZIP and checksum as `windows-x64-<attempt>`. Other builds upload it
+   directly from the build job.
+   The Windows smoke job downloads the ZIP, verifies its digest and runs from an extracted
+   folder with isolated player data. Both jobs use a [pinned Mesa llvmpipe driver](https://github.com/pal1000/mesa-dist-win/releases/tag/26.2.8)
+   for windowed OpenGL and shader checks on the runner. The driver stays outside the
+   archive. The tagged ZIP omits libretro cores and the video runtime. Its smoke job
+   verifies the contents before testing with pinned cores installed into isolated player data.
+   The summary groups passed, skipped, unavailable and failed checks.
+   `candidate.log` records the archive, digest, app version and run outcome. The same
+   `windows-x64-smoke-logs-<attempt>` artifact includes `package-artifact.txt`, which
+   names the exact ZIP artifact downloaded by that smoke job.
+5. **Publish** runs on pushes after the package checks pass.
    - on `main`, replaces the files of the `continuous` prerelease, so the latest development
      build is always at
      `https://github.com/s4njee/retroZ/releases/download/continuous/retroZ-continuous-x86_64.AppImage`
-     and `retroZ-continuous-macos-arm64.zip` beside it;
-   - on a `vX.Y.Z` tag, creates the release `retroZ X.Y.Z` with generated notes.
+     and `retroZ-continuous-macos-arm64.zip` beside it. If `RETROZ_PUBLISH_WINDOWS` is `true`,
+     the publishing job matches the ZIP to its completed smoke receipt, uploads the ZIP and
+     checksum, then verifies the downloaded release assets. A retry of an older commit skips
+     the upload when `main` has moved on.
+   - on a `vX.Y.Z` or `vX.Y.Z-rc.N` tag, creates the release with generated notes and the Linux
+     and macOS assets. A retry accepts an existing published release with the expected
+     Linux and macOS files. The Windows ZIP stays in the tagged Package run for qualification.
 
-Pull requests run steps 1 to 3 only.
+Pull requests build and test all three platforms and upload the artifacts for inspection.
+Artifact names end in the attempt that produced them, so a rerun keeps the previous
+artifacts available. A job that reruns on its own consumes artifact names from the jobs
+that produced its inputs. [GitHub documentation on rerunning jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+To test portable relocation on a second Windows volume, pass `--windowed --relocate-to E:\`
+to [the Windows smoke test](../packaging/windows/smoke-test.py). It moves the test install
+into a temporary folder under that path and removes the folder after verification.
+
+To reproduce the software OpenGL run on a Windows desktop, build the ZIP with
+`-ShaderRuntime`, then load the pinned driver for the smoke test.
+
+```powershell
+$driver = .\packaging\windows\software-gl.ps1
+python .\packaging\windows\smoke-test.py out\windows\retroZ-windows-x64.zip `
+    --software-gl $driver --logs out\windows-smoke
+```
+
+### Qualify and publish a tagged Windows candidate
+
+To build a tagged Windows candidate locally, pass the tag to the packager.
+
+```powershell
+.\packaging\windows\package.ps1 -ReleaseTag v0.1.0-rc.1
+```
+
+The tag's numeric version must match the CMake project version. The ZIP name, About
+box, `--version`, and both executables' Windows version properties carry the full
+version, including any release candidate suffix. Pass the built `librashader.dll` with
+`-ShaderRuntime` for release qualification. The ZIP contains still-image library support.
+To reproduce the tagged smoke run, install the pinned test cores outside the ZIP.
+
+```powershell
+$testBundle = 'out/windows-test-cores'
+python tools/fetch-cores.py --platform windows-x86_64 `
+    --out "$testBundle/cores" --licenses "$testBundle/licenses/cores"
+python packaging/windows/smoke-test.py out/windows/retroZ-0.1.0-rc.1-windows-x64.zip `
+    --test-core-bundle $testBundle --windowed --check-default-profile --logs out/windows-smoke
+```
+
+The smoke receipt verifies the checksum, core-free package layout, core installation
+diagnostic, version, generated games, windowed OpenGL, bundled shader, shader fallback,
+library stills, portable relocation and default-profile comparison.
+The offline qualification runs cover the physical hardware and controls for that ZIP.
+
+For stable tags, configure the GitHub Actions `windows-release` environment for protected
+release tags and apply the repository's release approval rules. Add `WINDOWS_SIGNING_PFX`
+as the base64-encoded trusted Windows code-signing PFX and `WINDOWS_SIGNING_PASSWORD`
+as its password in that environment. The signing job applies timestamped Authenticode
+signatures to `retroz.exe` and `retroZ Launcher.exe` before packing the final ZIP. The
+smoke test checks both extracted signatures, and promotion requires that check to pass on
+the exact ZIP. Use the `windows-x64-<attempt>` artifact named in the passing smoke job's
+summary for qualification. [GitHub environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) · [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
+
+To rebuild a stable candidate for an existing tag, dispatch **Package** with
+`gh workflow run package.yml --ref v0.1.0`, substituting the release tag.
+The run uses the same signing environment and tests the signed ZIP. Use the new
+Package run ID and ZIP checksum when qualifying the rebuilt candidate.
+[GitHub CLI workflow dispatch](https://cli.github.com/manual/gh_workflow_run)
+
+1. Copy the ZIP and checksum from the successful tagged Package run to a clean Windows
+   10 x64 system and a clean Windows 11 x64 system. Copy [the qualification script](../packaging/windows/qualify.ps1)
+   and the same local 2048 ROM to both machines. Supply the separate x64 Mesen DLL from the
+   pinned test core bundle. Match its SHA-256 to the `Mesen SHA-256` line in `candidate.log`.
+   Note the Package run ID and full build commit.
+2. Sign in as a standard user and disconnect the network. In Windows PowerShell, run the
+   script with the candidate details, active display refresh rate and your Xbox controller model.
+   Use a distinct output file for each machine. The script verifies the ZIP, extracts it,
+   runs the command-line game and prompts for the Explorer, keyboard, controller and save checks.
+   Follow the [Windows release checklist](../backlog-windows.md#record-for-each-release-candidate).
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\qualify.ps1 `
+       -Archive .\retroZ-0.1.0-rc.1-windows-x64.zip -Game .\2048.nes `
+       -MesenCore .\mesen_libretro.dll `
+       -PackageRun $packageRun -SourceCommit $packageCommit -RefreshHz 60 `
+       -Controller 'USB Xbox Wireless Controller' -OutputFile .\windows-10.json
+   ```
+
+   Use the script copied from a trusted checkout. The execution policy applies to this
+   PowerShell session. [Microsoft PowerShell command-line reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_powershell_exe?view=powershell-5.1)
+
+   For the upgrade check, copy data made by the previous Windows release into a test folder
+   and launch the candidate with `--data-dir` pointing there. Verify that it can reopen the save.
+   If no previous Windows release is available, record that reason in the script.
+3. Combine the records in a JSON array. Once the bundle is cleared to distribute, set the
+   repository variable `RETROZ_PUBLISH_WINDOWS` to `true`. Run **Publish qualified Windows ZIP**
+   from the default branch with the tag, Package run ID, verified ZIP digest and JSON array.
+
+   ```powershell
+   $records = @('windows-10.json', 'windows-11.json') | ForEach-Object {
+       Get-Content -LiteralPath $_ -Raw | ConvertFrom-Json
+   }
+   ConvertTo-Json -InputObject @($records) -Depth 6 -Compress
+   ```
+
+   The workflow checks the required results for both machines against the tag, build commit,
+   Package run, ZIP digest and Mesen DLL digest from the latest execution of the smoke job.
+   It downloads the ZIP named by that execution, which may come from an earlier attempt.
+   If a rerun changes the ZIP digest, qualify those new bytes before promotion. It uploads
+   the verified ZIP and checksum, then downloads them again for verification. It retains the offline
+   records as a qualification artifact. Keep the `windows-x64-symbols-<attempt>` artifact
+   named in the smoke job summary with the test record for crash diagnosis.
+
+If a Windows asset already exists, the workflow checks its bytes and can finish an interrupted
+upload of its companion file. A different asset requires review before it can be replaced.
+The release policy fixture runs without GitHub credentials on a machine with Bash and jq.
+
+```bash
+python3 tests/windows_publish_release.py
+```
 
 ## Videos (`retroz-video`)
 
@@ -161,6 +330,39 @@ change, so `cores.lock.json` can't pin one. `tools/install-cemu.py` fetches the 
 writes its SHA-256 and date to `cemu_libretro.json` beside it. On macOS it needs MoltenVK and
 libusb, from the app's `Frameworks` folder or from Homebrew.
 
+To build the unencrypted smoke fixture, use a shell with the devkitPro Wii U
+toolchain on Linux or WSL. Run these commands from the checkout.
+[Wii U toolchain and SDK](https://github.com/devkitPro/wut)
+
+```bash
+export DEVKITPRO=/opt/devkitpro
+mkdir -p out/wiiu-fixture
+"$DEVKITPRO/devkitPPC/bin/powerpc-eabi-gcc" -DESPRESSO -mcpu=750 -meabi -mhard-float -O2 \
+    -ffunction-sections -fdata-sections -I"$DEVKITPRO/wut/include" \
+    -specs="$DEVKITPRO/wut/share/wut.specs" tests/data/wiiu-frame-probe.c \
+    -L"$DEVKITPRO/wut/lib" -lwut -o out/wiiu-fixture/frame-probe.elf
+"$DEVKITPRO/tools/bin/elf2rpl" out/wiiu-fixture/frame-probe.elf out/wiiu-fixture/frame-probe.rpx
+```
+
+On a Windows desktop, install Cemu into an isolated profile and run the
+fixture with a Windows build. Verify the TV output alternates between green
+and red, resize the window, then check that the alternating output returns.
+
+```powershell
+python .\tools\install-cemu.py --install-to .\out\wiiu-fixture\profile\cores
+.\build\windows-release\retroz.exe --verbose --data-dir .\out\wiiu-fixture\profile `
+    --frames 360 --hash .\out\wiiu-fixture\frame-probe.rpx
+```
+
+For the resize check, omit `--frames 360 --hash` and close retroZ after checking
+both colors.
+
+After closing retroZ, move the Cemu DLL and receipt out of that profile's
+`cores` folder and rerun the same command. The missing-core message should give
+the install command. Restore the two files and check that the same profile
+still loads the fixture. Check that `system\Cemu` and `saves\wiiu\Cemu` survived
+removal.
+
 ## Dolphin (GameCube and Wii)
 
 Dolphin's libretro core isn't bundled in any package yet: that waits for its licenses to be
@@ -175,13 +377,18 @@ places:
   - **On Linux:** the job also builds retroZ and runs `packaging/linux/dolphin-smoke-test.sh`
     under Xvfb. That runs a GameCube test program for 300 frames with the core's OpenGL
     renderer.
-  - **Windows and macOS CI:** the jobs are still experimental. The checkout installer has
-    been verified locally on Apple Silicon with GameCube and Wii homebrew using OpenGL.
-    Repeat the test in a desktop session with
+  - **On Windows:** the job uses x64 MSVC and Ninja. It runs
+    `packaging/windows/dolphin-smoke-test.py` with Mesa llvmpipe and uploads the two
+    boot logs. The smoke test opens GameCube and Wii homebrew for 300 frames each
+    and checks the compiled revision and mirrored Sys assets.
+    [Windows setup and local smoke commands](../README-WINDOWS.md#gamecube-and-wii-with-dolphin)
+  - **On macOS:** the checkout installer has been verified locally on Apple Silicon with
+    GameCube and Wii homebrew using OpenGL. Repeat the test in a desktop session with
     `python3 packaging/macos/dolphin-smoke-test.py ~/Applications/retroZ.app CORE_DIR`,
     where `CORE_DIR` is the directory printed by the checkout installer.
     On macOS the installer uses bundled curl's `pipe()` fallback because the macOS 27 SDK
     exposes `pipe2()` even when building for older macOS versions.
+  - The Windows and macOS CI jobs are experimental until their first hosted runs pass.
 - **The packaging container:** `build-in-container.sh` with `WITH_DOLPHIN=1` also builds the
   core with the container's GCC 13, lists the libraries it needs and runs the smoke test.
   - **Fetch first:** the container mounts the source read-only, so fetch Dolphin on the host

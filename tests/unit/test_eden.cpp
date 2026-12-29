@@ -131,3 +131,27 @@ TEST_CASE("macOS Eden lookup accepts app bundles and prefers the user's Applicat
     CHECK(result.path.empty());
     CHECK(result.error.find(platform::pathToUtf8(missing)) != std::string::npos);
 }
+
+TEST_CASE("Windows Eden lookup honors the local install and semicolon-separated PATH") {
+    if (platform::currentOs() != platform::Os::Windows) return;
+    TempDir temp;
+    const auto userRoot = temp / "Local AppData";
+    const auto installed = userRoot / "Programs/Eden/eden.exe";
+    const auto explicitPath = temp / platform::pathFromUtf8("Eden 遊び/eden.EXE");
+    const auto onPath = temp / "Other programs/eden.exe";
+    const auto script = temp / "Eden.cmd";
+    for (const auto& path : {installed, explicitPath, onPath, script}) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << "fixture";
+    }
+    const auto search = platform::pathToUtf8(temp / "missing") + ";\"" +
+                        platform::pathToUtf8(onPath.parent_path()) + "\"";
+    CHECK(platform::findEden(explicitPath, userRoot, search).path == explicitPath);
+    CHECK(platform::findEden({}, userRoot, search).path == installed);
+    fs::remove(installed);
+    CHECK(platform::findEden({}, userRoot, search).path == onPath);
+    CHECK(platform::findEden(script, userRoot, search).path.empty());
+    fs::remove(onPath);
+    CHECK(platform::findEden({}, userRoot, search).error.find("python tools/install-eden.py") !=
+          std::string::npos);
+}

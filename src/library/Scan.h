@@ -5,16 +5,15 @@
 // that is still in the cloud, since that would download it.
 #pragma once
 
+#include "library/FileWork.h"
 #include "library/Library.h"
 #include "platform/Platform.h"
 
 #include <atomic>
 #include <filesystem>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace retroz::library {
@@ -44,8 +43,7 @@ struct ScanResult {
     bool cancelled = false;                         // `index` is incomplete: don't use it
 };
 
-struct ScanProgress {
-    std::atomic<bool> cancel = false;
+struct ScanProgress : FileProgress {
     std::atomic<std::size_t> found = 0;
 };
 
@@ -55,26 +53,21 @@ ScanResult scan(const ScanRequest& request, ScanProgress& progress);
 // front ends call it ("gc"), or a long one like "Nintendo - GameCube". Empty for any other folder.
 std::string consoleForFolder(std::string_view name);
 
-// Runs one scan at a time on its own thread.
+// Runs the latest scan off the window thread.
 class Scanner {
 public:
-    Scanner() = default;
-    ~Scanner() { stop(); }
-    Scanner(const Scanner&) = delete;
-    Scanner& operator=(const Scanner&) = delete;
-
-    void start(ScanRequest request); // stops a scan that is still going first
-    void stop();                     // waits for the thread, and drops its result
-    bool running() const { return thread_.joinable(); }
-    std::size_t found() const { return progress_ ? progress_->found.load() : 0; }
+    void start(ScanRequest request);
+    void cancel() { work_.cancel(); }
+    bool running() const { return work_.running(); }
+    std::size_t found() const {
+        const auto* progress = work_.progress();
+        return progress ? progress->found.load() : 0;
+    }
     // The finished scan, once; nullopt while it is going or when there is none.
-    std::optional<ScanResult> poll();
+    std::optional<ScanResult> poll() { return work_.poll(); }
 
 private:
-    std::unique_ptr<ScanProgress> progress_;
-    std::atomic<bool> done_ = false;
-    ScanResult result_; // the thread's until done_
-    std::thread thread_;
+    FileWork<ScanResult, ScanProgress> work_;
 };
 
 } // namespace retroz::library

@@ -10,6 +10,7 @@
 #include "video/ShaderPreset.h"
 
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
 
 #include <doctest.h>
 #include <glad/gl.h>
@@ -54,6 +55,34 @@ TEST_CASE("a GL core renders into retroZ's framebuffer, the right way up") {
     CHECK(frame.at(319, 119) == kGreen);
     CHECK(frame.at(319, 120) == kRed);
     CHECK(glGetError() == GL_NO_ERROR); // retroZ's own context is current and clean
+}
+
+TEST_CASE("a GL core presents successive shared frames") {
+    HwGame g;
+    SUBCASE("core profile") {}
+    SUBCASE("compatibility profile") {
+        if (!g.hw.supports(RETRO_HW_CONTEXT_OPENGL, 0, 0)) return;
+        REQUIRE(retroz::file::writeAtomic(g.rom, retroz::test::bytes("compat")).empty());
+    }
+    REQUIRE(g.session.load(RETROZ_GLCORE_PATH, g.rom).empty());
+    auto* window = retroz::test::gGlWindow;
+    int width = 0, height = 0;
+    REQUIRE(SDL_GetWindowSizeInPixels(window, &width, &height));
+    video::Presenter presenter;
+    for (int i = 0; i < 4; ++i) {
+        g.session.runFrame();
+        REQUIRE(g.session.takeFrameUpdated());
+        const auto texture = g.hw.texture();
+        REQUIRE(texture.id != 0);
+        presenter.draw(width, height, {0, 0, width, height}, texture, false);
+        REQUIRE(SDL_GL_SwapWindow(window));
+    }
+    const auto& frame = g.session.frame();
+    REQUIRE(frame.width == 320);
+    REQUIRE(frame.height == 240);
+    CHECK(frame.at(10, 10) == kGreen);
+    CHECK(frame.at(10, 230) == kRed);
+    CHECK(glGetError() == GL_NO_ERROR);
 }
 
 TEST_CASE("a GL core's frame turns with SET_ROTATION, as a software one does") {
@@ -154,7 +183,7 @@ struct NoVulkanHost final : emu::HwRenderHost {
 
 } // namespace
 
-TEST_CASE("a core that can draw with either gets Vulkan by default, and OpenGL without it") {
+TEST_CASE("a core that can draw with either honors the renderer choice") {
     HwGame g;
     NoVulkanHost without(g.hw, false);
     g.session.setHwRenderHost(&without);
@@ -168,6 +197,12 @@ TEST_CASE("a core that can draw with either gets Vulkan by default, and OpenGL w
 
     NoVulkanHost failing(g.hw, true);
     g.session.setHwRenderHost(&failing);
+    if (retroz::platform::currentOs() == retroz::platform::Os::Windows) {
+        REQUIRE(g.session.load(RETROZ_PREFERREDCORE_PATH, g.rom).empty());
+        CHECK(failing.tries == 0);
+        g.session.unload();
+    }
+    g.session.setOptionOverride("retroz_renderer", "vulkan");
     const auto error = g.session.load(RETROZ_PREFERREDCORE_PATH, g.rom);
     CHECK(failing.tries == 1);
     CHECK(error.find("could not start Vulkan") != std::string::npos);
@@ -257,16 +292,37 @@ TEST_CASE("a Vulkan core's frame turns with SET_ROTATION") {
 TEST_CASE("a Vulkan core's picture can change size while it runs") {
     VulkanGame g;
     if (!g.start()) return;
-    g.session.runFrame();
-    CHECK(g.session.frame().width == 320);
+    // Fill the ring so a resize also replaces textures that OpenGL already used.
+    for (unsigned i = 0; i < 6; ++i) {
+        g.session.runFrame();
+        REQUIRE(g.session.frame().width == 320);
+    }
+    struct WindowSize {
+        SDL_Window* window;
+        int width = 0, height = 0;
+        ~WindowSize() {
+            SDL_SetWindowSize(window, width, height);
+            SDL_SyncWindow(window);
+        }
+    } window{retroz::test::gGlWindow};
+    REQUIRE(SDL_GetWindowSize(window.window, &window.width, &window.height));
+    REQUIRE(SDL_SetWindowSize(window.window, window.width + 122, window.height + 74));
+    REQUIRE(SDL_SyncWindow(window.window));
+    int resizedWidth = 0, resizedHeight = 0;
+    REQUIRE(SDL_GetWindowSize(window.window, &resizedWidth, &resizedHeight));
+    CHECK(resizedWidth == window.width + 122);
+    CHECK(resizedHeight == window.height + 74);
     g.session.reset(); // the core doubles its picture
-    g.session.runFrame();
-    CHECK(g.ram(1) == 1); // in the same context
-    const auto& frame = g.session.frame();
-    REQUIRE(frame.width == 640);
-    REQUIRE(frame.height == 480);
-    CHECK(frame.at(630, 10) == kBlue);
-    CHECK(frame.at(630, 470) == kRed);
+    for (std::uint32_t i = 7; i <= 12; ++i) {
+        g.session.runFrame();
+        CHECK(g.ram(1) == 1); // in the same context
+        const auto& frame = g.session.frame();
+        REQUIRE(frame.width == 640);
+        REQUIRE(frame.height == 480);
+        CHECK(frame.at(630, 10) == kBlue);
+        CHECK(frame.at(630, 470) == kRed);
+        CHECK(frame.at(10, 470) == (0xFF000000u | i << 16));
+    }
     // An OpenGL core loads afterwards in the same session.
     const auto gl = g.dir / "scene.rzgl";
     REQUIRE(retroz::file::writeAtomic(gl, retroz::test::bytes("gl")).empty());

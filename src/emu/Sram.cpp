@@ -14,7 +14,10 @@ void Sram::attach(void* memory, std::size_t size, std::filesystem::path file) {
     memory_ = static_cast<std::uint8_t*>(memory);
     size_ = memory ? size : 0;
     file_ = std::move(file);
-    lastSaved_.assign(memory_, memory_ + size_);
+    if (attached())
+        lastSaved_.assign(memory_, memory_ + size_);
+    else
+        lastSaved_.clear();
 }
 
 void Sram::detach() {
@@ -48,11 +51,23 @@ bool Sram::dirty() const {
 }
 
 std::string Sram::save(bool force) {
-    if (!attached() || (!force && !dirty())) return {};
-    std::vector<std::uint8_t> snapshot(memory_, memory_ + size_);
-    if (auto err = file::writeAtomic(file_, snapshot); !err.empty()) return err;
-    lastSaved_ = std::move(snapshot);
-    log::debug("Saved {}", platform::pathToUtf8(file_));
+    auto write = snapshot(force);
+    if (!write) return {};
+    if (auto err = write->write(); !err.empty()) return err;
+    recordSaved(std::move(*write));
+    return {};
+}
+
+std::optional<Sram::Snapshot> Sram::snapshot(bool force) const {
+    if (!attached() || (!force && !dirty())) return std::nullopt;
+    return Snapshot{file_, std::vector<std::uint8_t>(memory_, memory_ + size_)};
+}
+
+void Sram::recordSaved(Snapshot written) { lastSaved_ = std::move(written.bytes); }
+
+std::string Sram::Snapshot::write() const {
+    if (auto err = file::writeAtomic(file, bytes); !err.empty()) return err;
+    log::debug("Saved {}", platform::pathToUtf8(file));
     return {};
 }
 

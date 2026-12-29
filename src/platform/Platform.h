@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 // The only place in retroZ allowed to contain OS-specific code (#ifdef _WIN32 / __APPLE__ ...).
@@ -35,10 +36,21 @@ std::string_view dynamicLibraryExtension(Os os);
 // True if `path` has the OS's dynamic library extension. Case-insensitive on Windows and macOS.
 bool isDynamicLibrary(const std::filesystem::path& path, Os os);
 
+using LibrarySymbol = void (*)();
+void* openCoreLibrary(const std::filesystem::path& path, std::string& error);
+LibrarySymbol coreLibrarySymbol(void* library, const char* name);
+void closeCoreLibrary(void* library);
+
 // UTF-8 <-> path conversions. Always use these instead of constructing a path from a
 // std::string: on Windows that would interpret the bytes in the ANSI code page.
 std::filesystem::path pathFromUtf8(std::string_view utf8);
 std::string pathToUtf8(const std::filesystem::path& path);
+
+// Portable profiles store paths inside the install relative to its root.
+std::filesystem::path portableStoredPath(const std::filesystem::path& path,
+                                         const std::filesystem::path& root);
+std::filesystem::path resolvePortablePath(const std::filesystem::path& path,
+                                          const std::filesystem::path& root);
 
 // Directories searched for libretro cores, highest priority first, without duplicates.
 //   1. <userDataDir>/cores          cores the user installed
@@ -57,6 +69,11 @@ std::filesystem::path userDataDir();
 
 // Directory containing the executable (macOS bundle: Contents/Resources).
 std::filesystem::path executableDir();
+
+// Selected by portable.txt beside the Windows executable.
+std::optional<std::filesystem::path> portableDataDir();
+
+bool openWindowsFolder(const std::filesystem::path& path);
 
 std::vector<std::filesystem::path> coreSearchPaths();
 
@@ -95,6 +112,9 @@ struct FileInfo {
     bool local = true;
 };
 std::optional<FileInfo> fileInfo(const std::filesystem::path& path);
+
+// Queues a best-effort request to cancel a worker's pending Windows file I/O.
+void cancelFileIo(std::thread& thread);
 
 // While one exists, a read by this thread that would download a file from iCloud Drive (or
 // another macOS file provider) fails instead. Does nothing on other systems.

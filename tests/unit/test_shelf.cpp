@@ -39,6 +39,29 @@ constexpr std::string_view kList = "<gameList><game><path>./Kite.sfc</path><name
 
 } // namespace
 
+TEST_CASE("a portable shelf keeps its cached game paths after relocation") {
+    const TempDir dir;
+    const auto oldRoot = dir / "old";
+    const auto newRoot = dir / "new";
+    const auto rom = fs::path("roms/nes/Portable.nes");
+    put(oldRoot / rom);
+    const auto cache = fs::path("data/library.idx");
+    library::History history{fs::path{}};
+    std::vector<std::string> folders;
+    {
+        library::Shelf shelf(folders, history, oldRoot / cache, {}, {}, oldRoot);
+        REQUIRE(shelf.add(oldRoot / "roms"));
+        auto poll = [&] { shelf.poll(); };
+        REQUIRE(wait(poll, [&] { return fs::is_regular_file(oldRoot / cache); }));
+    }
+
+    fs::rename(oldRoot, newRoot);
+    folders = {retroz::platform::pathToUtf8(newRoot / "roms")};
+    library::Shelf shelf(folders, history, newRoot / cache, {}, {}, newRoot);
+    REQUIRE(shelf.index().games.size() == 1);
+    CHECK(shelf.index().pathOf(shelf.index().games.front()) == newRoot / rom);
+}
+
 TEST_CASE("the shelf finds games and their names, and remembers them") {
     const TempDir dir;
     put(dir / "roms/snes/Kite.sfc");
