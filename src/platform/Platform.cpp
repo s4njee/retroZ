@@ -126,11 +126,17 @@ void* openCoreLibrary(const fs::path& path, std::string& error) {
                                                                   : ec.message();
         return nullptr;
     }
+    // Without this, Windows holds up retroZ with a message box about a file it can't load.
+    DWORD errorMode = 0;
+    const bool quiet =
+        SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &errorMode) != 0;
     HMODULE library =
         LoadLibraryExW(absolute.c_str(), nullptr,
                        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    const DWORD code = library ? ERROR_SUCCESS : GetLastError();
+    if (quiet) SetThreadErrorMode(errorMode, nullptr);
     if (library) return library;
-    switch (const DWORD code = GetLastError()) {
+    switch (code) {
     case ERROR_MOD_NOT_FOUND:
         error = "Windows found the core file but could not find a DLL it needs. "
                 "Extract the complete package or reinstall the core's dependencies.";
