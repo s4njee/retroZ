@@ -1126,6 +1126,23 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   Mesa software OpenGL opened 2048, moved a tile, paused and resumed, restored the saved
   board with F2/F4 and exited normally. [Tagged Windows 11 run](out/windows-clean-vm/win11-tagged-qualification.log)
 
+### Offline checks of the hosted Windows ZIP
+
+- The offline x64 guests extracted the exact PR #4 ZIP as standard users into a
+  fresh path containing a space and `é`. Windows 10 LTSC build 19044 and Windows
+  11 LTSC build 26100 verified archive SHA-256
+  `6dacda60fbcb349398b131ecda9535a17d49af964d0458393ee60a6f6ee05d85` and ran the
+  eleven generated cases for 120 frames each with the bundled cores. Both guests
+  lacked a network adapter, Visual Studio and a system `vcruntime140.dll`.
+- Microsoft Basic Display Adapter drivers `10.0.19041.868` and `10.0.26100.1`
+  triggered the OpenGL upgrade message. The 2048 window ran with Mesa 26.2.8
+  llvmpipe and dummy audio. From the Library, automated keyboard input moved a
+  tile, paused and resumed the game, and saved it with F2. F4 restored the exact
+  board after restarting retroZ.
+  [Windows 10 log](out/windows-hosted/offline-guests/win10-qualification.log)
+  · [Windows 11 log](out/windows-hosted/offline-guests/win11-qualification.log)
+  · [Hosted ZIP smoke run](https://github.com/s4njee/retroZ/actions/runs/52511823920/job/162465925799)
+
 ### Offline RC3 checks on Windows 10 and 11
 
 - Both disposable x64 guests verified the exact RC3 ZIP checksum before extracting it
@@ -1310,7 +1327,8 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
 - [ ] On clean Windows 10 and 11 x64 systems, extract as a standard user, disconnect the
       network and play through W1. Record OS build, GPU, driver and ZIP hash. Require these
       results for a public preview and repeat on stable candidates.
-      [Offline RC3 guest checks](#offline-rc3-checks-on-windows-10-and-11)
+      [Offline hosted ZIP checks](#offline-checks-of-the-hosted-windows-zip)
+      · [Offline RC3 guest checks](#offline-rc3-checks-on-windows-10-and-11)
       · [Offline RC3 controller tests](#offline-rc3-controller-only-gameplay)
       · [Offline RC2 guest checks](#offline-rc2-checks-on-windows-10-and-11)
       · [Offline Windows 10 runtime evidence](#clean-windows-10-runtime-check)
@@ -1541,11 +1559,17 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   build even when the windowed tests fail. In the next run the core built and matched
   the lock, but the emulated compiler's `libLLVM-22.dll` was still locked after it
   exited. The installer now cleans up the compiler in a separate temporary directory
-  and reports any compiler files it cannot remove on ARM64. Desktop graphics, input
-  and a release bundle still need ARM64 qualification.
+  and reports any compiler files it cannot remove on ARM64.
+- With that fix, the hosted ARM64 frontend and Mesen ran the generated NES ROM
+  for 120 frames. The frame hash `f6c810c95284865a` and audio hash `48567c026017a155`
+  matched the local x64 run. The ARM64 runner still reported OpenGL 1.1 in the
+  windowed checks. Desktop graphics, input and a release bundle still need ARM64
+  qualification.
   [Local runtime limit](out/windows-arm64/native-runtime-gate.log)
   · [Hosted ARM64 build and graphics diagnostics](https://github.com/s4njee/retroZ/actions/runs/52511823913/job/162459388090)
   · [Hosted ARM64 core installation and compiler cleanup](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630009)
+  · [Passing native ARM64 gameplay probe](https://github.com/s4njee/retroZ/actions/runs/52517002175/job/162476826144)
+  · [Local x64 reference](out/windows-arm64/compiler-cleanup/windows-x86_64/retroz.log)
   · [CI](.github/workflows/ci.yml)
   · [Build and smoke test instructions](README-WINDOWS.md#evaluate-the-windows-arm64-build)
 
