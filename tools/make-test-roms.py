@@ -180,7 +180,7 @@ def nds():
     return bytes(rom)
 
 
-def dolphin_loop(timing_switch):
+def dolphin_loop(timing_switch, wii=False):
     code = b""
     if timing_switch:
         code = struct.pack(
@@ -195,6 +195,18 @@ def dolphin_loop(timing_switch):
             0x38800000,  # li   r4, 0
             0xB083206C,  # sth  r4, 0x206c(r3)   (27 MHz video clock)
         )
+    # Dolphin only runs cheat codes once the game has a stack: a frame that leads to another,
+    # with a return address in it.
+    code += struct.pack(
+        ">7I",
+        0x3C208060,  # lis   r1, 0x8060        r1 = 0x80600000
+        0x38810020,  # addi  r4, r1, 0x20
+        0x90810000,  # stw   r4, 0(r1)         the frame before it
+        0x3CA08000,  # lis   r5, 0x8000
+        0x60A54000 if wii else 0x60A53100,  # ori r5, r5, (the program's start)
+        0x90A40004,  # stw   r5, 4(r4)
+        0x60000000,  # nop
+    )
     code += struct.pack(
         ">6I",
         0x3C608040,  # lis   r3, 0x8040        r3 = 0x80400000
@@ -221,9 +233,8 @@ def gamecube(timing_switch=False):
 
 def wii(timing_switch=False):
     """A big-endian PowerPC ELF that skips a Wii HID4 marker and runs the DOL loop."""
-    code = struct.pack(">II", 0x48000008, 0x7C13FBA6) + dolphin_loop(timing_switch)
-    addr, text_offset, section_offset = 0x80004000, 0x100, 0x180
-    names_offset = 0x160 if timing_switch else 0x140
+    code = struct.pack(">II", 0x48000008, 0x7C13FBA6) + dolphin_loop(timing_switch, wii=True)
+    addr, text_offset, names_offset, section_offset = 0x80004000, 0x100, 0x180, 0x1A0
     elf = bytearray(section_offset + 3 * 40)
     elf[:16] = b"\x7fELF\x01\x02\x01" + bytes(9)
     struct.pack_into(">HHIIIIIHHHHHH", elf, 16, 2, 20, 1, addr, 52, section_offset, 0,

@@ -79,6 +79,7 @@ add_library(retroz_lib STATIC
     src/emu/Archive.cpp
     src/emu/CheatCodes.cpp
     src/emu/CheatMemory.cpp
+    src/emu/DolphinCheats.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
     src/emu/ContentInfo.cpp

@@ -102,13 +102,19 @@ public:
     bool snapshotPending() const { return snapshotPending_; }
     void snapshot(const CheatMemory& memory);
 
-    std::size_t count() const;
+    std::size_t count() const { return count_; }
     // The candidates' offsets, `n` from the `first`th.
     std::vector<std::uint32_t> results(std::size_t first, std::size_t n) const;
     std::uint32_t previous(std::uint32_t offset) const { return value(previous_, offset); }
     std::uint32_t mask() const;
 
 private:
+    void recount(); // after every change to candidates_
+    // results(), by going through every candidate.
+    std::vector<std::uint32_t> scan(std::size_t first, std::size_t n) const;
+
+    std::size_t count_ = 0;
+    std::vector<std::uint32_t> found_; // every result, once there are few enough to keep
     int bytes_ = 1;
     bool bigEndian_ = false;
     // The value at `offset` in a snapshot.

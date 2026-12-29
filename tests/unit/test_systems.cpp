@@ -341,6 +341,13 @@ TEST_CASE("melonDS DS draws on one thread on macOS") {
     CHECK(systems::optionDefaults("Snes9x", Os::MacOS).empty());
 }
 
+TEST_CASE("Dolphin starts with cheat codes allowed") {
+    const auto defaults = systems::optionDefaults("dolphin-emu", Os::Linux);
+    REQUIRE(defaults.size() == 1);
+    CHECK(defaults[0].key == "dolphin_cheats_enabled");
+    CHECK(defaults[0].value == "enabled");
+}
+
 TEST_CASE("Wii U files open in Cemu, and .elf stays the Wii's") {
     for (const char* ext : {"wua", "wux", "wud", "rpx", "tmd"}) {
         CAPTURE(ext);

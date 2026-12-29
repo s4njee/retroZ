@@ -243,7 +243,8 @@ std::vector<std::string> codeEquivalent(std::optional<systems::SystemId> system,
             codes.push_back(std::format("2{:07X} 000000{:02X}", a & 0x0FFFFFFFu, v));
             break;
         case SystemId::GameCube:
-        case SystemId::Wii: // Gecko 00: an 8-bit write to 80000000 + the address
+        case SystemId::Wii:                  // Gecko 00: an 8-bit write to 80000000 + the address
+            if (a >= 0x82000000u) return {}; // MEM2: out of this code's reach
             codes.push_back(std::format("00{:06X} 000000{:02X}", a & 0x01FFFFFFu, v));
             break;
         }
@@ -285,6 +286,7 @@ void CheatSearch::start(const CheatMemory& memory, int bytes) {
     }
     firstSearch_ = true;
     snapshotPending_ = false;
+    recount();
 }
 
 void CheatSearch::searchExact(const CheatMemory& memory, std::uint32_t wanted) {
@@ -307,6 +309,7 @@ void CheatSearch::searchExact(const CheatMemory& memory, std::uint32_t wanted) {
     firstSearch_ = false;
     snapshotPending_ = true;
     waiting_ = true;
+    recount();
 }
 
 void CheatSearch::searchCompare(const CheatMemory& memory, Compare compare) {
@@ -327,6 +330,7 @@ void CheatSearch::searchCompare(const CheatMemory& memory, Compare compare) {
     }
     snapshotPending_ = true;
     waiting_ = true;
+    recount();
 }
 
 void CheatSearch::snapshot(const CheatMemory& memory) {
@@ -335,11 +339,22 @@ void CheatSearch::snapshot(const CheatMemory& memory) {
     snapshotPending_ = false;
 }
 
-std::size_t CheatSearch::count() const {
-    return static_cast<std::size_t>(std::ranges::count(candidates_, 1));
+void CheatSearch::recount() {
+    // The window asks for these on every draw, and a Wii has 88 MB to go through.
+    constexpr std::size_t kKeep = 65536;
+    count_ = static_cast<std::size_t>(std::ranges::count(candidates_, 1));
+    found_.clear();
+    if (count_ <= kKeep) found_ = scan(0, count_);
 }
 
 std::vector<std::uint32_t> CheatSearch::results(std::size_t first, std::size_t n) const {
+    if (found_.size() != count_) return scan(first, n);
+    first = std::min(first, count_);
+    const auto from = found_.begin() + static_cast<std::ptrdiff_t>(first);
+    return {from, from + static_cast<std::ptrdiff_t>(std::min(n, count_ - first))};
+}
+
+std::vector<std::uint32_t> CheatSearch::scan(std::size_t first, std::size_t n) const {
     std::vector<std::uint32_t> out;
     std::size_t seen = 0;
     for (std::size_t i = 0; i < candidates_.size() && out.size() < n; ++i) {

@@ -216,6 +216,17 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x1024x24"
           packaging/linux/dolphin-smoke-test.sh build/linux-release/retroz dolphin-core
 
+      - name: Run codes, CHEAT SEARCH's RAM and states through it
+        if: runner.os == 'Linux'
+        run: |
+          python3 tools/make-test-roms.py dolphin-roms
+          export RETROZ_DOLPHIN_CORE="$PWD/dolphin-core/dolphin_libretro.so"
+          for rom in loop.dol wii-loop.elf; do
+            RETROZ_DOLPHIN_ROM="$PWD/dolphin-roms/$rom" \
+              xvfb-run -a -s "-screen 0 1280x1024x24" \
+              build/linux-release/tests/retroz_gl_tests -tc="Dolphin*"
+          done
+
   dolphin-pin:
     name: Dolphin pin
     runs-on: ubuntu-24.04

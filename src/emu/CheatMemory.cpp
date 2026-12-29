@@ -48,9 +48,9 @@ Layout layoutFor(std::optional<SystemId> system) {
         return {{}, 0x80000000, std::endian::native == std::endian::little ? 3u : 0u};
     // Main RAM (4 MB; melonDS DS maps its mirrors and the ARM9's TCMs too).
     case SystemId::NDS: return {{{0x02000000, 0x02400000}}, 0x02000000};
-    // CHEAT SEARCH over Dolphin's memory map comes with E12.7 (docs/dolphin-plan.md).
-    case SystemId::GameCube:
-    case SystemId::Wii: return {{}, 0x80000000};
+    // Dolphin maps MEM1 (24 MB) and, on a Wii, MEM2 (64 MB).
+    case SystemId::GameCube: return {{{0x80000000, 0x90000000}}, 0x80000000};
+    case SystemId::Wii: return {{{0x80000000, 0x90000000}, {0x90000000, 0xA0000000}}, 0x80000000};
     case SystemId::WiiU: return {}; // a gigabyte, more than CHEAT SEARCH can go through
     }
     return {};

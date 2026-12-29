@@ -562,7 +562,7 @@ yet; the Wii device list was checked with Dolphin's own tables).
 
 **S12.7.1** As a player, I want savestates to work, and to fail clearly when they can't.
 - [ ] Save and load in every slot, with thumbnails read back from the HW frame.
-- [ ] A state from another Dolphin version is refused with a message (decision 9).
+- [x] A state from another Dolphin version is refused with a message (decision 9).
 - [ ] Measure saving and loading times with a real game. If they stall the frame, save in the
   background as RetroArch does, or document the stall. The spike's test program took 91 ms to
   save and 179 ms to load.
@@ -571,17 +571,22 @@ yet; the Wii device list was checked with Dolphin's own tables).
   marked in the state header so old uncompressed states still load.
 
 **S12.7.2** As a player, I want Gecko and Action Replay codes.
-- [ ] `CheatCodes` checks GameCube and Wii codes:
+- [x] `CheatCodes` checks GameCube and Wii codes:
   - **Gecko:** lines of two 8-digit hex words.
-  - **Action Replay:** decrypted codes in the same shape, and encrypted codes in
-    `XXXX-XXXX-XXXXX` form.
-  - **Hand-off:** the codes are passed to `retro_cheat_set`.
-- [ ] CHEAT SEARCH covers the memory the core maps:
+  - **Action Replay:** decrypted codes in the same shape, with `AR:` in front to tell them from
+    Gecko's, and encrypted codes in `XXXX-XXXX-XXXXX` form.
+  - **Hand-off:** the core's `retro_cheat_set` only knows the codes in its game settings files,
+    so retroZ writes the player's to one (`src/emu/DolphinCheats.cpp`). It also turns the core's
+    cheats option on by default.
+  - **Known limit:** the core's `retro_cheat_reset` also switches off the patches Dolphin has
+    built in for a few games. Codes need it, so those patches are off while codes are on.
+- [x] CHEAT SEARCH covers the memory the core maps:
   - **GameCube:** 24 MB at `80000000`.
   - **Wii:** that, plus 64 MB of MEM2 at `90000000`.
 
-  A found value becomes a Gecko 32-bit write code.
-- [ ] `test_core_cheats.cpp` gains a Dolphin case, using the test DOL from E12.10.
+  A found value is shown as Gecko 8-bit write codes, one per byte, for MEM1.
+- [x] `tests/dolphin_core_gl.cpp` runs codes, the RAM and a state through the real core, with
+  the test DOL. It needs OpenGL, so it isn't in `test_core_cheats.cpp`.
 
 **S12.7.3** As a player, I want two-disc games to change discs.
 - [ ] GAME → DISC changes discs through the core's disk control (existing window). `.m3u`

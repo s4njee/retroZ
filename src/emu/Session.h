@@ -188,7 +188,8 @@ public:
     // back afterwards (SAVE OPTIONS > LOAD SRAM WITH STATE off). Returns an error message.
     std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram,
                                  StateUse use = StateUse::Disk);
-    // retro_cheat_reset, then retro_cheat_set for each enabled code in order.
+    // retro_cheat_reset, then retro_cheat_set for each enabled code in order. Dolphin gets them
+    // another way, once its game has started (emu/DolphinCheats.h).
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
     std::span<std::uint8_t> memory(unsigned id) const;
@@ -326,6 +327,10 @@ private:
         return a;
     }
     std::vector<MemoryDescriptor> memoryMaps_;
+    std::vector<std::string> dolphinCodes_; // the enabled codes, for Dolphin
+    std::filesystem::path dolphinIni_;      // where they were written; empty until then
+    bool dolphinCheatsPending_ = false;
+    void applyDolphinCheats();
     std::uint64_t quirks_ = 0;
     std::string loadMessage_;                // the last message a core sent while loading
     std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line

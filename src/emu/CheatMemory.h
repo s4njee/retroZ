@@ -49,8 +49,9 @@ public:
     bool empty() const { return size_ == 0; }
     std::size_t size() const { return size_; } // bytes in all regions
     bool bigEndian() const {
-        return system_ &&
-               (*system_ == systems::SystemId::N64 || systems::usesSega16BitPad(*system_));
+        using enum systems::SystemId;
+        return system_ && (*system_ == N64 || *system_ == GameCube || *system_ == Wii ||
+                           systems::usesSega16BitPad(*system_));
     }
     bool snes() const { return !system_ || system_ == systems::SystemId::SNES; }
 
