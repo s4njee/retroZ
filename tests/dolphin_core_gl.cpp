@@ -15,9 +15,10 @@
 #include "systems/Systems.h"
 #include "video/HwRenderer.h"
 
+#include <SDL3/SDL_stdinc.h>
+
 #include <doctest.h>
 
-#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -26,8 +27,8 @@ namespace emu = retroz::emu;
 using Codes = std::vector<std::string>;
 
 TEST_CASE("Dolphin runs the player's codes, and gives its RAM and states") {
-    const char* core = std::getenv("RETROZ_DOLPHIN_CORE");
-    const char* rom = std::getenv("RETROZ_DOLPHIN_ROM");
+    const char* core = SDL_getenv("RETROZ_DOLPHIN_CORE");
+    const char* rom = SDL_getenv("RETROZ_DOLPHIN_ROM");
     if (!core || !rom) {
         MESSAGE("skipped: RETROZ_DOLPHIN_CORE and RETROZ_DOLPHIN_ROM aren't set");
         return;
