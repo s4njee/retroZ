@@ -156,7 +156,7 @@ def unpack_build_archive(info, cache, work):
     return extract(archive, info["member_dir"], [], work)
 
 
-def build_windows_mesen(core, cache, work, dest, license_folder, platform_name):
+def build_windows_mesen(core, cache, work, toolchain_work, dest, license_folder, platform_name):
     if host_platform() not in WINDOWS_MACHINE:
         fail("Building Windows Mesen needs Windows x64 or Windows 11 ARM64")
     if not shutil.which("cmake") or not shutil.which("ninja"):
@@ -169,7 +169,7 @@ def build_windows_mesen(core, cache, work, dest, license_folder, platform_name):
 
     source = unpack_build_archive(locked, cache, work)
     toolchain = locked["toolchain"]
-    llvm = unpack_build_archive(toolchain, cache, work) / "bin"
+    llvm = unpack_build_archive(toolchain, cache, toolchain_work) / "bin"
     output = work / "mesen-build"
     arm64 = platform_name == "windows-arm64"
     target = "aarch64" if arm64 else "x86_64"
@@ -360,8 +360,16 @@ def main():
         for filename, core in custom.items():
             extract_windows_release(core, filename, args.cache, extracted, release_notices)
         if mesen:
-            build_windows_mesen(mesen, args.cache, Path(temp), extracted, release_notices,
-                                args.platform)
+            # Windows on ARM can keep an emulated compiler's DLL mapped after it exits.
+            # Only the toolchain's temporary files may be left behind in that case.
+            emulated_compiler = host_platform() == "windows-arm64"
+            with tempfile.TemporaryDirectory(prefix="retroz-llvm-",
+                                             ignore_cleanup_errors=emulated_compiler) as llvm_temp:
+                build_windows_mesen(mesen, args.cache, Path(temp), Path(llvm_temp), extracted,
+                                    release_notices, args.platform)
+            if Path(llvm_temp).exists():
+                print(f"fetch-cores: could not remove all temporary compiler files in {llvm_temp}",
+                      file=sys.stderr)
 
         if args.print_hashes:
             for core, filename in zip(cores, filenames):

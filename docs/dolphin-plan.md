@@ -341,9 +341,10 @@ support.
     Xvfb. That runs the GameCube test DOL for 300 frames with OpenGL, and checks the core came
     from the install folder and found its `Sys`.
   - **On Windows:** the job builds with x64 MSVC and runs both probes with Windows
-    Mesa llvmpipe. Windows and macOS remain experimental pending hosted verification.
-  - **Still to do:** a run on GitHub (nothing is pushed yet), and the cold build times for
-    `docs/packaging.md`.
+    Mesa llvmpipe. The hosted Windows job passed both probes.
+    [Windows Dolphin CI run](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630076)
+  - **Still to do:** record the cold build times in `docs/packaging.md` and verify the hosted
+    macOS build. The Windows and macOS Dolphin jobs are experimental.
 - [x] The packaging container builds it too, opt-in: `build-in-container.sh` with
   `WITH_DOLPHIN=1`. **Tested in `ubuntu:22.04` on 2026-12-03:** the whole packaging run, with
   retroZ's tests, the AppImage and its smoke test, took 5 minutes. The core built with GCC

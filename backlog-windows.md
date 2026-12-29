@@ -894,12 +894,22 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   logs as `windows-x64-smoke-logs-1`.
   [Hosted package build](https://github.com/s4njee/retroZ/actions/runs/52511823920/job/162459281031)
   · [Hosted smoke run](https://github.com/s4njee/retroZ/actions/runs/52511823920/job/162465925799)
+  The next PR run passed both Windows jobs, the macOS and Linux packages, and
+  the four Linux distribution checks.
+  [Passing PR package run](https://github.com/s4njee/retroZ/actions/runs/52514330867)
+- The downloaded Actions artifact and the ZIP inside it matched their recorded
+  SHA-256 digests. On the Radeon desktop the same ZIP passed the windowed smoke
+  suite with native OpenGL, including portable relocation from the C: volume to
+  the E: volume and default-profile isolation.
+  [Desktop package smoke receipt](out/windows-hosted/pull-request-artifact/Radeon-smoke/candidate.log)
 - The Windows Debug job on that PR reached CTest using the runner's OpenGL 1.1
   driver. Four windowed tests timed out and the OpenGL suite skipped. The x64 CI
   job now provisions the pinned Mesa driver used by Package. Running Debug CTest
-  with that driver on the Windows workstation passed all 17 tests.
+  with that driver passed all 17 tests on both the Windows workstation and the next
+  hosted Debug run.
   [Hosted Debug diagnostics](https://github.com/s4njee/retroZ/actions/runs/52511823913/job/162459388088)
   · [Local Debug tests with Mesa](out/windows-hosted/debug-with-ci-mesa.log)
+  · [Passing hosted Debug run](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630092)
 - Package artifact names now carry the attempt that produced them. In the local workflow
   checks, a smoke-only retry used the earlier ZIP and a full rebuild kept both copies.
   Promotion used the newest smoke execution and its recorded ZIP. The offline fixtures
@@ -1336,9 +1346,14 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
       created by RC2 and preserved every file in the original profile. The offline guests
       verified manual state restart and the Windows 11 guest verified the message for
       a state made by a different core.
+      The downloaded hosted development ZIP also reopened a copied RC3 Genesis
+      battery save and automatic state on the Radeon desktop. It restored the exact
+      manual 2048 board with F4 and preserved the original RC3 profile files.
       [RC2 to RC3 smoke receipt](out/windows-rc3/host-smoke/candidate.log)
       · [RC2 to RC3 manual state log](out/windows-rc3/host-2048-upgrade.log)
       · [RC3 restart and different-core results](#offline-rc3-checks-on-windows-10-and-11)
+      · [RC3 to hosted ZIP save checks](out/windows-hosted/pull-request-artifact/Radeon-smoke/candidate.log)
+      · [RC3 to hosted ZIP manual state log](out/windows-hosted/pull-request-artifact/Radeon-2048-upgrade.log)
       · [Manual state evidence](#keeping-manual-state-saves-and-loads-responsive)
       · [Published continuous assets](https://github.com/s4njee/retroZ/releases/expanded_assets/continuous)
 - [x] Exercise interrupted writes, sharing violations, disk-full and two instances saving
@@ -1523,10 +1538,14 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
 - The experimental `windows-11-arm` job compiled the native target. The hosted
   runner provided OpenGL 1.1, which prevented the windowed tests from running and
   blocked the subsequent Mesen probe. The headless probe now runs after a successful
-  build even when the windowed tests fail. Desktop graphics, input and a release
-  bundle still need ARM64 qualification.
+  build even when the windowed tests fail. In the next run the core built and matched
+  the lock, but the emulated compiler's `libLLVM-22.dll` was still locked after it
+  exited. The installer now cleans up the compiler in a separate temporary directory
+  and reports any compiler files it cannot remove on ARM64. Desktop graphics, input
+  and a release bundle still need ARM64 qualification.
   [Local runtime limit](out/windows-arm64/native-runtime-gate.log)
   · [Hosted ARM64 build and graphics diagnostics](https://github.com/s4njee/retroZ/actions/runs/52511823913/job/162459388090)
+  · [Hosted ARM64 core installation and compiler cleanup](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630009)
   · [CI](.github/workflows/ci.yml)
   · [Build and smoke test instructions](README-WINDOWS.md#evaluate-the-windows-arm64-build)
 
@@ -1572,6 +1591,9 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   [GameCube](out/windows-dolphin/default-native/gamecube.log)
   · [Wii](out/windows-dolphin/default-native/wii.log)
   · [Software GL](out/windows-dolphin/mesa)
+- The hosted Windows Dolphin job also ran the GameCube and Wii fixtures for 300
+  frames each with Mesa llvmpipe and the matching Sys assets.
+  [Hosted Dolphin tests](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630076)
 - In an isolated installation, removal produced the Windows install command.
   Restoring the add-on restored playback and preserved a save, mirrored Sys
   assets and an unrelated file. The installer rejects an incomplete receipt
