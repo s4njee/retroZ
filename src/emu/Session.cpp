@@ -29,6 +29,12 @@ constexpr unsigned envId(unsigned cmd) {
     return cmd & ~static_cast<unsigned>(RETRO_ENVIRONMENT_EXPERIMENTAL);
 }
 
+std::string unreadableSave(const fs::path& file) {
+    return std::format("The save file {} could not be read. The game was not started, so that "
+                       "the save isn't replaced by a blank one",
+                       platform::pathToUtf8(file));
+}
+
 constexpr std::string_view kVulkan = "vulkan";
 
 // retroZ's own option, listed with those of a core that can draw with OpenGL or Vulkan.
@@ -147,7 +153,7 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
     return {};
 }
 
-void Session::attachSubsystemSaves(const Subsystem& subsystem) {
+std::string Session::attachSubsystemSaves(const Subsystem& subsystem) {
     for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
         const auto& content = contentAt(i);
         if (content.sourcePath.empty()) continue;
@@ -164,9 +170,10 @@ void Session::attachSubsystemSaves(const Subsystem& subsystem) {
             auto& sram = subsystemSram_.emplace_back();
             sram.attach(core_->api().get_memory_data(memory.type),
                         core_->api().get_memory_size(memory.type), file);
-            sram.load();
+            if (!sram.load()) return unreadableSave(file);
         }
     }
+    return {};
 }
 
 std::string Session::saveAllSram() {
@@ -305,13 +312,20 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
     const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
-    if (special) attachSubsystemSaves(subsystem);
+    if (special) error = attachSubsystemSaves(subsystem);
     if (subsystemSram_.empty()) {
         sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
                      core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
-        sram_.load();
+        if (!sram_.load()) error = unreadableSave(sramFile);
     } else {
         sram_.attach(nullptr, 0, sramFile); // saved with the ROMs; the name is still the game's
+    }
+    if (!error.empty()) {
+        // Playing on would start from a blank save, whose progress could never be kept.
+        sram_.detach();
+        subsystemSram_.clear();
+        unload();
+        return error;
     }
     lastAutosave_ = std::chrono::steady_clock::now();
 
