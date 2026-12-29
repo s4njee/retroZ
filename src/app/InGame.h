@@ -140,9 +140,9 @@ private:
     int savedSlot_ = 0, previousSlot_ = 0;
     std::uint64_t slotSelection_ = 0, saveSelection_ = 0;
     struct StateRead {
-        std::optional<emu::StateSlots::ReadResult> state;
+        std::optional<emu::StateSlots::ReadResult> state = std::nullopt;
         bool keepSram = false;
-        std::optional<std::uint64_t> selectionAtOpen;
+        std::optional<std::uint64_t> selectionAtOpen = std::nullopt;
         int latestSlot = -1;
     };
     library::FileWork<StateRead> stateRead_;

@@ -86,8 +86,8 @@ bool View::render(int width, int height, float scale) {
     if (pictures_.poll()) dirty_ = true;
     const float requested = scale * static_cast<float>(settings_.interfaceSize) / 100.0f;
     // Leave every pause action reachable when the window is short at high DPI.
-    const float drawn = pauseMenu_ ? std::min(requested, static_cast<float>(height) / kPauseMenuHeight)
-                                  : requested;
+    const float drawn =
+        pauseMenu_ ? std::min(requested, static_cast<float>(height) / kPauseMenuHeight) : requested;
     if (static_cast<int>(frame_.width) != width || static_cast<int>(frame_.height) != height ||
         drawn != scale_) {
         dirty_ = true;

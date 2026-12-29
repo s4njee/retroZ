@@ -139,8 +139,7 @@ LONG WINAPI recordException(EXCEPTION_POINTERS* exception) {
 #else
         const auto unwindAddress = address;
 #endif
-        if (stack < low || stack > high - sizeof(DWORD64) || !caller(context, unwindAddress))
-            break;
+        if (stack < low || stack > high - sizeof(DWORD64) || !caller(context, unwindAddress)) break;
     }
     CloseHandle(file);
     if (!written) return EXCEPTION_CONTINUE_SEARCH;
@@ -170,8 +169,8 @@ CrashReport::CrashReport(const std::filesystem::path& dataDir, std::string_view 
     destination.directory = dataDir / "crashes";
     destination.file = destination.directory / ("retroz-" + std::to_string(ticks) + "-" +
                                                 std::to_string(GetCurrentProcessId()) + ".txt");
-    destination.header = "retroZ " + std::string(version) + " on Windows " +
-                         kWindowsArchitecture + "\r\n";
+    destination.header =
+        "retroZ " + std::string(version) + " on Windows " + kWindowsArchitecture + "\r\n";
     destination.notice = interactive ? L"retroZ stopped with an error. You can review its crash "
                                        L"report here:\n\n" +
                                            destination.file.native()

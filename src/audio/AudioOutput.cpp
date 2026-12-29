@@ -27,7 +27,7 @@ void SDLCALL countPlaybackShortfall(void* userdata, SDL_AudioStream*, int additi
         shortfalls.fetch_add(1, std::memory_order_relaxed);
     }
 }
-}
+} // namespace
 
 AudioOutput::~AudioOutput() { close(); }
 

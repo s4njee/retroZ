@@ -40,8 +40,9 @@ fs::path edenUserRoot() {
         const auto home = homeDir();
         if (home.empty()) return {};
         return home / "AppData/Local";
+    } else {
+        return homeDir();
     }
-    return homeDir();
 }
 
 } // namespace
@@ -64,8 +65,9 @@ EdenExecutable findEden(const fs::path& configured, const fs::path& userRoot,
         }
         return {{},
                 std::format("[paths] eden is not an absolute path to {}: {}",
-                            macos ? "eden.app or the Eden executable" :
-                            windows ? "an .exe file" : "an executable file",
+                            macos     ? "eden.app or the Eden executable"
+                            : windows ? "an .exe file"
+                                      : "an executable file",
                             pathToUtf8(configured))};
     }
     std::vector<fs::path> defaults;

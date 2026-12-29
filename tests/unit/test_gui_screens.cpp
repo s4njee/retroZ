@@ -121,7 +121,8 @@ TEST_CASE("Closing a background Classic listing discards it before reopening ano
 
     h.settings.load.dir = retroz::platform::pathToUtf8(replacement.path());
     h.g.openWindow(WindowId::Load);
-    REQUIRE(waitForBrowser(h.g, [&] { return loadScreen(h.g).listing().dir == replacement.path(); }));
+    REQUIRE(
+        waitForBrowser(h.g, [&] { return loadScreen(h.g).listing().dir == replacement.path(); }));
     CHECK(loadScreen(h.g).listing().names == std::vector<std::string>{"Replacement.nes"});
 }
 

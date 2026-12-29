@@ -547,9 +547,10 @@ std::string App::resolveCore(const emu::ContentSelection& selection, fs::path& c
         if constexpr (platform::currentOs() == platform::Os::Windows) {
             return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout "
                    "in an x64 Native Tools Command Prompt, run:\n  python tools/install-ppsspp.py";
+        } else {
+            return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
+                   "run:\n  python3 tools/install-ppsspp.py";
         }
-        return "PSP games need PPSSPP's core, which isn't installed. From a retroZ checkout, "
-               "run:\n  python3 tools/install-ppsspp.py";
     }
     if (!options_.corePath && preferences.size() == 1 && preferences.front() == "cemu") {
         return std::format("Wii U games need Cemu's core, which isn't installed. From a retroZ "
@@ -1037,8 +1038,7 @@ int App::runWindowed() {
         if (session.loaded()) {
             pauseAudio();
             session.releaseKeys(); // the GUI has the keyboard now
-            const auto err =
-                backgroundSaveFiles ? session.requestSramSave() : session.saveSram();
+            const auto err = backgroundSaveFiles ? session.requestSramSave() : session.saveSram();
             if (!err.empty()) {
                 log::warn("Could not save SRAM: {}", err);
                 showSaveError(err);
@@ -1071,10 +1071,7 @@ int App::runWindowed() {
                            else
                                gui.openWindow(gui::WindowId::Load);
                        },
-                   .quit =
-                       [&] {
-                           requestQuit("quick exit");
-                       },
+                   .quit = [&] { requestQuit("quick exit"); },
                    .inputChanged = [&] { input.configure(settings.input); },
                    .backgroundStateFiles = backgroundSaveFiles});
     session.audioSink = [&](const std::int16_t* data, std::size_t frames) {
@@ -1561,7 +1558,8 @@ int App::runWindowed() {
             }
             resumeIfLoaded = resume;
             onGameOpened = std::move(done);
-            gameOpen.request(requested, {settings.options.autoPatch, options_.corePath.has_value()});
+            gameOpen.request(requested,
+                             {settings.options.autoPatch, options_.corePath.has_value()});
         }
     };
 
@@ -2193,9 +2191,7 @@ int App::runWindowed() {
             }
             switch (event.type) {
             case SDL_EVENT_QUIT:
-            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                requestQuit("window closed");
-                break;
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED: requestQuit("window closed"); break;
             case SDL_EVENT_KEY_DOWN:
                 if (inGame.pickerOpen() && !guiWasVisible) {
                     handlePickerKey(event.key);
@@ -2210,7 +2206,8 @@ int App::runWindowed() {
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
                 if (!settings.gui.gamepadControlsGui || guiWasVisible ||
-                    life.state() != AppState::Running) break;
+                    life.state() != AppState::Running)
+                    break;
                 const int slot = input.padSlot(event.gbutton.which);
                 if (slot < 0) break;
                 const bool guide = event.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE;
@@ -2277,9 +2274,7 @@ int App::runWindowed() {
                 pauseAudio();
                 speed.pause();
                 break;
-            case SDL_EVENT_WINDOW_RESTORED:
-                fitWindowToDisplay(sdl.window);
-                [[fallthrough]];
+            case SDL_EVENT_WINDOW_RESTORED: fitWindowToDisplay(sdl.window); [[fallthrough]];
             case SDL_EVENT_WINDOW_SHOWN:
                 if (minimized) {
                     minimized = false;
@@ -2306,9 +2301,7 @@ int App::runWindowed() {
                     break;
                 }
                 [[fallthrough]];
-            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-                fitWindowToDisplay(sdl.window);
-                [[fallthrough]];
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: fitWindowToDisplay(sdl.window); [[fallthrough]];
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
                 vsyncWrong = false;
@@ -2351,10 +2344,8 @@ int App::runWindowed() {
                             std::format("{}\nReconnect the save folder or free space and retry.",
                                         *result),
                             {{"Cancel", {}},
-                             {"Retry",
-                              [&, action = std::move(action), quitting] {
-                                  saveBefore(action, quitting);
-                              }}},
+                             {"Retry", [&, action = std::move(action),
+                                        quitting] { saveBefore(action, quitting); }}},
                         });
                         log::debug("Library: offered battery save retry");
                     }

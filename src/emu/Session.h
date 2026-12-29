@@ -244,7 +244,7 @@ private:
     std::unique_ptr<CoreHost> core_;
     Content content_;
     std::vector<std::uint8_t> snesHeaderBuffer_; // temporary cartridge storage kept until unload
-    std::vector<Content> extraContents_; // a subsystem's other ROMs
+    std::vector<Content> extraContents_;         // a subsystem's other ROMs
     std::vector<Subsystem> subsystems_;
     std::vector<ContentOverride> contentOverrides_;
     GameInfoExt gameInfoExt_; // while the core loads its game

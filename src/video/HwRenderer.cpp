@@ -246,9 +246,12 @@ void HwRenderer::makeFrontendCurrent() {
     if (!core_) return;
     // Everything the core queued must land before retroZ reads the shared texture.
     GLsync sync = !finishBeforeContextSwitch_ && glFenceSync
-                      ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
-    if (sync) glFlush();
-    else glFinish();
+                      ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+                      : nullptr;
+    if (sync)
+        glFlush();
+    else
+        glFinish();
     SDL_GL_MakeCurrent(window_, frontend_);
     if (sync) {
         glWaitSync(sync, 0, GL_TIMEOUT_IGNORED);

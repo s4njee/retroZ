@@ -146,8 +146,8 @@ int main(int argc, char** argv) {
         drop.drop.data = detachedUtf8.c_str();
         SDL_PushEvent(&drop);
         passed = restored && waitFor(stop, [&] {
-            return fs::exists(fs::path(detachedTitle).concat(".calls"));
-        });
+                     return fs::exists(fs::path(detachedTitle).concat(".calls"));
+                 });
         postQuit();
     });
 
@@ -167,9 +167,8 @@ int main(int argc, char** argv) {
     if (passed && !kept) std::cerr << "The games' play history wasn't kept\n";
     // App and SDL have shut down. The second Eden must still be able to finish on its own.
     std::ofstream(fs::path(detachedTitle).concat(".release")).put('\n');
-    if (passed && !waitFor({}, [&] {
-            return fs::exists(fs::path(detachedTitle).concat(".finished"));
-        })) {
+    if (passed &&
+        !waitFor({}, [&] { return fs::exists(fs::path(detachedTitle).concat(".finished")); })) {
         std::cerr << "Closing retroZ stopped its Eden process\n";
         return 1;
     }

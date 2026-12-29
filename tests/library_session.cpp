@@ -405,7 +405,8 @@ int run2048(const retroz::test::TempDir& work, const fs::path& core, const fs::p
             }
             if (!log.wait(classic ? "State Running -> PausedGUI" : "Library: drew pause menu"))
                 return false;
-            if (controllerShortcut && log.count("State Running -> PausedGUI (controller shortcut)") != 1)
+            if (controllerShortcut &&
+                log.count("State Running -> PausedGUI (controller shortcut)") != 1)
                 return false;
             picture("paused");
             if (controller) {
@@ -507,8 +508,8 @@ int runWindowsRecovery(const retroz::test::TempDir& work, const fs::path& core) 
         }
         focus.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
         if (!SDL_PushEvent(&focus) || !log.wait("Audio: ")) return false;
-        if (!sustainKey(SDLK_RETURN, SDL_SCANCODE_RETURN) || !log.wait("[core] Test Start pressed") ||
-            !log.wait("[core] Test Start released"))
+        if (!sustainKey(SDLK_RETURN, SDL_SCANCODE_RETURN) ||
+            !log.wait("[core] Test Start pressed") || !log.wait("[core] Test Start released"))
             return false;
 
         // Reproduce a driver that stops waiting for VSync while a game is in progress.

@@ -68,29 +68,30 @@ void addUnique(std::vector<const char*>& names, const char* name) {
 constexpr auto kMemoryHandle = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
 constexpr auto kSharedFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkImageUsageFlags kSharedUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                         VK_IMAGE_USAGE_SAMPLED_BIT;
+                                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                           VK_IMAGE_USAGE_SAMPLED_BIT;
 constexpr GLenum kWglReadOnly = 0; // WGL_ACCESS_READ_ONLY_NV
 
 struct WglInterop {
-    using Open = HANDLE (WINAPI*)(void*);
-    using Close = BOOL (WINAPI*)(HANDLE);
-    using Register = HANDLE (WINAPI*)(HANDLE, void*, GLuint, GLenum, GLenum);
-    using Unregister = BOOL (WINAPI*)(HANDLE, HANDLE);
-    using Lock = BOOL (WINAPI*)(HANDLE, GLint, HANDLE*);
+    using Open = HANDLE(WINAPI*)(void*);
+    using Close = BOOL(WINAPI*)(HANDLE);
+    using Register = HANDLE(WINAPI*)(HANDLE, void*, GLuint, GLenum, GLenum);
+    using Unregister = BOOL(WINAPI*)(HANDLE, HANDLE);
+    using Lock = BOOL(WINAPI*)(HANDLE, GLint, HANDLE*);
 
     Open open = reinterpret_cast<Open>(SDL_GL_GetProcAddress("wglDXOpenDeviceNV"));
     Close close = reinterpret_cast<Close>(SDL_GL_GetProcAddress("wglDXCloseDeviceNV"));
-    Register registerImage = reinterpret_cast<Register>(SDL_GL_GetProcAddress("wglDXRegisterObjectNV"));
-    Unregister unregisterImage = reinterpret_cast<Unregister>(
-        SDL_GL_GetProcAddress("wglDXUnregisterObjectNV"));
+    Register registerImage =
+        reinterpret_cast<Register>(SDL_GL_GetProcAddress("wglDXRegisterObjectNV"));
+    Unregister unregisterImage =
+        reinterpret_cast<Unregister>(SDL_GL_GetProcAddress("wglDXUnregisterObjectNV"));
     Lock lock = reinterpret_cast<Lock>(SDL_GL_GetProcAddress("wglDXLockObjectsNV"));
     Lock unlock = reinterpret_cast<Lock>(SDL_GL_GetProcAddress("wglDXUnlockObjectsNV"));
 
     bool available() const {
-        using Extensions = const char* (WINAPI*)();
-        const auto getExtensions = reinterpret_cast<Extensions>(
-            SDL_GL_GetProcAddress("wglGetExtensionsStringEXT"));
+        using Extensions = const char*(WINAPI*)();
+        const auto getExtensions =
+            reinterpret_cast<Extensions>(SDL_GL_GetProcAddress("wglGetExtensionsStringEXT"));
         const char* extensions = getExtensions ? getExtensions() : nullptr;
         return extensions &&
                std::string_view(extensions).find("WGL_NV_DX_interop2") != std::string_view::npos &&
@@ -284,8 +285,7 @@ VkInstance VulkanCore::Impl::instanceWrapper(void*, const VkInstanceCreateInfo* 
 std::vector<const char*> VulkanCore::Impl::deviceExtensions(VkPhysicalDevice gpu) const {
 #if defined(_WIN32)
     (void)gpu;
-    return {VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
-            VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME};
+    return {VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME, VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME};
 #else
     std::uint32_t count = 0;
     vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr);
@@ -357,12 +357,12 @@ bool VulkanCore::Impl::createInstance(
 #if defined(_WIN32)
     // Dolphin and Cemu ask for a presentation queue. This surface stays hidden.
     const HINSTANCE module = GetModuleHandleW(nullptr);
-    surfaceWindow = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 16, 16, nullptr,
-                                    nullptr, module, nullptr);
-    const VkWin32SurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
-                                          nullptr, 0, module, surfaceWindow};
-    const bool created = surfaceWindow &&
-        vkCreateWin32SurfaceKHR(instance, &info, nullptr, &windowless) == VK_SUCCESS;
+    surfaceWindow = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
+                                    module, nullptr);
+    const VkWin32SurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR, nullptr,
+                                           0, module, surfaceWindow};
+    const bool created = surfaceWindow && vkCreateWin32SurfaceKHR(instance, &info, nullptr,
+                                                                  &windowless) == VK_SUCCESS;
 #else
     const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT,
                                               nullptr, 0};
@@ -382,8 +382,8 @@ bool VulkanCore::Impl::makeDevice(
     const VkPhysicalDevice preferred = VK_NULL_HANDLE;
 #endif
     if (core.interface_version >= 2 && core.create_device2) {
-        return core.create_device2(&context, instance, preferred, windowless,
-                                   getInstanceProcAddr(), &Impl::deviceWrapper, this);
+        return core.create_device2(&context, instance, preferred, windowless, getInstanceProcAddr(),
+                                   &Impl::deviceWrapper, this);
     }
     // Version 1, which Cemu uses: the core makes the device by itself and is told what to add.
     VkPhysicalDevice gpu = preferred;
@@ -431,7 +431,7 @@ bool VulkanCore::Impl::createDevice(
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
         FAILED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&adapter))) ||
         FAILED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0,
-                                  D3D11_SDK_VERSION, &d3d, nullptr, &immediate))) {
+                                 D3D11_SDK_VERSION, &d3d, nullptr, &immediate))) {
         error = "Windows could not open the graphics adapter for Vulkan interop";
         return false;
     }
@@ -503,15 +503,21 @@ bool VulkanCore::Impl::canShare() const {
     const VkPhysicalDeviceExternalImageFormatInfo external{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO, nullptr, kMemoryHandle};
     const VkPhysicalDeviceImageFormatInfo2 imageInfo{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2, &external, kSharedFormat,
-        VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, kSharedUsage, 0};
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
+        &external,
+        kSharedFormat,
+        VK_IMAGE_TYPE_2D,
+        VK_IMAGE_TILING_OPTIMAL,
+        kSharedUsage,
+        0};
     VkExternalImageFormatProperties externalProperties{};
     externalProperties.sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES;
     VkImageFormatProperties2 imageProperties{};
     imageProperties.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
     imageProperties.pNext = &externalProperties;
     if (vkGetPhysicalDeviceImageFormatProperties2(context.gpu, &imageInfo, &imageProperties) !=
-        VK_SUCCESS) return false;
+        VK_SUCCESS)
+        return false;
 
     return (externalProperties.externalMemoryProperties.externalMemoryFeatures &
             VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0;
@@ -525,7 +531,8 @@ bool VulkanCore::Impl::registerObjects(Slot& slot) {
     // D3D11, while the imported Vulkan texture remains protected by its keyed mutex.
     description.MiscFlags = 0;
     if (FAILED(d3d->CreateTexture2D(&description, nullptr, &slot.gl.display)) ||
-        FAILED(slot.gl.texture.As(&slot.gl.keyed))) return false;
+        FAILED(slot.gl.texture.As(&slot.gl.keyed)))
+        return false;
     glGenTextures(1, &slot.gl.glTexture);
     slot.gl.registration = wgl.registerImage(interopDevice, slot.gl.display.Get(),
                                              slot.gl.glTexture, GL_TEXTURE_2D, kWglReadOnly);
@@ -571,8 +578,8 @@ bool VulkanCore::Impl::copyPicture(Slot& slot) {
     const auto width = static_cast<GLsizei>(slot.width);
     const auto height = static_cast<GLsizei>(slot.height);
     if (presented.width != slot.width || presented.height != slot.height) {
-        glTexImage2D(GL_TEXTURE_RECTANGLE, 0, GL_RGBA8, width, height, 0, GL_RGBA,
-                     GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_RECTANGLE, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     nullptr);
     }
     glBindTexture(GL_TEXTURE_RECTANGLE, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
@@ -597,7 +604,8 @@ bool VulkanCore::Impl::testInterop(Slot& slot) {
     slot.width = slot.height = size;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
     if (FAILED(d3d->CreateRenderTargetView(slot.gl.texture.Get(), nullptr, &view)) ||
-        slot.gl.keyed->AcquireSync(0, 1000) != S_OK) return false;
+        slot.gl.keyed->AcquireSync(0, 1000) != S_OK)
+        return false;
     constexpr std::array color{0.0f, 1.0f, 0.0f, 1.0f};
     immediate->ClearRenderTargetView(view.Get(), color.data());
     immediate->Flush();
@@ -606,8 +614,8 @@ bool VulkanCore::Impl::testInterop(Slot& slot) {
     glBindTexture(GL_TEXTURE_RECTANGLE, presented.texture);
     glGetTexImage(GL_TEXTURE_RECTANGLE, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     glBindTexture(GL_TEXTURE_RECTANGLE, 0);
-    return glGetError() == GL_NO_ERROR && pixels[0] == 0 && pixels[1] == 255 &&
-           pixels[2] == 0 && pixels[3] == 255;
+    return glGetError() == GL_NO_ERROR && pixels[0] == 0 && pixels[1] == 255 && pixels[2] == 0 &&
+           pixels[3] == 255;
 }
 #endif
 
@@ -643,8 +651,7 @@ bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
     texture.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     texture.SampleDesc.Count = 1;
     texture.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-    texture.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE |
-                        D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+    texture.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
     if (FAILED(d3d->CreateTexture2D(&texture, nullptr, &slot.gl.texture))) return false;
 #else
     if (slot.surface && slot.surface->width() == width && slot.surface->height() == height) {
@@ -683,25 +690,26 @@ bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
         Microsoft::WRL::ComPtr<IDXGIResource1> shared;
         HANDLE handle = nullptr;
         if (FAILED(slot.gl.texture.As(&shared)) ||
-            FAILED(shared->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ |
-                                               DXGI_SHARED_RESOURCE_WRITE, nullptr, &handle))) {
+            FAILED(shared->CreateSharedHandle(
+                nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr,
+                &handle))) {
             releaseImage(slot);
             return false;
         }
         VkMemoryWin32HandlePropertiesKHR properties{};
         properties.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR;
-        if (vkGetMemoryWin32HandlePropertiesKHR(context.device, kMemoryHandle, handle, &properties) !=
-            VK_SUCCESS) {
+        if (vkGetMemoryWin32HandlePropertiesKHR(context.device, kMemoryHandle, handle,
+                                                &properties) != VK_SUCCESS) {
             CloseHandle(handle);
             releaseImage(slot);
             return false;
         }
         needs.memoryTypeBits &= properties.memoryTypeBits;
         const VkImportMemoryWin32HandleInfoKHR import{
-            VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR, &dedicated,
-            kMemoryHandle, handle, nullptr};
-        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &import,
-                                      needs.size, 0};
+            VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR, &dedicated, kMemoryHandle,
+            handle, nullptr};
+        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &import, needs.size,
+                                      0};
 #else
         VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &dedicated,
                                       needs.size, 0};
@@ -710,12 +718,14 @@ bool VulkanCore::Impl::fit(Slot& slot, unsigned width, unsigned height) {
                !(needs.memoryTypeBits & (1u << allocate.memoryTypeIndex))) {
             ++allocate.memoryTypeIndex;
         }
-        const bool allocated = (needs.memoryTypeBits & (1u << allocate.memoryTypeIndex)) != 0 &&
+        const bool allocated =
+            (needs.memoryTypeBits & (1u << allocate.memoryTypeIndex)) != 0 &&
             vkAllocateMemory(context.device, &allocate, nullptr, &slot.memory) == VK_SUCCESS;
 #if defined(_WIN32)
         CloseHandle(handle);
 #endif
-        if (allocated && vkBindImageMemory(context.device, slot.image, slot.memory, 0) == VK_SUCCESS) {
+        if (allocated &&
+            vkBindImageMemory(context.device, slot.image, slot.memory, 0) == VK_SUCCESS) {
             return true;
         }
     }
@@ -770,11 +780,11 @@ void VulkanCore::Impl::record(const Slot& slot, unsigned width, unsigned height)
     vkCmdBlitImage(slot.commands, source, reading, slot.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    1, &blit, VK_FILTER_NEAREST);
     std::array after{barrier(source, reading, image.image_layout, VK_ACCESS_TRANSFER_READ_BIT,
-                                   VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-                                   range.baseMipLevel, range.baseArrayLayer),
-                           barrier(slot.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                   VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-                                   VK_ACCESS_MEMORY_READ_BIT, 0, 0)};
+                             VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                             range.baseMipLevel, range.baseArrayLayer),
+                     barrier(slot.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                             VK_ACCESS_MEMORY_READ_BIT, 0, 0)};
 #if defined(_WIN32)
     after[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     after[1].dstAccessMask = 0;
@@ -870,8 +880,7 @@ namespace {
 
 // What a core does with create_device2, at its simplest: the first GPU that can draw.
 bool trialDevice(retro_vulkan_context* context, VkInstance instance, VkPhysicalDevice preferred,
-                 VkSurfaceKHR,
-                 PFN_vkGetInstanceProcAddr, retro_vulkan_create_device_wrapper_t make,
+                 VkSurfaceKHR, PFN_vkGetInstanceProcAddr, retro_vulkan_create_device_wrapper_t make,
                  void* opaque) {
     const auto gpus =
         instanceFunction<PFN_vkEnumeratePhysicalDevices>(instance, "vkEnumeratePhysicalDevices");
@@ -994,8 +1003,15 @@ void VulkanCore::frameReady(unsigned width, unsigned height) {
     const std::uint64_t key = 0;
     const std::uint32_t timeout = 1000;
     const VkWin32KeyedMutexAcquireReleaseInfoKHR keyed{
-        VK_STRUCTURE_TYPE_WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR, nullptr,
-        1, &slot.memory, &key, &timeout, 1, &slot.memory, &key};
+        VK_STRUCTURE_TYPE_WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR,
+        nullptr,
+        1,
+        &slot.memory,
+        &key,
+        &timeout,
+        1,
+        &slot.memory,
+        &key};
     submit.pNext = &keyed;
 #endif
     submit.waitSemaphoreCount = static_cast<std::uint32_t>(self.waitFor.size());
