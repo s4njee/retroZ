@@ -312,7 +312,9 @@ jobs:
           name: macos-app
           path: out
 
+      # The continuous build gets its Windows files once their bundled cores are approved.
       - uses: actions/download-artifact@v4
+        if: github.ref_type == 'tag' || vars.RETROZ_PUBLISH_WINDOWS == 'true'
         with:
           name: windows-app
           path: out
