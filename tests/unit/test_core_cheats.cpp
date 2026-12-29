@@ -15,6 +15,7 @@
 //
 // The DS has no Game Genie; its ROM's code runs from RAM. PlayStation and N64 need a BIOS or
 // boot code that can't be written here; docs/cheats.md has their manual checklist.
+#include "DiscFixture.h"
 #include "TestUtil.h"
 #include "emu/CheatCodes.h"
 #include "emu/Cheats.h"
@@ -27,6 +28,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -532,4 +534,395 @@ TEST_CASE("bundled cores: Sega test ROMs exercise cheats, states, rewind and bat
             }
         }
     }
+}
+
+TEST_CASE("bundled cores: PC Engine media, five pads and battery RAM") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_PCE_TEST_ROMS");
+    if (!cores || !*cores || !roms || !*roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_PCE_TEST_ROMS to run with Beetle PCE");
+        return;
+    }
+    const auto core = findCore(cores, "mednafen_pce");
+    REQUIRE_FALSE(core.empty());
+    const fs::path fixtures = roms;
+
+    struct Pads final : emu::InputSource {
+        static constexpr unsigned button(unsigned id) { return 1u << id; }
+        std::array<unsigned, 5> pressed{
+            button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_Y),
+            button(RETRO_DEVICE_ID_JOYPAD_B) | button(RETRO_DEVICE_ID_JOYPAD_X),
+            button(RETRO_DEVICE_ID_JOYPAD_START) | button(RETRO_DEVICE_ID_JOYPAD_L),
+            button(RETRO_DEVICE_ID_JOYPAD_SELECT) | button(RETRO_DEVICE_ID_JOYPAD_R),
+            button(RETRO_DEVICE_ID_JOYPAD_A) | button(RETRO_DEVICE_ID_JOYPAD_B) |
+                button(RETRO_DEVICE_ID_JOYPAD_Y) | button(RETRO_DEVICE_ID_JOYPAD_R),
+        };
+        void poll() override {}
+        std::int16_t state(unsigned port, unsigned device, unsigned index,
+                           unsigned id) const override {
+            if (port >= pressed.size() || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+            if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<std::int16_t>(pressed[port]);
+            return id < 16 && (pressed[port] & button(id)) != 0 ? 1 : 0;
+        }
+    } pads;
+
+    struct Game {
+        const char* name;
+        SystemId system;
+    };
+    constexpr Game games[]{
+        {"loop.pce", SystemId::PCE},     {"loop.sgx", SystemId::PCE},
+        {"pce-cd.cue", SystemId::PCECD}, {"pce-cd.iso", SystemId::PCECD},
+        {"pce-cd.chd", SystemId::PCECD},
+    };
+    for (const auto& game : games) {
+        SUBCASE(game.name) {
+            TempDir tmp;
+            CAPTURE(game.name);
+            auto path = fixtures / game.name;
+            if (path.extension() == ".chd") {
+                const auto sectors = retroz::file::readAll(fixtures / "pce-cd.iso");
+                REQUIRE(sectors);
+                const auto image = retroz::test::makeChd(
+                    retroz::test::frameSectors(*sectors, 0, 2448 - 2048),
+                    {"cdzl",
+                     2448,
+                     4 * 2448,
+                     {"TRACK:1 TYPE:MODE1 SUBTYPE:NONE FRAMES:32 PREGAP:0 PGTYPE:MODE1 "
+                      "PGSUB:RW POSTGAP:0"}});
+                path = tmp / game.name;
+                REQUIRE(retroz::file::writeAtomic(path, image).empty());
+            }
+            emu::ContentSelection selection;
+            REQUIRE(emu::detectContent(path, selection).empty());
+            REQUIRE(selection.system);
+            CHECK(selection.system->id == game.system);
+            emu::Session session{{tmp / "save", fixtures / "pce-cd-system", tmp / "work"}};
+            session.setOptionOverride("pce_multitap", "enabled");
+            for (const int player : {1, 3, 5}) {
+                session.setOptionOverride(std::format("pce_default_joypad_type_p{}", player),
+                                          "6 Buttons");
+            }
+            session.setInput(&pads);
+            REQUIRE(session.load(core, path, &selection).empty());
+            CHECK(session.devicePorts() == 5);
+            run(session, 3);
+
+            const auto ram = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+            REQUIRE(ram.size() > 0x42);
+            CHECK(ram[0x40] == (game.system == SystemId::PCECD ? 0 : 0x80));
+            CHECK(ram[0x41] == (game.system == SystemId::PCECD ? 0x43 : 0x48));
+            CHECK(ram[0x42] == 0x5A);
+            if (path.extension() == ".sgx") {
+                REQUIRE(ram.size() > 0x2000);
+                CHECK(ram[0x2000] == 0x67);
+            }
+            constexpr std::array<std::uint8_t, 5> basic{14, 13, 7, 11, 12};
+            constexpr std::array<std::uint8_t, 5> extra{14, 13, 11, 11, 6};
+            CHECK(std::ranges::equal(ram.subspan(0x10, basic.size()), basic));
+            CHECK(std::ranges::equal(ram.subspan(0x15, extra.size()), extra));
+
+            std::vector<std::uint8_t> state;
+            REQUIRE(session.serializeState(state).empty());
+            ram[0x20] = 0;
+            const auto battery = session.memory(RETRO_MEMORY_SAVE_RAM);
+            REQUIRE(battery.size() > 8);
+            battery[8] = 0xA5;
+            REQUIRE(session.unserializeState(state, true).empty());
+            CHECK(battery[8] == 0xA5);
+            REQUIRE(session.saveSram().empty());
+            session.unload();
+            REQUIRE(session.load(core, path, &selection).empty());
+            run(session, 3);
+            CHECK(session.memory(RETRO_MEMORY_SYSTEM_RAM)[0x42] == 0xA5);
+        }
+    }
+}
+
+TEST_CASE("bundled cores: classic handhelds and Atari run original cartridges") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_CLASSIC_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_CLASSIC_TEST_ROMS to test the classic cores");
+        return;
+    }
+
+    struct Pad final : emu::InputSource {
+        unsigned pressed = 0;
+        void poll() override {}
+        std::int16_t state(unsigned port, unsigned device, unsigned index,
+                           unsigned id) const override {
+            if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+            if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<std::int16_t>(pressed);
+            return id < 16 && (pressed & (1u << id)) != 0 ? 1 : 0;
+        }
+    } pad;
+
+    using enum SystemId;
+    struct Game {
+        const char* rom;
+        SystemId system;
+        std::uint32_t marker, spare;
+    };
+    constexpr Game fixtures[]{
+        {"loop.ngp", NGP, 0x4000, 0x4010},
+        {"loop.ngc", NGP, 0x4000, 0x4010},
+        {"loop.ws", WonderSwan, 0x1000, 0x1010},
+        {"loop.wsc", WonderSwan, 0x1000, 0x1010},
+        {"loop.vb", VirtualBoy, 0x05001000, 0x05001010},
+        {"loop.a26", Atari2600, 0x80, 0x90},
+        {"loop.a78", Atari7800, 0x1800, 0x1810},
+        {"loop.lnx", Lynx, 0x1000, 0x1010},
+    };
+
+    for (const auto& fixture : fixtures) {
+        SUBCASE(fixture.rom) {
+            TempDir tmp;
+            const auto path = fs::path(roms) / fixture.rom;
+            emu::ContentSelection selection;
+            REQUIRE(emu::detectContent(path, selection).empty());
+            REQUIRE(selection.system);
+            CHECK(selection.system->id == fixture.system);
+            const auto os = retroz::platform::currentOs();
+            const auto core = fs::path(cores) /
+                              retroz::systems::coreFileName(selection.system->cores.front(), os);
+            emu::Session session{{tmp / "saves", tmp / "system", tmp / "work"}};
+            pad.pressed = 1u << RETRO_DEVICE_ID_JOYPAD_UP;
+            session.setInput(&pad);
+            REQUIRE(session.load(core, path, &selection).empty());
+            run(session, 3);
+            CHECK(session.frame().width > 0);
+            CHECK(session.frame().height > 0);
+
+            auto memory = session.cheatMemory();
+            const auto peek = [&](std::uint32_t address) {
+                const auto offset = memory.offset(address);
+                REQUIRE(offset);
+                return memory.read(*offset, 1);
+            };
+            CHECK(peek(fixture.marker) == 0x5a);
+            emu::Cheat cheat;
+            cheat.ram = true;
+            cheat.address = fixture.spare;
+            cheat.value = 0x72;
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            run(session, 1); // Stella applies frontend changes to its RAM on the next frame.
+            CHECK(peek(fixture.spare) == 0x72);
+            std::vector<std::uint8_t> state;
+            REQUIRE(session.serializeState(state).empty());
+            cheat.value = 0x34;
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            REQUIRE(session.unserializeState(state, false).empty());
+            memory = session.cheatMemory();
+            CHECK(peek(fixture.spare) == 0x72);
+            emu::Rewind rewind;
+            rewind.configure(4, 1);
+            rewind.frame(session);
+            emu::applyRamCheats(memory, std::span(&cheat, 1));
+            run(session, 1);
+            REQUIRE(rewind.rewind(session));
+            memory = session.cheatMemory();
+            CHECK(peek(fixture.spare) == 0x72);
+
+            if (fixture.system == WonderSwan) {
+                const bool portrait = path.extension() == ".wsc";
+                CHECK(session.rotation() == (portrait ? 1u : 0u));
+                CHECK(session.frame().width == (portrait ? 144u : 224u));
+                CHECK(session.frame().height == (portrait ? 224u : 144u));
+                CHECK(peek(0x1001) == (portrait ? 0x20 : 0x21));
+                CHECK(peek(0x1002) == (portrait ? 0x12 : 0x10));
+                if (portrait) {
+                    session.setOptionOverride("wswan_rotate_display", "landscape");
+                } else {
+                    pad.pressed |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+                }
+                run(session, 3);
+                CHECK(session.rotation() == (portrait ? 0u : 1u));
+                CHECK(peek(0x1001) == (portrait ? 0x21 : 0x20));
+                CHECK(peek(0x1002) == (portrait ? 0x10 : 0x12));
+            }
+            if (fixture.system == Lynx) {
+                CHECK(session.frame().width == 160);
+                CHECK(session.frame().height == 102);
+                CHECK(peek(0x1001) == 0x80); // Up with Handy's default hardware handedness
+                pad.pressed |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+                run(session, 4);
+                CHECK(session.frame().width == 102);
+                CHECK(session.frame().height == 160);
+                const auto direction = peek(0x1001);
+                CHECK((direction == 0x10 || direction == 0x20));
+            }
+            if (fixture.system == VirtualBoy) {
+                REQUIRE(session.options().find("vb_3dmode"));
+                REQUIRE(session.options().find("vb_anaglyph_preset"));
+                REQUIRE(session.options().find("vb_color_mode"));
+                CHECK(session.options().set("vb_color_mode", "black & red"));
+                CHECK(session.options().set("vb_3dmode", "anaglyph"));
+                run(session, 1);
+                CHECK(session.frame().width == 384);
+            }
+
+            const auto battery = session.memory(RETRO_MEMORY_SAVE_RAM);
+            if (fixture.system == WonderSwan || fixture.system == VirtualBoy) {
+                REQUIRE(battery.size() > 16);
+                battery[16] = 0xa5;
+                REQUIRE(session.saveSram().empty());
+                session.unload();
+                REQUIRE(session.load(core, path, &selection).empty());
+                CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[16] == 0xa5);
+            }
+        }
+    }
+}
+
+TEST_CASE("bundled cores: SNES add-ons boot and keep cartridge saves separately") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_SNES_ADDON_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_SNES_ADDON_TEST_ROMS to test SNES add-ons");
+        return;
+    }
+    const auto contentDir = fs::path(roms);
+    const auto bios = contentDir / "snes-addon-system";
+    const auto core = [&](std::string_view name) {
+        return fs::path(cores) / retroz::systems::coreFileName(name, retroz::platform::currentOs());
+    };
+    TempDir tmp;
+    emu::Session session{{tmp / "saves", bios, tmp / "work"}};
+    SUBCASE("Sufami Turbo") {
+        const auto a = contentDir / "sufami-a.st";
+        const auto b = contentDir / "sufami-b.st";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(a, selection).empty());
+        const auto engine = core("snes9x");
+        const std::array one{a};
+        REQUIRE(session.loadSubsystem(engine, "multicart_addon", one, &selection).empty());
+        run(session, 3);
+        const auto ram = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+        REQUIRE(ram.size() > 0x102);
+        CHECK(ram[0x100] == 0x5a);
+        CHECK(ram[0x101] == 0xa1);
+        CHECK(ram[0x102] != 0xb2);
+        const auto aRam = session.memory(RETRO_MEMORY_SAVE_RAM);
+        REQUIRE(aRam.size() > 0);
+        aRam[0] = 0x12;
+        session.unload();
+
+        const std::array two{a, b};
+        REQUIRE(session.loadSubsystem(engine, "multicart_addon", two, &selection).empty());
+        run(session, 3);
+        const auto linkedRam = session.memory(RETRO_MEMORY_SYSTEM_RAM);
+        REQUIRE(linkedRam.size() > 0x102);
+        CHECK(linkedRam[0x101] == 0xa1);
+        CHECK(linkedRam[0x102] == 0xb2);
+        CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[0] == 0x12);
+        const auto& link = session.subsystems().front();
+        REQUIRE(link.roms.size() == 2);
+        REQUIRE_FALSE(link.roms[1].memory.empty());
+        const auto bRam = session.memory(link.roms[1].memory.front().type);
+        REQUIRE(bRam.size() > 0);
+        bRam[0] = 0x34;
+        session.unload();
+
+        REQUIRE(
+            session.loadSubsystem(engine, "multicart_addon", std::array{b}, &selection).empty());
+        REQUIRE_FALSE(session.memory(RETRO_MEMORY_SAVE_RAM).empty());
+        CHECK(session.memory(RETRO_MEMORY_SAVE_RAM)[0] == 0x34);
+    }
+    SUBCASE("Satellaview") {
+        const auto path = contentDir / "loop.bs";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(path, selection).empty());
+        REQUIRE(session.load(core("snes9x"), path, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+        REQUIRE_FALSE(session.memory(RETRO_MEMORY_SAVE_RAM).empty());
+        CHECK(session.sramFile().filename() == "loop.srm");
+        session.unload();
+
+        session.setDirs({tmp / "saves", tmp / "no-bios", tmp / "work"});
+        const auto missing = session.load(core("snes9x"), path, &selection);
+        CHECK(missing.find("BS-X.bin") != std::string::npos);
+        const auto standalone = contentDir / "loop-alone.bs";
+        REQUIRE(emu::detectContent(standalone, selection).empty());
+        REQUIRE(session.load(core("snes9x"), standalone, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+    }
+    SUBCASE("Super Game Boy") {
+        const auto path = contentDir / "sgb-loop.gb";
+        emu::ContentSelection selection;
+        REQUIRE(emu::detectContent(path, selection).empty());
+        REQUIRE(selection.system);
+        const auto saveDir = tmp / "saves" / selection.system->dataSubdirectory();
+        const auto save = saveDir / "sgb-loop.srm";
+        const std::vector<std::uint8_t> battery(8192, 0x4b);
+        REQUIRE(retroz::file::writeAtomic(save, battery).empty());
+        const auto old = fs::file_time_type::clock::now() - std::chrono::hours(1);
+        fs::last_write_time(save, old);
+        const auto previous = fs::last_write_time(save);
+        const std::array paths{path, bios / "SGB1.sfc"};
+        REQUIRE(session.loadSubsystem(core("bsnes"), "sgb", paths, &selection).empty());
+        run(session, 3);
+        CHECK(session.frame().width == 256);
+        REQUIRE(session.options().find("bsnes_hide_sgb_border"));
+        CHECK(session.options().set("bsnes_hide_sgb_border", "ON"));
+        run(session, 3);
+        CHECK(session.frame().width == 160);
+        CHECK(session.frame().height == 144);
+        session.unload();
+        CHECK(retroz::file::readAll(save) == battery);
+        CHECK(fs::last_write_time(save) != previous);
+
+        fs::last_write_time(save, old);
+        const auto beforeReadOnly = fs::last_write_time(save);
+        session.setSramWritable(false);
+        REQUIRE(session.loadSubsystem(core("bsnes"), "sgb", paths, &selection).empty());
+        run(session, 3);
+        session.unload();
+        CHECK(fs::last_write_time(save) == beforeReadOnly);
+        CHECK(retroz::file::readAll(save) == battery);
+        CHECK(fs::is_empty(tmp / "work"));
+    }
+}
+
+TEST_CASE("bundled cores: Beetle Saturn swaps a playlist and preserves both backups") {
+    const char* cores = SDL_getenv("RETROZ_CORES_DIR");
+    const char* roms = SDL_getenv("RETROZ_SATURN_TEST_ROMS");
+    if (!cores || !roms) {
+        MESSAGE("Set RETROZ_CORES_DIR and RETROZ_SATURN_TEST_ROMS to test Saturn discs");
+        return;
+    }
+    const auto rom = fs::path(roms) / "saturn.m3u";
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(rom, selection).empty());
+    REQUIRE(selection.system);
+    REQUIRE(selection.system->id == retroz::systems::SystemId::Saturn);
+    const auto core = fs::path(cores) / retroz::systems::coreFileName(
+                                            "mednafen_saturn", retroz::platform::currentOs());
+    TempDir temp;
+    emu::Session session{{temp / "saves", fs::path(roms) / "saturn-system", temp / "work"}};
+    session.loadOptions = [](const retroz::CoreInfo&) {
+        return std::map<std::string, std::string>{{"beetle_saturn_cart", "Backup Memory"}};
+    };
+    REQUIRE(session.load(core, rom, &selection).empty());
+    run(session, 4);
+    REQUIRE(session.discCount() == 2);
+    CHECK(session.discIndex() == 0);
+    REQUIRE(session.setTrayOpen(true));
+    CHECK(session.trayOpen());
+    REQUIRE(session.insertDisc(1));
+    REQUIRE(session.setTrayOpen(false));
+    CHECK(session.discIndex() == 1);
+    CHECK_FALSE(session.trayOpen());
+    run(session, 4);
+    session.unload();
+    const auto saveDir = temp / "saves" / "saturn";
+    const auto hasBackup = [&](std::string_view name) {
+        std::error_code ec;
+        const auto size = fs::file_size(saveDir / name, ec);
+        return !ec && size > 0;
+    };
+    CHECK((hasBackup("saturn.bkr") || hasBackup("saturn.srm")));
+    CHECK(hasBackup("saturn.bcr"));
 }

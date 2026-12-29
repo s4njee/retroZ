@@ -40,6 +40,19 @@ enum class Icon : std::uint8_t {
     GameGear,
     SegaCd,
     Sega32x,
+    PcEngine,
+    PcEngineCd,
+    NeoGeoPocket,
+    WonderSwan,
+    VirtualBoy,
+    Atari2600,
+    Atari7800,
+    Lynx,
+    Saturn,
+    Dreamcast,
+    Arcade,
+    PlayStation2,
+    Nintendo3ds,
     Cartridge, // any other
     Count
 };

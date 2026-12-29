@@ -17,7 +17,7 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 | CONFIG → BIOS | retroZ addition, after CORE OPTS: the BIOS folder and each BIOS file the default cores use (found, missing or a bad dump, by MD5). It opens by itself when a PlayStation game is opened without a BIOS |
 | CHEAT → ADD CODE, BROWSE, SEARCH | As in ZSNES; see CHEAT and CHEAT SEARCH below |
 | NETPLAY → INTERNET | Greyed out, as in ZSNES 1.51 |
-| MISC → MOVIE OPT, KEY COMB. | Say "isn't available yet" |
+| MISC → KEY COMB. | Says "isn't available yet" |
 | MISC → SAVE CFG | Writes `retroz.cfg` (ZSNES wrote `zsnesl.cfg` and friends) |
 
 ## LOAD GAME
@@ -30,6 +30,11 @@ A setting retroZ can't honor is still drawn where ZSNES had it, but greyed out (
 | FORCE NTSC / PAL | Sets the SNES core's region option (`snes9x_region`) when the next game loads, over any value CORE OPTIONS set |
 | FORCE LOROM / HIROM | Kept, but the Snes9x core has no option for it, so it has no effect |
 | Recent games | Games loaded from the command line or by dragging a file onto the window are added too |
+| Sufami Turbo | ZSNES 1.51 loaded a single `.st` through LOAD and linked two cartridges through the command line. retroZ opens the first the same way. Select a second cartridge in GAME → LOAD and choose CART B. CONFIG → BIOS shows `STBIOS.bin`, whose path ZSNES set in CONFIG → PATHS |
+| Satellaview | Both open `.bs` directly. ZSNES had a separate BIOS path for `BS-X.bin`, which retroZ checks in CONFIG → BIOS. Snes9x uses the image for the memory packs that need it |
+| Super Game Boy | ZSNES 1.51 did not emulate the Game Boy hardware. retroZ offers a per-game SUPER GAME BOY checkbox in LOAD and runs the .gb file in bsnes with the supplied boot image |
+
+The add-on comparison follows the [ZSNES 1.51 manual](https://sources.debian.org/data/main/z/zsnes/1.510%2Bbz2-10.1/docs/readme.htm/games.htm#special_carts).
 
 ## INPUT DEVICE
 
@@ -69,6 +74,14 @@ ZSNES 1.51's CONFIG → DEVICES chose SNES add-ons. retroZ asks the loaded core 
 | FILTERS tab | Supports bilinear interpolation, the SaI family, HQ2x–HQ4x, NTSC, the three scanline strengths and grayscale. [Video filter reference](video-filters.md) |
 | NTSC | Uses the composite preset. The original 1.51 NTSC basic and advanced tuning panels are outside the current video screen |
 | Fullscreen | The menu-bar button and Alt+Enter (Control+Command+F on macOS) switch between the last windowed and borderless fullscreen modes |
+
+## Movie options
+
+MOVIE OPTIONS uses the Controls and Dumping tabs, slots 0–9 and the button positions
+from ZSNES 1.51. Controls includes NOW, POWER and RESET, the chapter buttons and their
+bindings, and DISPLAY FRAME COUNTER. retroZ uses a libretro starting state and its own
+movie format. The Dumping tab selects live play or a movie, with the current video
+effects as an option.
 
 ## SOUND CONFIG
 

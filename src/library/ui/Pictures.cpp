@@ -116,13 +116,28 @@ video::Frame resize(const video::Frame& picture, Size size) {
     return out;
 }
 
+Pictures::Pictures(std::size_t budget, Read read)
+    : budget_(budget), jobs_(std::make_shared<Jobs>()) {
+    jobs_->read = read ? std::move(read) : readPicture;
+}
+
 Pictures::~Pictures() {
+    bool busy;
     {
-        const std::lock_guard lock(mutex_);
-        stop_ = true;
+        const std::lock_guard lock(jobs_->mutex);
+        jobs_->stop = true;
+        busy = jobs_->busy != 0;
     }
-    wake_.notify_all();
-    for (auto& thread : threads_) thread.join();
+    jobs_->wake.notify_all();
+    for (auto& thread : threads_) {
+        if (busy) {
+            // A provider may hold a read past Quit. The threads own the queue until they return.
+            platform::cancelFileIo(thread);
+            thread.detach();
+        } else {
+            thread.join();
+        }
+    }
 }
 
 Pictures::Found Pictures::get(const fs::path& file, Size box) {
@@ -135,17 +150,18 @@ Pictures::Found Pictures::get(const fs::path& file, Size box) {
         return {&entry.picture, false};
     }
     {
-        const std::lock_guard lock(mutex_);
+        const std::lock_guard lock(jobs_->mutex);
         // One that a thread is working on isn't in the list any more, and isn't put back.
-        if (const auto job = wanted_.find(it->first); job != wanted_.end())
+        if (const auto job = jobs_->wanted.find(it->first); job != jobs_->wanted.end())
             job->second = drawing_;
         else if (isNew)
-            wanted_.emplace(it->first, drawing_);
+            jobs_->wanted.emplace(it->first, drawing_);
         if (threads_.empty()) {
-            for (unsigned i = 0; i < kThreads; ++i) threads_.emplace_back([this] { work(); });
+            for (unsigned i = 0; i < kThreads; ++i)
+                threads_.emplace_back([jobs = jobs_] { jobs->work(); });
         }
     }
-    wake_.notify_one();
+    jobs_->wake.notify_one();
     for (auto other = entries_.lower_bound({file, Size{}});
          other != entries_.end() && other->first.first == file; ++other) {
         if (!other->second.ready) continue;
@@ -158,8 +174,8 @@ Pictures::Found Pictures::get(const fs::path& file, Size box) {
 
 void Pictures::beginDrawing() {
     {
-        const std::lock_guard lock(mutex_);
-        std::erase_if(wanted_, [&](const auto& job) { return job.second < drawing_; });
+        const std::lock_guard lock(jobs_->mutex);
+        std::erase_if(jobs_->wanted, [&](const auto& job) { return job.second < drawing_; });
     }
     std::size_t size = 0;
     std::vector<std::pair<std::uint64_t, const Key*>> old;
@@ -180,11 +196,12 @@ void Pictures::beginDrawing() {
 bool Pictures::poll() {
     std::vector<std::pair<Key, video::Frame>> made;
     {
-        const std::lock_guard lock(mutex_);
-        made.swap(made_);
+        const std::lock_guard lock(jobs_->mutex);
+        made.swap(jobs_->made);
     }
     bool shown = false;
     for (auto& [key, picture] : made) {
+        if (picture.pixels.empty()) log::warn("Could not read {}", platform::pathToUtf8(key.first));
         const auto [it, isNew] = entries_.try_emplace(std::move(key));
         if (isNew) it->second.used = drawing_ - 1;
         it->second.picture = std::move(picture);
@@ -195,44 +212,44 @@ bool Pictures::poll() {
 }
 
 void Pictures::waitForAll() {
-    std::unique_lock lock(mutex_);
-    idle_.wait(lock, [&] { return wanted_.empty() && busy_ == 0; });
+    std::unique_lock lock(jobs_->mutex);
+    jobs_->idle.wait(lock, [&] { return jobs_->wanted.empty() && jobs_->busy == 0; });
 }
 
 // Takes the job that was asked for last: what is on screen now.
-bool Pictures::take(std::unique_lock<std::mutex>& lock, Key& job) {
-    wake_.wait(lock, [&] { return stop_ || !wanted_.empty(); });
-    if (stop_) return false;
+bool Pictures::Jobs::take(std::unique_lock<std::mutex>& lock, Key& job) {
+    wake.wait(lock, [&] { return stop || !wanted.empty(); });
+    if (stop) return false;
     const auto it =
-        std::ranges::max_element(wanted_, {}, &std::pair<const Key, std::uint64_t>::second);
+        std::ranges::max_element(wanted, {}, &std::pair<const Key, std::uint64_t>::second);
     job = it->first;
-    wanted_.erase(it);
-    ++busy_;
+    wanted.erase(it);
+    ++busy;
     return true;
 }
 
-void Pictures::work() {
+void Pictures::Jobs::work() {
     // The same file is often wanted in two sizes, one after the other.
     fs::path lastFile;
     std::optional<video::Frame> last;
     Key job;
-    std::unique_lock lock(mutex_);
+    std::unique_lock lock(mutex);
     while (take(lock, job)) {
         lock.unlock();
         if (job.first != lastFile || !last) {
             lastFile = job.first;
-            last = readPicture(job.first);
-            if (!last) log::warn("Could not read {}", platform::pathToUtf8(job.first));
+            last = read(job.first);
         }
-        video::Frame made;
+        video::Frame picture;
         if (last) {
             const Size has{static_cast<int>(last->width), static_cast<int>(last->height)};
-            made = resize(*last, fitted(has, job.second));
+            picture = resize(*last, fitted(has, job.second));
         }
         lock.lock();
-        made_.emplace_back(std::move(job), std::move(made));
-        --busy_;
-        if (wanted_.empty() && busy_ == 0) idle_.notify_all();
+        if (stop) return;
+        made.emplace_back(std::move(job), std::move(picture));
+        --busy;
+        if (wanted.empty() && busy == 0) idle.notify_all();
     }
 }
 

@@ -143,16 +143,23 @@ InputManager::~InputManager() {
     }
 }
 
+void InputManager::configure(const config::Settings::Input& input) {
+    if (!input.rumble) stopRumble();
+    input_ = input;
+}
+
 void InputManager::handleEvent(const SDL_Event& event) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) addGamepad(event.gdevice.which);
     if (event.type == SDL_EVENT_GAMEPAD_REMOVED) removeGamepad(event.gdevice.which);
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
+        mousePosition_ = SDL_FPoint{event.motion.x, event.motion.y};
         mouseLive_.dx += event.motion.xrel;
         mouseLive_.dy += event.motion.yrel;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
+        mousePosition_ = SDL_FPoint{event.button.x, event.button.y};
         if (event.button.button >= 1 && event.button.button <= 5) {
             const auto mask =
                 static_cast<std::uint8_t>(1U << static_cast<unsigned>(event.button.button - 1));
@@ -166,28 +173,99 @@ void InputManager::handleEvent(const SDL_Event& event) {
         mouseLive_.wheelX += static_cast<int>(event.wheel.integer_x);
         mouseLive_.wheelY += static_cast<int>(event.wheel.integer_y);
         break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        mousePosition_.reset();
+        pointerLive_ = {};
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_MINIMIZED: resetMouse(); break;
     default: break;
     }
-    if (taps_.size() >= 64) return; // nobody is clearing them (no game running)
     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
-        taps_.push_back(Binding::key(event.key.scancode));
+        rememberTap(Binding::key(event.key.scancode));
     } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         if (const int slot = padSlot(event.gbutton.which); slot >= 0) {
-            taps_.push_back(Binding::button(slot, event.gbutton.button));
+            rememberTap(Binding::button(slot, event.gbutton.button));
         }
     } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
                std::abs(static_cast<int>(event.gaxis.value)) > kTriggerThreshold) {
         if (const int slot = padSlot(event.gaxis.which); slot >= 0) {
-            taps_.push_back(Binding::axis(slot, event.gaxis.axis, event.gaxis.value < 0));
+            rememberTap(Binding::axis(slot, event.gaxis.axis, event.gaxis.value < 0));
         }
     }
 }
 
-bool InputManager::heldOrTapped(const Binding& b) const {
-    if (held(b)) return true;
-    return std::ranges::any_of(taps_, [&](const Binding& t) {
-        return t.kind == b.kind && t.code == b.code && t.pad == b.pad && t.negative == b.negative;
+void InputManager::rememberTap(const Binding& b) {
+    const bool gameplayButton = isGameplayButton(b);
+    const bool direction = gameplayButton && isDirection(b);
+    // A new direction can replace the tail of a released direction on the same device.
+    if (direction) {
+        std::erase_if(taps_, [&](const Tap& tap) {
+            return tap.carried && tap.direction && tap.binding.kind == b.kind &&
+                   tap.binding.pad == b.pad;
+        });
+    }
+    // Some games miss a gameplay button visible for only one frame.
+    const Tap press{.binding = b, .keepOneMoreDraw = gameplayButton, .direction = direction};
+    if (const auto tap = std::ranges::find(taps_, b, &Tap::binding); tap != taps_.end()) {
+        *tap = press;
+    } else if (taps_.size() < 64) {
+        taps_.push_back(press);
+    }
+}
+
+bool InputManager::isGameplayButton(const Binding& b) const {
+    if (b.kind == Binding::Kind::PadAxis) return false;
+    if (b.kind == Binding::Kind::PadButton &&
+        input_.players[static_cast<std::size_t>(b.pad)].device != 0 &&
+        retroButtonForGamepadButton(static_cast<SDL_GamepadButton>(b.code)) >= 0)
+        return true;
+    return std::ranges::any_of(input_.players, [&](const config::PlayerInput& player) {
+        return player.device != 0 && std::ranges::find(player.keys, b) != player.keys.end();
     });
+}
+
+bool InputManager::isDirection(const Binding& b) const {
+    if (b.kind == Binding::Kind::PadButton) {
+        const int button = retroButtonForGamepadButton(static_cast<SDL_GamepadButton>(b.code));
+        if (button >= RETRO_DEVICE_ID_JOYPAD_UP && button <= RETRO_DEVICE_ID_JOYPAD_RIGHT)
+            return true;
+    }
+    using config::Control;
+    constexpr std::array directions{Control::Up,       Control::Down,     Control::Left,
+                                    Control::Right,    Control::UpLeft,   Control::UpRight,
+                                    Control::DownLeft, Control::DownRight};
+    return std::ranges::any_of(input_.players, [&](const config::PlayerInput& player) {
+        return player.device != 0 && std::ranges::any_of(directions, [&](Control direction) {
+                   return player[direction] == b;
+               });
+    });
+}
+
+bool InputManager::pressed(const Binding& b, bool thisDrawOnly) const {
+    if (held(b)) return true;
+    return std::ranges::any_of(
+        taps_, [&](const Tap& tap) { return tap.binding == b && (!thisDrawOnly || tap.thisDraw); });
+}
+
+bool InputManager::heldOrTapped(const Binding& b) const { return pressed(b, true); }
+
+void InputManager::finishDraw(bool playing) {
+    if (!playing) {
+        clearTaps();
+        stopRumble();
+    } else {
+        if (polledThisDraw_)
+            std::erase_if(taps_, [](const Tap& tap) { return !tap.keepOneMoreDraw; });
+        for (auto& tap : taps_) {
+            tap.thisDraw = false;
+            if (polledThisDraw_) {
+                tap.keepOneMoreDraw = false;
+                tap.carried = true;
+            }
+        }
+    }
+    polledThisDraw_ = false;
 }
 
 void InputManager::addGamepad(SDL_JoystickID id) {
@@ -215,6 +293,13 @@ void InputManager::removeGamepad(SDL_JoystickID id) {
             SDL_CloseGamepad(gamepads_[i]);
             gamepads_[i] = nullptr;
             ports_[i] = PortState{};
+            rumble_[i] = {};
+            std::erase_if(taps_, [i](const Tap& tap) {
+                const auto& binding = tap.binding;
+                return (binding.kind == Binding::Kind::PadButton ||
+                        binding.kind == Binding::Kind::PadAxis) &&
+                       binding.pad == static_cast<int>(i);
+            });
             log::info("Gamepad disconnected from port {}", i + 1);
         }
     }
@@ -239,7 +324,7 @@ bool InputManager::held(const Binding& b) const {
     case Binding::Kind::Key: {
         int numKeys = 0;
         const bool* keys = SDL_GetKeyboardState(&numKeys); // SDL's own array; cheap
-        return b.code < numKeys && keys[b.code];
+        return b.code >= 0 && b.code < numKeys && keys[b.code];
     }
     case Binding::Kind::PadButton:
     case Binding::Kind::PadAxis: {
@@ -285,9 +370,22 @@ bool InputManager::setRumble(unsigned port, bool strong, std::uint16_t strength)
     if (port >= kMaxPorts || !input_.rumble) return false;
     SDL_Gamepad* pad = gamepads_[port];
     if (!pad) return false;
-    rumble_[port][strong ? 1 : 0] = strength;
+    auto motors = rumble_[port];
+    motors[strong ? 1 : 0] = strength;
     // A long duration, renewed with every change; the core sets 0 to stop.
-    return SDL_RumbleGamepad(pad, rumble_[port][1], rumble_[port][0], 5000);
+    if (!SDL_RumbleGamepad(pad, motors[1], motors[0], 5000)) return false;
+    rumble_[port] = motors;
+    return true;
+}
+
+void InputManager::stopRumble() {
+    for (std::size_t port = 0; port < gamepads_.size(); ++port) {
+        auto& motors = rumble_[port];
+        if (gamepads_[port] && (motors[0] != 0 || motors[1] != 0)) {
+            SDL_RumbleGamepad(gamepads_[port], 0, 0, 0);
+            motors = {};
+        }
+    }
 }
 
 Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down) {
@@ -310,7 +408,25 @@ Pointer pointerAt(const video::Rect& viewport, float px, float py, bool down) {
     return p;
 }
 
+void InputManager::resetMouse() {
+    mouseLive_ = {};
+    mousePosition_.reset();
+    pointerLive_ = {};
+}
+
+void InputManager::mapPointer(const video::Rect& viewport, float pixelsPerPoint, bool swapButtons) {
+    if (!mousePosition_ || pixelsPerPoint <= 0) {
+        pointerLive_ = {};
+        return;
+    }
+    const auto primary = swapButtons ? SDL_BUTTON_RMASK : SDL_BUTTON_LMASK;
+    pointerLive_ =
+        pointerAt(viewport, mousePosition_->x * pixelsPerPoint, mousePosition_->y * pixelsPerPoint,
+                  (mouseLive_.buttons & primary) != 0);
+}
+
 void InputManager::poll() {
+    polledThisDraw_ = true;
     ports_.fill(PortState{});
     pointer_ = enabled_ ? pointerLive_ : Pointer{};
     mouse_ = enabled_ ? mouseLive_ : Mouse{};
@@ -321,7 +437,7 @@ void InputManager::poll() {
 
     ++turboFrame_;
     const auto pressed = [this](const Binding& b) {
-        return !(keyboardToCore_ && b.kind == Binding::Kind::Key) && held(b);
+        return !(keyboardToCore_ && b.kind == Binding::Kind::Key) && this->pressed(b, false);
     };
     const bool walking = !input_.walk.empty() && pressed(input_.walk);
     for (std::size_t port = 0; port < kMaxPorts; ++port) {
@@ -340,7 +456,7 @@ void InputManager::poll() {
         for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b) {
             const auto button = static_cast<SDL_GamepadButton>(b);
             const int id = retroButtonForGamepadButton(button);
-            if (id >= 0 && SDL_GetGamepadButton(pad, button))
+            if (id >= 0 && this->pressed(Binding::button(static_cast<int>(i), button), false))
                 p.buttons |= bit(static_cast<unsigned>(id));
         }
 

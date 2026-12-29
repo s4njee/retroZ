@@ -14,22 +14,31 @@ void Sram::attach(void* memory, std::size_t size, std::filesystem::path file) {
     memory_ = static_cast<std::uint8_t*>(memory);
     size_ = memory ? size : 0;
     file_ = std::move(file);
-    lastSaved_.assign(memory_, memory_ + size_);
+    if (attached())
+        lastSaved_.assign(memory_, memory_ + size_);
+    else
+        lastSaved_.clear();
+    unreadable_ = false;
 }
 
 void Sram::detach() {
     memory_ = nullptr;
     size_ = 0;
     lastSaved_.clear();
+    unreadable_ = false;
 }
 
 bool Sram::load() {
     if (!attached()) return true;
     std::error_code ec;
-    if (!std::filesystem::exists(file_, ec)) return true;
+    unreadable_ = false;
+    // An error here (a folder that can't be searched, a share that went away) isn't "no save".
+    const bool exists = std::filesystem::exists(file_, ec);
+    if (!exists && !ec) return true;
 
-    const auto data = file::readAll(file_);
+    const auto data = exists ? file::readAll(file_) : std::nullopt;
     if (!data) {
+        unreadable_ = true;
         log::warn("Could not read save file {}", platform::pathToUtf8(file_));
         return false;
     }
@@ -48,11 +57,25 @@ bool Sram::dirty() const {
 }
 
 std::string Sram::save(bool force) {
-    if (!attached() || (!force && !dirty())) return {};
-    std::vector<std::uint8_t> snapshot(memory_, memory_ + size_);
-    if (auto err = file::writeAtomic(file_, snapshot); !err.empty()) return err;
-    lastSaved_ = std::move(snapshot);
-    log::debug("Saved {}", platform::pathToUtf8(file_));
+    if (unreadable_ && attached() && (force || dirty()))
+        return platform::pathToUtf8(file_) + " could not be read, so it was not replaced";
+    auto write = snapshot(force);
+    if (!write) return {};
+    if (auto err = write->write(); !err.empty()) return err;
+    recordSaved(std::move(*write));
+    return {};
+}
+
+std::optional<Sram::Snapshot> Sram::snapshot(bool force) const {
+    if (unreadable_ || !attached() || (!force && !dirty())) return std::nullopt;
+    return Snapshot{file_, std::vector<std::uint8_t>(memory_, memory_ + size_)};
+}
+
+void Sram::recordSaved(Snapshot written) { lastSaved_ = std::move(written.bytes); }
+
+std::string Sram::Snapshot::write() const {
+    if (auto err = file::writeAtomic(file, bytes); !err.empty()) return err;
+    log::debug("Saved {}", platform::pathToUtf8(file));
     return {};
 }
 

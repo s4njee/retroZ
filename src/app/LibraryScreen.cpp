@@ -147,9 +147,10 @@ std::optional<ui::Key> libraryKeyFor(const SDL_KeyboardEvent& key) {
 }
 
 LibraryScreen::LibraryScreen(config::Settings& settings, library::History& history,
-                             fs::path indexFile, Actions actions)
-    : settings_(settings), shelf_(settings.library.folders, history, indexFile,
-                                  library::defaultEsDeFolder(), scrapedFolder(indexFile)),
+                             fs::path indexFile, Actions actions, fs::path portableRoot)
+    : settings_(settings),
+      shelf_(settings.library.folders, history, indexFile, library::defaultEsDeFolder(),
+             scrapedFolder(indexFile), std::move(portableRoot)),
       actions_(std::move(actions)), chosen_(std::make_shared<Chosen>()),
       view_(settings.library,
             [this] {
@@ -173,6 +174,7 @@ LibraryScreen::LibraryScreen(config::Settings& settings, library::History& histo
                 };
                 a.scan = [this] { shelf_.scan(); };
                 a.classicMenus = [this] { actions_.classicMenus(); };
+                a.showDataFolder = actions_.showDataFolder;
                 a.checkScraper = [this] {
                     view_.setScraper(!scraped_.empty() &&
                                      !platform::findSkyscraper(
@@ -402,7 +404,8 @@ void LibraryScreen::update() {
     updateGetting();
 }
 
-void LibraryScreen::draw(SDL_Window* window, video::Presenter& presenter, int width, int height) {
+void LibraryScreen::draw(SDL_Window* window, video::Presenter& presenter, int width, int height,
+                         video::VulkanPresenter* vulkan) {
     window_ = window;
     float scale = SDL_GetWindowDisplayScale(window);
     if (scale <= 0) scale = 1;
@@ -411,11 +414,17 @@ void LibraryScreen::draw(SDL_Window* window, video::Presenter& presenter, int wi
     playVideos(window);
     drawn = view_.render(width, height, scale) || drawn;
     if (drawn || !uploaded_) {
-        presenter.upload(view_.frame());
+        if (vulkan)
+            vulkan->upload(video::VulkanPresenter::Layer::Library, view_.frame());
+        else
+            presenter.upload(view_.frame());
         uploaded_ = true;
     }
-    drawVideos(height);
-    presenter.overlay(height, {0, 0, width, height});
+    drawVideos(height, vulkan);
+    if (vulkan)
+        vulkan->draw(video::VulkanPresenter::Layer::Library, {0, 0, width, height}, true);
+    else
+        presenter.overlay(height, {0, 0, width, height});
     const auto screen = view_.screenName();
     if (drawn && screen != displayedView_) {
         displayedView_ = screen;
@@ -447,31 +456,38 @@ void LibraryScreen::playVideos(SDL_Window* window) {
     view_.setPlaying(std::move(playing));
 }
 
-void LibraryScreen::drawVideos(int height) {
+void LibraryScreen::drawVideos(int height, video::VulkanPresenter* vulkan) {
     const auto& playing = videos_.playing();
     std::erase_if(images_, [&](const auto& entry) {
         return std::ranges::find(playing, entry.first, &library::Videos::Playing::file) ==
                playing.end();
     });
     if (playing.empty()) return;
-    if (!planar_) planar_.emplace();
+    if (!vulkan && !planar_) planar_.emplace();
     for (const auto& video : playing) {
         auto& to = images_[video.file];
         if (std::exchange(to.revision, video.revision) == video.revision) continue;
         const auto& p = *video.picture;
-        to.image.upload({p.width,
-                         p.height,
-                         {p.planes[0].data(), p.planes[1].data(), p.planes[2].data()},
-                         p.fullRange,
-                         p.bt709});
+        if (vulkan) {
+            vulkan->uploadVideo(to.vulkanImage, p.width, p.height, p.planes[0].data(),
+                                p.planes[1].data(), p.planes[2].data(), p.fullRange, p.bt709);
+        } else {
+            to.image.upload({p.width,
+                             p.height,
+                             {p.planes[0].data(), p.planes[1].data(), p.planes[2].data()},
+                             p.fullRange,
+                             p.bt709});
+        }
     }
     for (const auto& spot : view_.videoSpots()) {
         const auto it = images_.find(spot.file);
         if (it == images_.end()) continue;
-        planar_->draw(height,
-                      {static_cast<int>(spot.box.x), static_cast<int>(spot.box.y),
-                       static_cast<int>(spot.box.w), static_cast<int>(spot.box.h)},
-                      it->second.image);
+        const video::Rect rect{static_cast<int>(spot.box.x), static_cast<int>(spot.box.y),
+                               static_cast<int>(spot.box.w), static_cast<int>(spot.box.h)};
+        if (vulkan)
+            vulkan->drawVideo(it->second.vulkanImage, rect);
+        else
+            planar_->draw(height, rect, it->second.image);
     }
 }
 

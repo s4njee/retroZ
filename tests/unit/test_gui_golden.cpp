@@ -124,6 +124,37 @@ TEST_CASE("golden: Sega input bindings") {
     }
 }
 
+TEST_CASE("golden: classic handheld and Atari input bindings") {
+    using enum retroz::systems::SystemId;
+    struct Fixture {
+        retroz::systems::SystemId system;
+        const char* image;
+        unsigned button;
+        const char* label;
+    };
+    for (const Fixture fixture :
+         {Fixture{NGP, "window_input_ngp", RETRO_DEVICE_ID_JOYPAD_START, "Option"},
+          Fixture{WonderSwan, "window_input_wonderswan", RETRO_DEVICE_ID_JOYPAD_SELECT,
+                  "Rotate screen + active D-Pad"},
+          Fixture{VirtualBoy, "window_input_virtualboy", RETRO_DEVICE_ID_JOYPAD_R2,
+                  "Right D-Pad Left"},
+          Fixture{Atari2600, "window_input_atari2600", RETRO_DEVICE_ID_JOYPAD_B, "Fire"},
+          Fixture{Atari7800, "window_input_atari7800", RETRO_DEVICE_ID_JOYPAD_X, "Console Reset"},
+          Fixture{Lynx, "window_input_lynx", RETRO_DEVICE_ID_JOYPAD_L, "Option 1"}}) {
+        GuiHarness h;
+        const auto& system = *retroz::systems::forId(fixture.system);
+        const auto game = fakeGame(160, 102);
+        h.g.setGameInfo(
+            {std::string(system.cores.front()), "", "", std::string(system.name), fixture.system});
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_UP}] = "Up";
+        h.host.inputLabels[{0, RETRO_DEVICE_ID_JOYPAD_A}] = "A";
+        h.host.inputLabels[{0, fixture.button}] = fixture.label;
+        h.g.open(&game, true);
+        h.g.openWindow(WindowId::Input);
+        render(h.g, fixture.image);
+    }
+}
+
 TEST_CASE("golden: GUI over a paused game, each menu") {
     GuiHarness h;
     auto& g = h.g;
@@ -455,17 +486,28 @@ TEST_CASE("golden: CONFIG and MISC windows") {
         h.g.openWindow(WindowId::About);
         h.g.mouseMoved(250, 215);
         h.g.render();
-        // The second line names the OS ("LINUX VERSION", "WIN VERSION", ...); blank it.
+        // The About text is checked by the recording theme. Mask the build version and OS here.
         Frame frame = h.g.frame();
         const auto [wx, wy] = h.g.windowPosition(WindowId::About);
-        for (int y = wy + 24; y <= wy + 31; ++y) {
-            for (int x = wx + 1; x < wx + 88; ++x) {
-                const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
-                frame.pixels[row * 256 + static_cast<std::size_t>(x)] = 0xFF000000u;
+        const auto maskText = [&](int top, int bottom, int width) {
+            for (int y = wy + top; y <= wy + bottom; ++y) {
+                for (int x = wx + 1; x < wx + width; ++x) {
+                    const auto row = static_cast<std::size_t>(y - gui::kFirstVisibleRow);
+                    frame.pixels[row * frame.width + static_cast<std::size_t>(x)] = 0xFF000000u;
+                }
             }
-        }
+        };
+        maskText(15, 21, 175);
+        maskText(24, 31, 88);
         checkGolden("window_about", frame);
     }
+}
+
+TEST_CASE("golden: movie controls and dumping") {
+    GuiHarness h;
+    windowScene(h, WindowId::Movie, "window_movie_controls");
+    h.g.key(GuiKey::Tab);
+    render(h.g, "window_movie_dumping");
 }
 
 TEST_CASE("golden: VIDEO shader parameters") {
@@ -782,4 +824,10 @@ TEST_CASE("golden: GameCube input on the MORE KEYS page, and the DEVICES window"
         h.g.mouseMoved(250, 215);
         render(h.g, "window_devices_no_game");
     }
+}
+
+TEST_CASE("golden: core downloads window without a signed catalog") {
+    GuiHarness h;
+    h.settings.paths.cores = "/nonexistent-retroz-cores-for-golden";
+    windowScene(h, WindowId::Cores, "window_cores");
 }

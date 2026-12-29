@@ -50,5 +50,7 @@ struct CueTrack {
     bool raw = false;            // ...unless the sector's own header says where
 };
 std::optional<CueTrack> firstDataTrack(std::string_view cueSheet);
+std::vector<std::string> cueFiles(std::string_view cueSheet);
+std::filesystem::path cueDataFile(const std::filesystem::path& path);
 
 } // namespace retroz::systems

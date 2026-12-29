@@ -85,7 +85,11 @@ static bool create_device2(struct retro_vulkan_context* context, VkInstance inst
     VkDeviceCreateInfo info;
     PFN_vkGetDeviceProcAddr get_device =
         (PFN_vkGetDeviceProcAddr)get(instance, "vkGetDeviceProcAddr");
-    if (!surface) return false; /* Dolphin needs one too */
+#ifdef __APPLE__
+    if (!surface) return false; /* Exercise the headless surface Dolphin expects on macOS. */
+#else
+    (void)surface; /* A surface is optional for offscreen libretro rendering. */
+#endif
     if (!gpu && ((PFN_vkEnumeratePhysicalDevices)get(instance, "vkEnumeratePhysicalDevices"))(
                     instance, &count, &gpu) < 0) {
         return false;

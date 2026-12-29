@@ -1,5 +1,6 @@
 #include "input/InputManager.h"
 
+#include <SDL3/SDL_init.h>
 #include <doctest.h>
 #include <libretro.h>
 
@@ -119,16 +120,56 @@ TEST_CASE("the mouse over the game is libretro's pointer, clamped and offscreen 
     CHECK(p.x == -0x7FFF);
     CHECK_FALSE(p.inside);
     CHECK_FALSE(input::pointerAt({}, 1.0f, 1.0f, true).inside);
+}
 
-    input::InputManager mgr;
-    mgr.setPointer(input::pointerAt(game, 356.0f, 576.0f, true));
-    // Nothing reaches the core before the next poll.
-    CHECK(mgr.state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) == 0);
+TEST_CASE("a touch follows viewport and pixel density changes and clears on focus loss") {
+    for (const float density : {1.0f, 1.5f, 2.0f}) {
+        CAPTURE(density);
+        input::InputManager mgr;
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.button = SDL_BUTTON_RIGHT;
+        e.button.down = true;
+        e.button.x = 356.0f / density;
+        e.button.y = 576.0f / density;
+        mgr.handleEvent(e);
+        const auto pointer = [&](unsigned id) { return mgr.state(0, RETRO_DEVICE_POINTER, 0, id); };
+        mgr.mapPointer({100, 0, 512, 768}, density, true);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 0); // still between core polls
+        mgr.poll();
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 1);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_X) == 0);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_Y) == 0x4000);
+
+        mgr.mapPointer({200, 0, 1024, 1536}, density * 2.0f, true);
+        mgr.poll();
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 1);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_X) == 0);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_Y) == 0x4000);
+
+        mgr.mapPointer({156, 0, 512, 768}, density, true);
+        mgr.poll();
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 1);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_X) == -7168);
+
+        SDL_Event focus{};
+        focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+        mgr.handleEvent(focus);
+        mgr.mapPointer({156, 0, 512, 768}, density, true);
+        mgr.poll();
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 0);
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN) == 1);
+
+        mgr.handleEvent(e);
+        mgr.mapPointer({156, 0, 512, 768}, density, true);
+        mgr.releaseAll();
+        mgr.poll();
+        CHECK(pointer(RETRO_DEVICE_ID_POINTER_PRESSED) == 0);
+    }
 }
 
 TEST_CASE("the mouse is libretro's mouse and light gun, as of each poll") {
     input::InputManager mgr;
-    mgr.setPointer({.x = 1000, .y = -2000, .inside = true, .down = false});
     SDL_Event e{};
     e.type = SDL_EVENT_MOUSE_MOTION;
     e.motion.xrel = 12.0f;
@@ -139,7 +180,10 @@ TEST_CASE("the mouse is libretro's mouse and light gun, as of each poll") {
     e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
     e.button.button = SDL_BUTTON_MIDDLE;
     e.button.down = true;
+    e.button.x = 33767.0f;
+    e.button.y = 30767.0f;
     mgr.handleEvent(e);
+    mgr.mapPointer({0, 0, 65534, 65534}, 1.0f, false);
     e = {};
     e.type = SDL_EVENT_MOUSE_WHEEL;
     e.wheel.integer_y = -1;
@@ -220,6 +264,204 @@ TEST_CASE("a key tapped between two frames still counts for hotkeys until the ta
     CHECK_FALSE(input.heldOrTapped(f2));
 }
 
+TEST_CASE("a short direction survives draws without a core poll") {
+    input::InputManager manager;
+    retroz::config::Settings::Input settings;
+    settings.players = retroz::config::defaultPlayers();
+    manager.configure(settings);
+    const auto direction = input::Binding::key(SDL_SCANCODE_RIGHT);
+    SDL_Event down{};
+    down.type = SDL_EVENT_KEY_DOWN;
+    down.key.scancode = SDL_SCANCODE_RIGHT;
+    manager.handleEvent(down);
+    CHECK(manager.heldOrTapped(direction));
+    manager.finishDraw(true);
+    CHECK_FALSE(manager.heldOrTapped(direction));
+    manager.finishDraw(true);
+
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 1);
+    manager.finishDraw(true);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 1);
+    manager.finishDraw(true);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 0);
+
+    manager.handleEvent(down);
+    manager.finishDraw(false);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 0);
+}
+
+TEST_CASE("digital gameplay taps released between polls stay visible for two gameplay draws") {
+    input::InputManager manager;
+    retroz::config::Settings::Input settings;
+    settings.players = retroz::config::defaultPlayers();
+    const auto right = Binding::key(SDL_SCANCODE_D);
+    settings.players[0][Control::Right] = right;
+    manager.configure(settings);
+    const auto tap = [&](SDL_Scancode key) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = key;
+        manager.handleEvent(event);
+        event.type = SDL_EVENT_KEY_UP;
+        manager.handleEvent(event);
+    };
+    const auto pressed = [&](unsigned button) {
+        return manager.state(0, RETRO_DEVICE_JOYPAD, 0, button) != 0;
+    };
+
+    tap(SDL_SCANCODE_D);
+    tap(SDL_SCANCODE_RETURN);
+    CHECK(manager.heldOrTapped(right));
+    manager.poll();
+    CHECK(pressed(RETRO_DEVICE_ID_JOYPAD_RIGHT));
+    CHECK(pressed(RETRO_DEVICE_ID_JOYPAD_START));
+    manager.finishDraw(true);
+    CHECK_FALSE(manager.heldOrTapped(right));
+    manager.finishDraw(true); // A draw without a poll doesn't consume the remaining sample.
+    manager.poll();
+    CHECK(pressed(RETRO_DEVICE_ID_JOYPAD_RIGHT));
+    CHECK(pressed(RETRO_DEVICE_ID_JOYPAD_START));
+    manager.finishDraw(true);
+    manager.poll();
+    CHECK_FALSE(pressed(RETRO_DEVICE_ID_JOYPAD_RIGHT));
+    CHECK_FALSE(pressed(RETRO_DEVICE_ID_JOYPAD_START));
+    manager.finishDraw(true);
+
+    tap(SDL_SCANCODE_D);
+    manager.poll();
+    manager.finishDraw(true);
+    tap(SDL_SCANCODE_LEFT);
+    manager.poll();
+    CHECK(pressed(RETRO_DEVICE_ID_JOYPAD_LEFT));
+    CHECK_FALSE(pressed(RETRO_DEVICE_ID_JOYPAD_RIGHT));
+    manager.finishDraw(false);
+    manager.poll();
+    CHECK_FALSE(pressed(RETRO_DEVICE_ID_JOYPAD_LEFT));
+}
+
+TEST_CASE("a disconnected gamepad cannot leave a queued press on its replacement") {
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
+    struct GamepadSubsystem {
+        ~GamepadSubsystem() { SDL_QuitSubSystem(SDL_INIT_GAMEPAD); }
+    } subsystem;
+    input::InputManager manager;
+    retroz::config::Settings::Input settings;
+    settings.players = retroz::config::defaultPlayers();
+    manager.configure(settings);
+
+    const auto connect = [&] {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.name = "retroZ virtual controller";
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        const auto id = SDL_AttachVirtualJoystick(&desc);
+        if (id != 0) {
+            SDL_Event event{};
+            event.type = SDL_EVENT_GAMEPAD_ADDED;
+            event.gdevice.which = id;
+            manager.handleEvent(event);
+        }
+        return id;
+    };
+    const auto disconnect = [&](SDL_JoystickID id) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_GAMEPAD_REMOVED;
+        event.gdevice.which = id;
+        manager.handleEvent(event);
+        CHECK(SDL_DetachVirtualJoystick(id));
+    };
+
+    const auto first = connect();
+    REQUIRE(first != 0);
+    CHECK(manager.padSlot(first) == 0);
+    SDL_Event tap{};
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    tap.gbutton.which = first;
+    tap.gbutton.button = SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+    manager.handleEvent(tap);
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    manager.handleEvent(tap);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 1);
+    manager.finishDraw(true);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 1);
+
+    disconnect(first);
+    const auto second = connect();
+    REQUIRE(second != 0);
+    CHECK(manager.padSlot(second) == 0);
+    manager.poll();
+    CHECK(manager.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT) == 0);
+    disconnect(second);
+}
+
+TEST_CASE("rumble stops while paused or disabled and the next request starts from zero") {
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
+    struct GamepadSubsystem {
+        SDL_JoystickID id = 0;
+        ~GamepadSubsystem() {
+            if (id) SDL_DetachVirtualJoystick(id);
+            SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+        }
+    };
+    struct Motors {
+        std::array<std::uint16_t, 2> values{};
+        unsigned requests = 0;
+    } motors;
+    GamepadSubsystem subsystem;
+
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.name = "retroZ rumble test controller";
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.userdata = &motors;
+    desc.Rumble = [](void* data, Uint16 strong, Uint16 weak) {
+        auto& output = *static_cast<Motors*>(data);
+        output.values = {strong, weak};
+        ++output.requests;
+        return true;
+    };
+    subsystem.id = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(subsystem.id != 0);
+
+    input::InputManager manager;
+    retroz::config::Settings::Input settings;
+    manager.configure(settings);
+    SDL_Event added{};
+    added.type = SDL_EVENT_GAMEPAD_ADDED;
+    added.gdevice.which = subsystem.id;
+    manager.handleEvent(added);
+    REQUIRE(manager.padSlot(subsystem.id) == 0);
+
+    REQUIRE(manager.setRumble(0, true, 0x9000));
+    REQUIRE(manager.setRumble(0, false, 0x3000));
+    manager.finishDraw(true);
+    CHECK(motors.values == std::array<std::uint16_t, 2>{0x9000, 0x3000});
+    manager.finishDraw(false);
+    CHECK(motors.values == std::array<std::uint16_t, 2>{0, 0});
+    const auto stopped = motors.requests;
+    manager.finishDraw(false);
+    CHECK(motors.requests == stopped);
+
+    REQUIRE(manager.setRumble(0, false, 0x4000));
+    CHECK(motors.values == std::array<std::uint16_t, 2>{0, 0x4000});
+    settings.rumble = false;
+    manager.configure(settings);
+    CHECK(motors.values == std::array<std::uint16_t, 2>{0, 0});
+    CHECK_FALSE(manager.setRumble(0, true, 0x5000));
+    settings.rumble = true;
+    manager.configure(settings);
+    REQUIRE(manager.setRumble(0, true, 0x6000));
+    CHECK(motors.values == std::array<std::uint16_t, 2>{0x6000, 0});
+}
+
 TEST_CASE("sticks: a radial deadzone, rescaled, and sensitivity") {
     using retroz::input::shapeStick;
     CHECK(shapeStick({3000, -3000}, 15, 100) == std::array<std::int16_t, 2>{0, 0}); // inside
@@ -287,7 +529,14 @@ TEST_CASE("bound keys give L2, R2, L3 and R3, full triggers and the right stick"
 
 TEST_CASE("the mouse reaches port 1, and any port given a mouse, gun or pointer") {
     input::InputManager mgr;
-    mgr.setPointer({.x = 500, .y = 600, .inside = true, .down = true});
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.down = true;
+    e.button.x = 33267.0f;
+    e.button.y = 33367.0f;
+    mgr.handleEvent(e);
+    mgr.mapPointer({0, 0, 65534, 65534}, 1.0f, false);
     retroz::config::Settings::Input in;
     in.players[1].coreDevice = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, 0); // a Super Scope
     in.players[2].coreDevice = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1);

@@ -30,7 +30,7 @@ std::string lowercase(std::string_view text) {
 }
 
 // Names other than a system's own key and name.
-constexpr std::array<std::pair<std::string_view, std::string_view>, 35> kFolderNames = {{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 53> kFolderNames = {{
     {"sfc", "snes"},
     {"super famicom", "snes"},
     {"super nintendo entertainment system", "snes"},
@@ -43,6 +43,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 35> kFolderN
     {"sony playstation", "psx"},
     {"psone", "psx"},
     {"playstation 1", "psx"},
+    {"sony playstation 2", "ps2"},
     {"ds", "nds"},
     {"gc", "gamecube"},
     {"ngc", "gamecube"},
@@ -64,6 +65,23 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 35> kFolderN
     {"mega cd", "segacd"},
     {"mega cd & sega cd", "segacd"},
     {"sega32x", "32x"},
+    {"pc engine", "pce"},
+    {"pcengine", "pce"},
+    {"turbografx-16", "pce"},
+    {"tg16", "pce"},
+    {"supergrafx", "pce"},
+    {"sgx", "pce"},
+    {"pc engine cd", "pcecd"},
+    {"pcenginecd", "pcecd"},
+    {"turbografx-cd", "pcecd"},
+    {"tgcd", "pcecd"},
+    {"neo geo pocket", "ngp"},
+    {"neo geo pocket color", "ngp"},
+    {"ngpc", "ngp"},
+    {"wonderswan color", "wonderswan"},
+    {"wsc", "wonderswan"},
+    {"virtual boy", "virtualboy"},
+    {"atari lynx", "lynx"},
     {"switch", kSwitch},
     {"nintendo switch", kSwitch},
 }};
@@ -96,22 +114,10 @@ std::vector<fs::path> filesNamedBy(const fs::path& list, std::string_view extens
     const std::string text = readText(list);
     for (std::string_view rest = text; !rest.empty();) {
         const auto end = rest.find_first_of("\r\n");
-        auto line = rest.substr(0, end);
+        if (auto named = emu::discFileReference(list, extension, rest.substr(0, end));
+            !named.empty())
+            out.push_back(std::move(named));
         rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
-        while (line.starts_with(' ') || line.starts_with('\t')) line.remove_prefix(1);
-        while (line.ends_with(' ') || line.ends_with('\t')) line.remove_suffix(1);
-        if (extension == "cue") { // FILE "Game (Track 1).bin" BINARY
-            if (lowercase(line.substr(0, 5)) != "file ") continue;
-            line.remove_prefix(5);
-            if (line.starts_with('"')) {
-                line = line.substr(1, line.find('"', 1) - 1);
-            } else {
-                line = line.substr(0, line.rfind(' '));
-            }
-        }
-        if (line.empty() || line.starts_with('#')) continue;
-        const fs::path named = platform::pathFromUtf8(line);
-        out.push_back(named.is_absolute() ? named : list.parent_path() / named);
     }
     return out;
 }
@@ -353,27 +359,8 @@ ScanResult scan(const ScanRequest& request, ScanProgress& progress) {
 }
 
 void Scanner::start(ScanRequest request) {
-    stop();
-    progress_ = std::make_unique<ScanProgress>();
-    thread_ = std::thread([this, request = std::move(request)] {
-        result_ = scan(request, *progress_);
-        done_ = true;
-    });
-}
-
-void Scanner::stop() {
-    if (!thread_.joinable()) return;
-    progress_->cancel = true;
-    thread_.join();
-    done_ = false;
-    result_ = {};
-}
-
-std::optional<ScanResult> Scanner::poll() {
-    if (!done_) return std::nullopt;
-    thread_.join();
-    done_ = false;
-    return std::exchange(result_, {});
+    work_.start(
+        [request = std::move(request)](ScanProgress& progress) { return scan(request, progress); });
 }
 
 } // namespace retroz::library

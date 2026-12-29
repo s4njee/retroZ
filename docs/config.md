@@ -21,6 +21,7 @@ The keys below are in `[video]`. Use CONFIG → VIDEO to edit them.
 | `bilinear` | `0` | `1` enables bilinear final scaling. NTSC uses nearest-neighbor final scaling |
 | `gamma` | `0` | `0`–`15`. Rebind the gamma shortcuts in MISC → MISC KEYS |
 | `shader_preset` | empty | Global path to a RetroArch `.slangp` file. Set it in VIDEO → SHADER |
+| `vulkan_presenter` | `0` | Start with the Vulkan window renderer and fall back to OpenGL if it cannot initialize. |
 
 `[gui] filtered_gui` defaults to `1`. Set it to `0` or clear FILTERED GUI to keep the pause menu's pixels sharp with game filters enabled. In-game messages, snapshots and state thumbnails use their original pixels.
 
@@ -99,7 +100,9 @@ Each `[playerN]` section holds that player's bindings, named after the INPUT win
 
 | Key | Default | Values |
 |---|---:|---|
+| `[options] allow_network_access` | `0` | Enables retroZ's HTTPS client. Downloads start when the player selects INSTALL or UPDATE in CONFIG → CORES. Turning this off cancels the active request |
 | `[options] auto_patch` | `1` | `1` applies an IPS, UPS or BPS patch found next to the game when it loads (CONFIG → OPTIONS → ENABLE IPS AUTO-PATCHING). See [Patches](../README.md#patches-translations-and-hacks) |
+| `[super_game_boy] game0`, `game1`... | none | Full paths of games that use bsnes in Super Game Boy mode. **GAME → LOAD → SUPER GAME BOY** toggles it for the highlighted Game Boy game |
 | `[disc_systems] disc0`, `disc1`... | none | The system chosen for a disc image that doesn't show which one it is for: a system (`psx`, `psp`, `gamecube` or `wii`), a space and the file's full path. Delete a line while retroZ is closed to be asked again |
 
 ## Core options
@@ -110,7 +113,7 @@ there is retroZ's own:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `[core dolphin-emu] retroz_renderer` | `vulkan` | What draws GameCube and Wii games: `vulkan` or `opengl`. Only used on macOS with MoltenVK installed (`brew install molten-vk`); anywhere else, and where Vulkan doesn't work, it is OpenGL. Read when a game loads |
+| `[core dolphin-emu] retroz_renderer` | `opengl` on Windows, `vulkan` on supported macOS | Selects the GameCube and Wii renderer when a game loads. Vulkan requires compatible Direct3D/OpenGL sharing on Windows or MoltenVK on macOS. OpenGL is used when the Vulkan capability check fails |
 
 Cemu's core reads its own files in the BIOS folder's `Cemu` folder: `keys.txt` holds the keys of
 Wii U disc images, one of 32 hexadecimal digits per line, and `log.txt` says what went wrong when a
@@ -124,9 +127,10 @@ on in CONFIG → CORE OPTS.
 ## Eden
 
 `[paths] eden` is the optional absolute path to the standalone Eden executable or, on macOS,
-its `.app` bundle. An empty value searches `~/.local/bin/eden` on Linux, or
-`~/Applications/eden.app` and `/Applications/eden.app` on macOS. Both platforms check `eden`
-on `PATH` last. An invalid configured path is reported instead of falling back to another copy.
+its `.app` bundle. An empty value searches `~/.local/bin/eden` on Linux,
+`~/Applications/eden.app` and `/Applications/eden.app` on macOS, or
+`%LOCALAPPDATA%\Programs\Eden\eden.exe` on Windows. The launcher checks `PATH` last.
+An invalid configured path is reported instead of falling back to another copy.
 For example, with an alternate install location, edit `retroz.cfg` while retroZ is closed:
 
 ```ini
@@ -177,3 +181,60 @@ userCreds="NAME:PASSWORD"
 | `[cheats] auto_load` | `0` | `1` loads the game's `.cht` file when it opens (CHEAT → AUTO-LOAD .CHT FILE) |
 
 Bindings are written `key N` (an SDL scancode), `pad P button B` or `pad P axis A +` / `-`.
+
+### Downloading cores
+
+Enable **ALLOW NETWORK ACCESS** in **CONFIG → OPTIONS**, then open **CONFIG → CORES**.
+Select a system and choose **INSTALL** or **UPDATE**. For GPLv3 or non-commercial cores,
+the license appears before the download starts. **CANCEL** stops the current download.
+
+The core and its license go to the folder selected by **CONFIG → PATHS → CORES**.
+retroZ checks the release's signed list, the downloaded archive, the library and the
+license before replacing a core. A rejected download leaves the previous library in place.
+Normal startup and opening the CORES window do not make network requests.
+
+## Movies and video dumps
+
+Open **MISC → MOVIE OPT** while playing. Pick one of the ten slots and choose
+**NOW**, **POWER** or **RESET** as the starting point. **RECORD** resumes the game
+and captures its controller input. Return to the window and press **STOP** to save.
+**PLAY** restores the movie's starting state and feeds its recorded input to the core.
+Movie files are named `Game.0.rzm` through `Game.9.rzm` in the game's savestate folder.
+
+Use **INSERT**, **PREVIOUS** and **NEXT** to add or revisit chapters. Click the box
+beside a chapter button to bind its in-game shortcut. Digits select a slot, N/P/R
+select the starting point, D toggles the frame counter and Tab switches tabs.
+
+The movie checks the game and core name and alerts you if the core version differs.
+Use the same core options and devices as the recording. WonderSwan and Lynx keep
+the recorded display orientation during the movie. Finish the movie before changing
+discs, loading a state, rewinding or using cheats. Playback keeps the existing
+battery save in memory and restores it when the movie stops.
+
+On **DUMPING**, select **LIVE PLAY** or **MOVIE**, then choose **DUMP**. The movie
+option plays the selected slot and saves the video when playback finishes. For live
+play, return to the window and press **STOP**. **INCLUDE VIDEO FILTERS** captures the
+current filter or shader with the game picture. Files go in the **SNAPSHOTS**
+folder as `.avi`, with lossless PNG frames and stereo PCM audio timed at the
+core's rates. A dump ends when its audio or video format changes or it reaches 2 GB.
+
+## PlayStation 2, Nintendo 3DS and Switch
+
+**LOAD GAME** recognizes PS2 discs by the `BOOT2` entry in the disc's `SYSTEM.CNF`.
+Install the LRPS2 core on x86-64 or the ARMSX2 core on ARM64 to play in retroZ, with
+the BIOS and resources in the directories documented by the core. If retroZ cannot
+open an installed PS2 core, it looks for standalone PCSX2. [LRPS2](https://docs.libretro.com/library/lrps2/) · [ARMSX2](https://docs.libretro.com/library/armsx2/)
+
+Nintendo 3DS files open in the Azahar libretro core when retroZ can load it. The
+standalone Azahar app is the fallback. The core's **CORE OPTS** includes screen layout,
+rendering and touch settings. [Azahar core](https://docs.libretro.com/library/azahar/)
+
+For standalone apps, retroZ searches the usual app folders, PATH and installed
+Flatpaks on Linux. Set `pcsx2`, `azahar` or `eden` under `[paths]` to use an
+absolute executable path or a macOS app bundle. When the standalone emulator exits,
+the previous retroZ game can resume from its paused session.
+
+Switch files open in Eden. On Windows x86-64, `python tools/install-eden.py` installs
+Eden's pinned release ZIP in `%LOCALAPPDATA%\Programs\Eden`. On Apple Silicon
+and Linux, the same script builds the source pinned by the checkout. Use
+`--install-to DIR` to choose a different location.

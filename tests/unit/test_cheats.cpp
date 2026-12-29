@@ -270,9 +270,10 @@ TEST_CASE(".cht RAM cheats keep system addresses; older files' offsets are mappe
     CHECK(old[0].address == 0x6010);
 }
 
-TEST_CASE("cheat search over N64's 8 MB stays quick") {
+TEST_CASE("cheat search covers all 8 MB of N64 RAM") {
     std::vector<std::uint8_t> rdram(8u << 20u, 0);
     rdram[0x1234] = 42;
+    rdram[rdram.size() - 4] = 42;
     const auto memory = emu::buildCheatMemory(SystemId::N64, {}, rdram);
     const auto t0 = std::chrono::steady_clock::now();
     emu::CheatSearch search;
@@ -283,13 +284,13 @@ TEST_CASE("cheat search over N64's 8 MB stays quick") {
     const auto ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0);
     MESSAGE("start, compare, snapshot and exact search over 8 MB: ", ms.count(), " ms");
-    // 0x1234 ^ 3 is the N64 byte 0x1237: as a 2-byte big-endian value, 0x1236 holds 0x002A
-    // and 0x1237 holds 0x2A00.
-    REQUIRE(search.count() >= 1);
-    CHECK(*memory.address(search.results(0, 1)[0]) == 0x80001236u);
-#ifdef NDEBUG
-    CHECK(ms.count() < 400); // SQ1.4: under 100 ms a step; Release takes ~70 ms for all four
-#endif
+    // The last byte in each word is stored first. Each 16-bit big-endian match starts
+    // one byte before the 42, including the last possible match in RDRAM.
+    REQUIRE(search.count() == 2);
+    const auto matches = search.results(0, 2);
+    REQUIRE(matches.size() == 2);
+    CHECK(memory.address(matches[0]) == 0x80001236u);
+    CHECK(memory.address(matches[1]) == 0x807ffffeu);
 }
 
 TEST_CASE("codes are checked and normalized per system") {
@@ -335,6 +336,21 @@ TEST_CASE("codes are checked and normalized per system") {
           "94000130 FFFB0000+02000100 0000FFFF [ACTION REPLAY]");
     CHECK(code(SystemId::NDS, "2212345600000063") == "22123456 00000063 [ACTION REPLAY]");
     CHECK(code(SystemId::NDS, "22123456 0063") == "invalid");
+    // GameCube and Wii: Gecko unless the code says it is Action Replay's.
+    CHECK(code(SystemId::GameCube, "04123456 00000063 + c212345600000001") ==
+          "04123456 00000063+C2123456 00000001 [GECKO]");
+    CHECK(code(SystemId::Wii, "ar:04123456 00000063+02000100 0000FFFF") ==
+          "AR:04123456 00000063+02000100 0000FFFF [ACTION REPLAY]");
+    CHECK(code(SystemId::GameCube, "AR 04123456 00000063") ==
+          "AR:04123456 00000063 [ACTION REPLAY]");
+    CHECK(code(SystemId::GameCube, "AR:04123456 00000063") ==
+          code(SystemId::GameCube, "AR: 0412345600000063")); // loaded again, it stays the same
+    CHECK(code(SystemId::GameCube, "1a2b-3c4d-5e6f7 ZZZZ-0000-11111") ==
+          "1A2B-3C4D-5E6F7+ZZZZ-0000-11111 [ACTION REPLAY]");
+    CHECK(code(SystemId::GameCube, "1A2B-3C4D-5E6F") == "invalid");
+    CHECK(code(SystemId::GameCube, "1A2B-3C4D-5E6FI") == "invalid");
+    CHECK(code(SystemId::GameCube, "AR:") == "invalid");
+    CHECK(code(SystemId::Wii, "04123456 0063") == "invalid");
     // An unknown system: anything goes to the core as typed.
     CHECK(code(std::nullopt, "whatever 1") == "WHATEVER 1 [CODE]");
     CHECK(code(SystemId::SNES, "  ") == "invalid");
@@ -365,4 +381,46 @@ TEST_CASE("cheat memory: the DS's main RAM from melonDS DS's map, and Action Rep
     CHECK(lives.address == 0x02123456);
     CHECK(emu::codeEquivalent(SystemId::NDS, lives, false) ==
           std::vector<std::string>{"22123456 00000063"});
+}
+
+TEST_CASE("cheat memory: the Wii's two memories from Dolphin's map, in big-endian order") {
+    std::vector<std::uint8_t> mem1(24u << 20u), mem2(64u << 20u);
+    const std::vector<emu::MemoryDescriptor> maps{
+        {RETRO_MEMDESC_BIGENDIAN, mem1.data(), 0, 0x80000000, mem1.size()},
+        {RETRO_MEMDESC_BIGENDIAN, mem2.data(), 0, 0x90000000, mem2.size()},
+    };
+    // 1000 is 03 E8, the high byte first.
+    mem1[0x123456] = 0x03;
+    mem1[0x123457] = 0xE8;
+    mem2[0x10] = 0x03;
+    mem2[0x11] = 0xE8;
+
+    const auto wii = emu::buildCheatMemory(SystemId::Wii, maps, mem1);
+    REQUIRE(wii.regions().size() == 2);
+    CHECK(wii.bigEndian());
+    emu::CheatSearch search;
+    search.start(wii, 2);
+    CHECK(search.count() == wii.size() - 2);
+    search.searchExact(wii, 1000);
+    REQUIRE(search.count() == 2);
+    const auto found = search.results(0, 10);
+    REQUIRE(found.size() == 2);
+    CHECK(*wii.address(found[0]) == 0x80123456u);
+    CHECK(*wii.address(found[1]) == 0x90000010u);
+    CHECK(search.results(1, 10) == std::vector<std::uint32_t>{found[1]});
+    CHECK(search.results(2, 10).empty());
+
+    const auto money = emu::ramCheat(wii, found[0], 9999, 2, false);
+    emu::applyRamCheats(wii, std::vector{money});
+    CHECK(mem1[0x123456] == 0x27);
+    CHECK(mem1[0x123457] == 0x0F);
+    CHECK(emu::codeEquivalent(SystemId::Wii, money, true) ==
+          std::vector<std::string>{"00123456 00000027", "00123457 0000000F"});
+    // Gecko's plain writes don't reach the second memory.
+    CHECK(emu::codeEquivalent(SystemId::Wii, emu::ramCheat(wii, found[1], 1, 1, false), true)
+              .empty());
+
+    const auto gameCube = emu::buildCheatMemory(SystemId::GameCube, std::span(maps).first(1), mem1);
+    CHECK(gameCube.size() == mem1.size());
+    CHECK(gameCube.bigEndian());
 }

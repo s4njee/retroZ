@@ -1,7 +1,14 @@
 #include "app/Pacing.h"
+#include "audio/AudioOutput.h"
 #include "audio/RateControl.h"
 
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_init.h>
 #include <doctest.h>
+
+#include <array>
+#include <chrono>
+#include <thread>
 
 using retroz::audio::RateControl;
 
@@ -35,6 +42,38 @@ TEST_CASE("rate control never exceeds its maximum deviation") {
     CHECK(rc.ratio(10.0, 0.064) == doctest::Approx(1.005));
     CHECK(rc.ratio(0.0, 0.064) == doctest::Approx(0.995));
     CHECK(rc.ratio(0.05, 0.0) == doctest::Approx(1.0));
+}
+
+TEST_CASE("verbose playback counts requests that run out of queued samples") {
+    using namespace std::chrono_literals;
+    struct DummyAudio {
+        DummyAudio() {
+            SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
+            ready = SDL_InitSubSystem(SDL_INIT_AUDIO);
+        }
+        ~DummyAudio() {
+            if (ready) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+        }
+        bool ready = false;
+    } dummy;
+    if (!dummy.ready) return;
+
+    retroz::audio::AudioOutput output;
+    REQUIRE(output.open(48000, 32, true));
+    CHECK(output.playbackShortfalls() == 0);
+    const std::array<std::int16_t, 4800 * 2> silence{};
+    output.push(silence.data(), silence.size() / 2);
+    output.update();
+    REQUIRE(output.playing());
+
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (output.playbackShortfalls() == 0 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+    }
+    CHECK(output.playbackShortfalls() > 0);
+    output.close();
+    CHECK(output.playbackShortfalls() > 0);
 }
 
 TEST_CASE("VSync pacing only when the display is within 1% of the core rate") {

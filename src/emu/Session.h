@@ -7,6 +7,7 @@
 #include "emu/HwRender.h"
 #include "emu/InputSource.h"
 #include "emu/Microphone.h"
+#include "emu/Movie.h"
 #include "emu/Sram.h"
 #include "emu/Subsystem.h"
 #include "libretro/CoreHost.h"
@@ -18,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -45,8 +47,9 @@ struct AudioBufferStatus {
 
 // What a savestate is for (GET_SAVESTATE_CONTEXT).
 enum class StateUse {
-    Disk,   // may be loaded by another run, or on another computer
-    Rewind, // stays in memory, for this run of the core only
+    Disk,     // may be loaded by another run, or on another computer
+    Rewind,   // stays in memory, for this run of the core only
+    Rollback, // same instance, with netplay frame timing
 };
 
 // One running game: a core, its content, and everything the core talks to.
@@ -69,15 +72,18 @@ public:
     // success. Any previously loaded game is unloaded first (saving its SRAM).
     std::string load(const std::filesystem::path& corePath,
                      const std::filesystem::path& contentPath,
-                     const ContentSelection* selection = nullptr, bool coreOverride = false);
+                     const ContentSelection* selection = nullptr, bool coreOverride = false,
+                     const SidecarPatches* sidecars = nullptr);
     // Starts the core's subsystem named `ident` (SET_SUBSYSTEM_INFO) with a file for each of its
     // ROMs, in its order. An empty or missing path leaves an optional ROM out. Each ROM's own
     // save memory goes where that game's saves go when it is played alone.
     std::string loadSubsystem(const std::filesystem::path& corePath, std::string_view ident,
-                              std::span<const std::filesystem::path> contentPaths);
+                              std::span<const std::filesystem::path> contentPaths,
+                              const ContentSelection* selection = nullptr);
     // The loaded core's subsystems, empty if it has none.
     const std::vector<Subsystem>& subsystems() const { return subsystems_; }
-    void unload();
+    // Unloads the core and returns any error saving its battery data.
+    std::string unload();
     bool loaded() const { return core_ && core_->gameLoaded(); }
 
     // `elapsedUsec` is the time since the last frame, for cores that pace themselves by it
@@ -85,11 +91,17 @@ public:
     // normal, and wherever runs must be repeatable.
     void runFrame(std::optional<std::int64_t> elapsedUsec = std::nullopt);
     void reset();
+    void runNetplayFrame(const std::array<std::uint16_t, 2>& pads, bool replay);
+    std::optional<std::uint64_t> contentChecksum() const;
+    bool netplayActive() const { return netplayActive_; }
+    void setNetplayActive(bool active) { netplayActive_ = active; }
 
     // --- Output ---------------------------------------------------------------------------
     // The last frame, turned upright (SET_ROTATION). For a hardware-rendered core it is read back
     // from the GPU on demand.
     const video::Frame& frame() const;
+    // Software frames as supplied by the core, before any display rotation.
+    const video::Frame& unrotatedFrame() const { return rotation_ == 0 ? frame_ : unrotated_; }
     // Whether the last frame came from the core's GL framebuffer (it's then in the
     // HwRenderHost's texture, not frame()).
     bool hardwareFrame() const { return hwFrame_; }
@@ -158,8 +170,12 @@ public:
     // --- Saves ----------------------------------------------------------------------------
     // Writes SRAM if it changed and at least `interval` passed since the last check.
     void autosave(std::chrono::steady_clock::time_point now,
-                  std::chrono::seconds interval = std::chrono::seconds(30));
-    std::string saveSram(); // immediately, if changed
+                  std::chrono::seconds interval = std::chrono::seconds(30),
+                  bool background = false);
+    std::string saveSram();        // immediately, if changed
+    std::string requestSramSave(); // snapshots changed banks if a write is not already pending
+    bool sramSavePending() const { return sramWrite_.valid(); }
+    std::optional<std::string> pollSramSave();
     const std::filesystem::path& sramFile() const { return sram_.file(); }
 
     CoreOptions& options() { return options_; }
@@ -188,7 +204,18 @@ public:
     // back afterwards (SAVE OPTIONS > LOAD SRAM WITH STATE off). Returns an error message.
     std::string unserializeState(std::span<const std::uint8_t> data, bool keepSram,
                                  StateUse use = StateUse::Disk);
-    // retro_cheat_reset, then retro_cheat_set for each enabled code in order.
+    // Movies use a full starting state and the inputs handed to the core on each frame.
+    MovieMode movieMode() const { return movie_.mode(); }
+    std::uint32_t movieFrame() const { return movie_.frame(); }
+    std::string recordMovie(const std::filesystem::path& path);
+    std::string playMovie(const std::filesystem::path& path, std::string& warning);
+    std::string stopMovie();
+    std::string movieChapter(MovieChapter action);
+    std::function<void(std::string_view)> onMovieFinished;
+    std::function<void()> onFrame;
+    void setCaptureActive(bool active) { captureActive_ = active; }
+    // retro_cheat_reset, then retro_cheat_set for each enabled code in order. Dolphin gets them
+    // another way, once its game has started (emu/DolphinCheats.h).
     void applyCheats(std::span<const std::string> enabledCodes);
     // A core memory region (RETRO_MEMORY_*), empty if the core has none.
     std::span<std::uint8_t> memory(unsigned id) const;
@@ -223,7 +250,14 @@ public:
     std::int16_t onInputState(unsigned port, unsigned device, unsigned index, unsigned id) override;
 
 private:
+    Movie movie_;
+    std::vector<std::uint8_t> movieSram_;
+    bool captureActive_ = false;
+    bool movieOptionsUpdated_ = false;
     SessionDirs dirs_;
+    bool netplayActive_ = false;
+    bool netplayReplay_ = false;
+    const std::array<std::uint16_t, 2>* netplayPads_ = nullptr;
     bool sramWritable_ = true;
     bool autoPatch_ = false;
     struct Throttle {
@@ -231,12 +265,14 @@ private:
         double speed = 1.0;
     } throttle_;
     std::string systemDirUtf8_;
+    std::filesystem::path temporarySaves_;
     std::string saveDirUtf8_;
     std::string coreAssetsDirUtf8_; // the loaded core's directory
 
     std::unique_ptr<CoreHost> core_;
     Content content_;
-    std::vector<Content> extraContents_; // a subsystem's other ROMs
+    std::vector<std::uint8_t> snesHeaderBuffer_; // temporary cartridge storage kept until unload
+    std::vector<Content> extraContents_;         // a subsystem's other ROMs
     std::vector<Subsystem> subsystems_;
     std::vector<ContentOverride> contentOverrides_;
     GameInfoExt gameInfoExt_; // while the core loads its game
@@ -246,14 +282,24 @@ private:
     std::map<std::string, std::string> optionOverrides_;
     Sram sram_;
     std::vector<Sram> subsystemSram_; // the save memory a subsystem's ROMs list
+    struct SramWrite {
+        std::size_t bank;
+        Sram::Snapshot snapshot;
+        std::string error;
+    };
+    std::future<std::vector<SramWrite>> sramWrite_;
 
     std::string start(const std::filesystem::path& corePath,
                       std::span<const std::filesystem::path> contentPaths, std::string_view ident,
-                      const ContentSelection* selection, bool coreOverride);
+                      const ContentSelection* selection, bool coreOverride,
+                      const SidecarPatches* sidecars = nullptr);
     std::string openSubsystemContent(const Subsystem& subsystem,
-                                     std::span<const std::filesystem::path> paths);
-    void attachSubsystemSaves(const Subsystem& subsystem);
+                                     std::span<const std::filesystem::path> paths,
+                                     const ContentSelection* selection);
+    std::string attachSubsystemSaves(const Subsystem& subsystem);
     std::string saveAllSram();
+    std::string useTemporarySaves(const std::filesystem::path& saveDir);
+    std::string finishSramSave();
 
     // Answers the calls about files, timing, sound and keys that cores can do without.
     // Returns nullopt for any other command.
@@ -326,6 +372,10 @@ private:
         return a;
     }
     std::vector<MemoryDescriptor> memoryMaps_;
+    std::vector<std::string> dolphinCodes_; // the enabled codes, for Dolphin
+    std::filesystem::path dolphinIni_;      // where they were written; empty until then
+    bool dolphinCheatsPending_ = false;
+    void applyDolphinCheats();
     std::uint64_t quirks_ = 0;
     std::string loadMessage_;                // the last message a core sent while loading
     std::string lastStatus_;                 // the core's last SET_MESSAGE_EXT status line

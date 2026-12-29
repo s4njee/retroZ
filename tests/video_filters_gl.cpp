@@ -124,6 +124,36 @@ TEST_CASE("final scaling supports bilinear interpolation without sampling old te
     CHECK(redAt(63) == 0);
 }
 
+TEST_CASE("final rotation draws scanlines in the arcade frame's original orientation") {
+    video::Presenter presenter;
+    video::FilterPipeline pipeline;
+    presenter.upload({4, 2, std::vector<std::uint32_t>(8, kWhite)});
+    const auto filtered =
+        pipeline.apply(presenter.texture(), {.scanlines = video::Scanlines::Full});
+    REQUIRE_FALSE(filtered.failed);
+    REQUIRE(filtered.image.valid());
+    const video::Frame raw{static_cast<unsigned>(filtered.image.width),
+                           static_cast<unsigned>(filtered.image.height),
+                           readTexture(filtered.image)};
+    const video::Rect viewport{0, 0, 64, 64};
+    const auto readViewport = [] {
+        std::array<std::uint32_t, 64 * 64> result{};
+        glReadPixels(0, 0, 64, 64, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, result.data());
+        return result;
+    };
+    video::Presenter reference;
+    for (unsigned turns = 1; turns <= 3; ++turns) {
+        CAPTURE(turns);
+        video::Frame rotated;
+        video::rotateFrame(raw, turns, rotated);
+        reference.upload(rotated);
+        reference.draw(64, 64, viewport);
+        const auto expected = readViewport();
+        presenter.draw(64, 64, viewport, filtered.image, false, turns);
+        CHECK(readViewport() == expected);
+    }
+}
+
 TEST_CASE("NTSC shader matches the original 16-bit blitter's kernel arithmetic") {
     video::Presenter presenter;
     video::FilterPipeline pipeline;

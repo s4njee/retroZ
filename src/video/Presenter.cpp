@@ -11,12 +11,17 @@ namespace {
 
 constexpr char kVertexShader[] = R"(
 uniform vec2 uUvScale;
+uniform int uRotation;
 out vec2 vUv;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
     // Texture row 0 is the top of the image.
-    vUv = vec2(corner.x, 1.0 - corner.y) * uUvScale;
+    vec2 uv = vec2(corner.x, 1.0 - corner.y);
+    if (uRotation == 1) uv = vec2(1.0 - uv.y, uv.x);
+    if (uRotation == 2) uv = 1.0 - uv;
+    if (uRotation == 3) uv = vec2(uv.y, 1.0 - uv.x);
+    vUv = uv * uUvScale;
 }
 )";
 
@@ -34,13 +39,15 @@ void main() {
 
 } // namespace
 
-Presenter::Presenter() {
+Presenter::Presenter(bool initialize) {
+    if (!initialize) return;
     program_ = buildProgram("Presenter", kVertexShader, kFragmentShader);
     if (!program_) return;
 
     uvScaleLocation_ = glGetUniformLocation(program_, "uUvScale");
     uvBoundsLocation_ = glGetUniformLocation(program_, "uUvBounds");
     blendLocation_ = glGetUniformLocation(program_, "uBlend");
+    rotationLocation_ = glGetUniformLocation(program_, "uRotation");
     glUseProgram(program_);
     glUniform1i(glGetUniformLocation(program_, "uTexture"), 0);
     glGenVertexArrays(1, &vao_);
@@ -82,14 +89,14 @@ void Presenter::draw(int drawableWidth, int drawableHeight, const Rect& viewport
 }
 
 void Presenter::draw(int drawableWidth, int drawableHeight, const Rect& viewport,
-                     TextureView source, bool linear) const {
+                     TextureView source, bool linear, unsigned quarterTurns) const {
     glViewport(0, 0, drawableWidth, drawableHeight);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    drawQuad(drawableHeight, viewport, source, false, linear);
+    drawQuad(drawableHeight, viewport, source, false, linear, quarterTurns);
 }
 
 void Presenter::overlay(int drawableHeight, const Rect& viewport) const {
@@ -100,13 +107,14 @@ void Presenter::overlay(int drawableHeight, const Rect& viewport) const {
 }
 
 void Presenter::drawQuad(int drawableHeight, const Rect& viewport, TextureView source, bool blend,
-                         bool linear) const {
+                         bool linear, unsigned quarterTurns) const {
     if (!ok() || !source.valid() || viewport.width <= 0 || viewport.height <= 0) return;
 
     glViewport(viewport.x, drawableHeight - viewport.y - viewport.height, viewport.width,
                viewport.height);
     glUseProgram(program_);
     glUniform1f(blendLocation_, blend ? 1.0f : 0.0f);
+    glUniform1i(rotationLocation_, static_cast<GLint>(quarterTurns & 3u));
     const float dx = 1.0f / static_cast<float>(source.allocationWidth);
     const float dy = 1.0f / static_cast<float>(source.allocationHeight);
     const float width = static_cast<float>(source.width);
@@ -122,6 +130,35 @@ void Presenter::drawQuad(int drawableHeight, const Rect& viewport, TextureView s
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
+}
+
+Frame Presenter::read(TextureView texture) {
+    if (!texture.valid()) return {};
+    GLint saved = 0;
+    GLint alignment = 0;
+    GLint rowLength = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture.id, 0);
+    Frame frame;
+    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        frame.width = static_cast<unsigned>(texture.width);
+        frame.height = static_cast<unsigned>(texture.height);
+        frame.pixels.resize(static_cast<std::size_t>(frame.width) * frame.height);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glReadPixels(0, 0, texture.width, texture.height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV,
+                     frame.pixels.data());
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(saved));
+    glDeleteFramebuffers(1, &fbo);
+    return frame;
 }
 
 } // namespace retroz::video

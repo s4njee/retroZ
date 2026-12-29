@@ -193,12 +193,12 @@ bool View::inPlace(const Item& item, std::string_view place) const {
 }
 
 void View::rebuildPlaces() {
-    places_ = {{std::string(kAll), "All games", Icon::AllGames, 0},
-               {std::string(kFavourites), "Favourites", Icon::Star, 0},
-               {std::string(kRecent), "Recently played", Icon::Recent, 0}};
+    places_ = {{std::string(kAll), "All games", Icon::AllGames, 0, {}},
+               {std::string(kFavourites), "Favourites", Icon::Star, 0, {}},
+               {std::string(kRecent), "Recently played", Icon::Recent, 0, {}}};
     for (const auto& console : consoles()) {
         places_.push_back({std::string(console.key), std::string(console.name), console.icon,
-                           console.handheld ? 2 : 1});
+                           console.handheld ? 2 : 1, console.tierLabel()});
     }
     for (auto& place : places_) {
         place.count = static_cast<std::size_t>(
@@ -327,12 +327,20 @@ void View::ask(Prompt prompt) {
     changed();
 }
 
+void View::dismissPrompt() {
+    if (!prompt_) return;
+    prompt_.reset();
+    focus_ = focusBefore_;
+    changed();
+}
+
 bool View::modal() const {
     return prompt_ || pauseMenu_ || settingsOpen_ || getOpen_ || popup_ != Popup::None;
 }
 
 std::string_view View::screenName() const {
     if (prompt_) return "question";
+    if (popup_ == Popup::Places) return "places";
     if (getOpen_) return "get media";
     if (settingsOpen_) return "settings";
     return pauseMenu_ ? "pause menu" : "games";
@@ -341,8 +349,8 @@ std::string_view View::screenName() const {
 void View::escapeModal() {
     if (prompt_) {
         // Esc never picks an answer that does something.
-        prompt_.reset();
-        focus_ = focusBefore_;
+        dismissPrompt();
+        return;
     } else if (popup_ != Popup::None) {
         popup_ = Popup::None;
         focus_ = focusBefore_;
@@ -359,9 +367,7 @@ void View::escapeModal() {
 void View::answerPrompt(std::size_t index) {
     if (!prompt_ || index >= prompt_->buttons.size()) return;
     const auto action = std::move(prompt_->buttons[index].action);
-    prompt_.reset();
-    focus_ = focusBefore_;
-    changed();
+    dismissPrompt();
     if (action) action();
 }
 
@@ -528,6 +534,7 @@ void View::activate(Id id) {
         focusGrid();
         break;
     case Act::Classic: run(actions_.classicMenus); break;
+    case Act::DataFolder: run(actions_.showDataFolder); break;
     case Act::PlacePicker: openPopup(Popup::Places); break;
     case Act::Sort: openPopup(Popup::Sort); break;
     case Act::Videos: openPopup(Popup::Videos); break;

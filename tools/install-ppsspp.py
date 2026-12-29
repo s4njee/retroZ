@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SUBMODULE = "cores/ppsspp/source"
 SOURCE = ROOT / SUBMODULE
 MACOS = sys.platform == "darwin"
-CORE = "ppsspp_libretro" + (".dylib" if MACOS else ".so")
+WINDOWS = sys.platform == "win32"
+CORE = "ppsspp_libretro" + (".dll" if WINDOWS else ".dylib" if MACOS else ".so")
 
 
 def run(*args, capture=False):
@@ -23,7 +24,9 @@ def run(*args, capture=False):
 
 
 def user_cores():
-    if MACOS:
+    if WINDOWS:
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    elif MACOS:
         base = Path.home() / "Library/Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
@@ -83,12 +86,15 @@ def main():
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build/ppsspp-core")
     parser.add_argument("--install-to", type=Path, default=user_cores(), metavar="CORE_DIR")
     args = parser.parse_args()
-    if not args.fetch_only and not (sys.platform.startswith("linux") or MACOS):
-        parser.error("source builds are supported on Linux and macOS")
+    if not args.fetch_only and not (sys.platform.startswith("linux") or MACOS or WINDOWS):
+        parser.error("source builds are supported on Linux, macOS and Windows")
     try:
         for tool in (("git",) if args.fetch_only else ("git", "cmake", "ninja")):
             if not shutil.which(tool):
                 raise ValueError(f"{tool} is required and was not found on PATH")
+        if WINDOWS and not args.fetch_only:
+            if not shutil.which("cl") or os.environ.get("VSCMD_ARG_TGT_ARCH", "x64") != "x64":
+                raise ValueError("run this command in an x64 Native Tools Command Prompt for Visual Studio")
         run("git", "submodule", "update", "--init", "--checkout", "--depth", "1", "--", SUBMODULE)
         subprocess.run(["git", "-C", SOURCE, "submodule", "update", "--init", "--recursive",
                         "--checkout", "--depth", "1", "--jobs", "8"], check=True)
@@ -102,6 +108,11 @@ def main():
         if MACOS:
             # Don't try to discover the bundled SDL framework for a libretro build.
             options.append("-DUSE_SYSTEM_LIBSDL2=ON")
+        if WINDOWS:
+            options.extend(["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl",
+                            "-DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON",
+                            f"-DCMAKE_PROJECT_PPSSPP_INCLUDE={SOURCE.parent / 'windows.cmake'}",
+                            f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY={build / 'lib'}"])
         run("cmake", "-S", SOURCE, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             *options)
         # Upstream's version generator expects .git to be a directory, but Git submodules

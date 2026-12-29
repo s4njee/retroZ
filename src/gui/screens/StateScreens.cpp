@@ -225,9 +225,12 @@ void DiscSystemScreen::draw(Gui& gui, Painter& p) {
     p.sunkenBox(5, kSystemTop - 2, kSystemRight, kSystemTop + 7 * kSystemRows + 2);
     if (!choices.empty()) p.cursorBar(5, kSystemRight, kSystemTop + 7 * cursor_, 7);
     for (int i = 0; i < kSystemRows && i < static_cast<int>(choices.size()); ++i) {
-        std::string name(choices[static_cast<std::size_t>(i)]->name);
+        const auto& system = *choices[static_cast<std::size_t>(i)];
+        std::string name(system.name.substr(0, system.name.find(" / ")));
         for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        p.text(8, kSystemTop + 2 + 7 * i, name, Ink::Value);
+        const int y = kSystemTop + 2 + 7 * i;
+        p.text(8, y, name, Ink::Value, {.maxChars = 20});
+        p.text(132, y, systems::releaseTierName(system.releaseTier), Ink::Label);
     }
     p.text(6, 109, "RETROZ WILL REMEMBER");
     p.button(150, 105, 193, 116, "LOAD", gui.pressedButton() == 91, ButtonTone::Standard);
@@ -266,9 +269,10 @@ void DiscSystemScreen::load(Gui& gui) {
     if (cursor_ >= static_cast<int>(question.choices.size())) return;
     gui.closeWindow(id());
     const auto system = question.choices[static_cast<std::size_t>(cursor_)]->id;
-    if (!gui.host().loadDisc(question.path, system)) return;
-    gui.rememberGame(question.path);
-    gui.closeWindow(WindowId::Load);
+    gui.host().requestDisc(question.path, system, [&gui, path = question.path] {
+        gui.rememberGame(path);
+        gui.closeWindow(WindowId::Load);
+    });
 }
 
 } // namespace retroz::gui

@@ -10,6 +10,20 @@
       "sha256": "4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307",
       "size": 274237400,
       "member_dir": "RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/cores"
+    },
+    "windows-x86_64": {
+      "url": "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch_cores.7z",
+      "sha256": "86b871e11b9b4772ac644b40a38f2c8e9449da1f355eae7da08aa061148547b0",
+      "size": 229761684,
+      "member_dir": "RetroArch-Win64/cores"
+    },
+    "linux-arm64": {
+      "build_from_source": true
+    },
+    "windows-arm64": {
+      "build": [
+        "mesen"
+      ]
     }
   },
   "cores": [
@@ -22,8 +36,15 @@
         "sha256": "70efeee282d82a6e9d26aeed5466d08c632369858371dc6a4644c8dcedc2be78"
       },
       "files": {
-        "linux-x86_64": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"
-      }
+        "linux-x86_64": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442",
+        "windows-x86_64": "d0ed1140957a30d893c5eaa573f9edb2ded7515a6a8c92e08c21e02c10432793"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/snes9x/tar.gz/204ea1c0b851f960cbf223075eb1c25641cb483c",
+        "sha256": "506b07a775401f9357258fdae0fb0638a6e0f82093657d294aa51c046dcee67c"
+      },
+      "windows_build": "1.63 5a40cd5",
+      "windows_revision": "5a40cd5514e63e691e39141d64267798357a1424"
     },
     {
       "name": "mesen",
@@ -34,8 +55,31 @@
         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
       },
       "files": {
-        "linux-x86_64": "552f8ab6ac1fd08bd555f589eb999be73a469c79ccfa929f884adb2cf3366b43"
-      }
+        "linux-x86_64": "552f8ab6ac1fd08bd555f589eb999be73a469c79ccfa929f884adb2cf3366b43",
+        "windows-x86_64": "efdc0e314cc5661efdb5cd1f8fad9a9289c19030c5e8f3c028d865993c071551",
+        "windows-arm64": "fd9e57333ec3860192b2d8626a6b37e4a7f77ad7dee2b8746128a8dd24cfe9b5"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/Mesen/tar.gz/db07fcfce64cb09e95b4c61bff39d94c457eeddb",
+        "sha256": "3060a8dc05e27291a3c997a6f823c1969540e54eb7523489f5392a1b9f47a527"
+      },
+      "windows_build": "0.9.9",
+      "windows_revision": "791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+      "windows_source": {
+        "url": "https://codeload.github.com/libretro/Mesen/zip/791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "sha256": "574c5bd2c67bc5cef37073961aea81866e5ece8a42785034f5012e2769695a39",
+        "member_dir": "Mesen-791c5e8153ee6e29691d45b5df2cf1151ff416f9",
+        "toolchain": {
+          "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-x86_64.zip",
+          "sha256": "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35",
+          "member_dir": "llvm-mingw-20260616-ucrt-x86_64",
+          "license": {
+            "member": "LICENSE.TXT",
+            "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+          }
+        }
+      },
+      "windows_buildbot_sha256": "3c95a20cbdd8882e2fe12ca26ee88dde809c12f8cfd11f45e1436b17000ce972"
     },
     {
       "name": "gambatte",
@@ -46,8 +90,15 @@
         "sha256": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6"
       },
       "files": {
-        "linux-x86_64": "f1a53e310502a14fe9945388d5c9aa2dd832ee26b3f5e0ce460cf551096c2c1d"
-      }
+        "linux-x86_64": "f1a53e310502a14fe9945388d5c9aa2dd832ee26b3f5e0ce460cf551096c2c1d",
+        "windows-x86_64": "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df2364a7a1bd41abd"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/gambatte-libretro/tar.gz/b14881d382d251c75dcf465ccc9e0f1e1bb39ca9",
+        "sha256": "21abe48057798d39d22b5fc1a3da3472a461cd8d46b42b86d1ca36b3371c4a8a"
+      },
+      "windows_build": "v0.5.0-netlink 6924c76",
+      "windows_revision": "6924c76ba03dadddc6e97fa3660f3d3bc08faa94"
     },
     {
       "name": "mgba",
@@ -58,8 +109,15 @@
         "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
       },
       "files": {
-        "linux-x86_64": "564c32a7214fe52f7d3b7ead5fbe70a7e45b5ccb3b52da2c07bc1b6149de75a5"
-      }
+        "linux-x86_64": "564c32a7214fe52f7d3b7ead5fbe70a7e45b5ccb3b52da2c07bc1b6149de75a5",
+        "windows-x86_64": "0209adf404a8e0525f66a5dbc9cbc62be2733ce48d0a113a25b94df91118e8eb"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/mgba/tar.gz/7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6",
+        "sha256": "5cbf639e527fb586bf33e14d59037eab35f78f45154e0b79c784fff474c3bc37"
+      },
+      "windows_build": "0.11-dev c758314",
+      "windows_revision": "c758314a639aa0066e7b65a8341448181b73c804"
     },
     {
       "name": "swanstation",
@@ -70,8 +128,15 @@
         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
       },
       "files": {
-        "linux-x86_64": "cf6d2cba01111f90e10652189bbb67bb429a0a6d35d2bd20cfb652ee75d3c173"
-      }
+        "linux-x86_64": "cf6d2cba01111f90e10652189bbb67bb429a0a6d35d2bd20cfb652ee75d3c173",
+        "windows-x86_64": "25b16255af154058b1d28aee279788de3a601362648bb469147130bc3b553353"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/swanstation/tar.gz/631f0fb31b809e0f889d7c551fe695788e39c1d3",
+        "sha256": "a7da357d6eea94b5b88c0cbb8d6d55980d027af34eac96fcd88496ec11202852"
+      },
+      "windows_build": "1.0.0 4d309c0",
+      "windows_revision": "4d309c05fd7bdc503d91d267bd542edb8d192b09"
     },
     {
       "name": "mupen64plus_next",
@@ -82,8 +147,15 @@
         "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
       },
       "files": {
-        "linux-x86_64": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9"
-      }
+        "linux-x86_64": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9",
+        "windows-x86_64": "bd9146900abe380878e7c054a60eaf426779438c230bf5856f99b88847d7dd30"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/mupen64plus-libretro-nx/tar.gz/8623e490a8773fcb6c10f424cebbdb0ac44e88ea",
+        "sha256": "8a1221f45668effab37a0d1cf70585e8eb5b0402637c1dafbed9b6893f0c3533"
+      },
+      "windows_build": "2.8-Vulkan 680e033",
+      "windows_revision": "680e033fc8ed1a49df7b156d97164e0050ee13bc"
     },
     {
       "name": "melondsds",
@@ -94,8 +166,84 @@
         "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
       },
       "files": {
-        "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8"
-      }
+        "linux-x86_64": "7e5a15e4f6ec49eb1ca57b92886bf69bd7676b303df6777334979a40df49c7d8",
+        "windows-x86_64": "2e86f4c737daca67600a4373424be4b3e6db10b59cd79315109f443031fe123b"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/JesseTG/melonds-ds/tar.gz/33c48260402865ef77667487528efd5ca7ce1233",
+        "sha256": "0c719feccb2d87ac5e22c49d6ad96a9f30c67583a5dc97263b358f317a49138f",
+        "cmake_dependencies": [
+          {
+            "name": "melonds",
+            "url": "https://codeload.github.com/JesseTG/melonDS/tar.gz/f6692dff8c0c53f77639a08e5e746a286312bb41",
+            "sha256": "99332b46d4b69b17ba8a0f9c508c0292987056e367a91657e24ae8c1f74938e4"
+          },
+          {
+            "name": "libretro-common",
+            "url": "https://codeload.github.com/JesseTG/libretro-common/tar.gz/8e2b884db16711a999a0e46a02a3dc0be294b048",
+            "sha256": "967fc5680bda0c9411a34509a5b4bf289cc2af1263edc0ef41fd2f1226668c1b"
+          },
+          {
+            "name": "embed-binaries",
+            "url": "https://codeload.github.com/andoalon/embed-binaries/tar.gz/21f28cabbba02cd657578c70b7aedd0f141467ff",
+            "sha256": "24030018c3261ce60588f64838ffa1666aaf7556ffd32247efea4756d87723a5"
+          },
+          {
+            "name": "glm",
+            "url": "https://codeload.github.com/g-truc/glm/tar.gz/33b4a621a697a305bc3a7610d290677b96beb181",
+            "sha256": "fa761b941987933884b0d21d5b86930789061f026ba163d47cebbc5b00be277b"
+          },
+          {
+            "name": "libslirp",
+            "url": "https://codeload.github.com/JesseTG/libslirp-mirror/tar.gz/e61dbd459c8c06607b3a84694489427e8ec60f17",
+            "sha256": "2269005f612868c31027ea992bd88f0f7c89c69e7f2eef495479cb2a2f9e2ed3"
+          },
+          {
+            "name": "pntr",
+            "url": "https://codeload.github.com/robloach/pntr/tar.gz/650237a524ea4fc953de7223a1587c83f2696794",
+            "sha256": "0980b1f0b2dc74b77be3e956834ffce2876b02043c52fb8d8bb51c4ec4a6f6b4"
+          },
+          {
+            "name": "fmt",
+            "url": "https://codeload.github.com/fmtlib/fmt/tar.gz/0c9fce2ffefecfdce794e1859584e25877b7b592",
+            "sha256": "f94052c10b611fd374194ca6e0dc4d159459c0b370abfe9002c13058863b7039"
+          },
+          {
+            "name": "yamc",
+            "url": "https://codeload.github.com/yohhoy/yamc/tar.gz/4e015a7e8eb0d61c34e6928676c8c78881a72d73",
+            "sha256": "f322d79bfd7dda607c69c867a1cc57192173f02d973e6c9bae02c3ad984c114e"
+          },
+          {
+            "name": "span-lite",
+            "url": "https://codeload.github.com/martinmoene/span-lite/tar.gz/00afc281a8c3c7657bb9c5b000d6e7082c1bbc7f",
+            "sha256": "0d98623e0a6ee6bbc84b9dee049c3ddfeb8fb4cfe3ad21cae598c5869deb2b82"
+          },
+          {
+            "name": "date",
+            "url": "https://codeload.github.com/HowardHinnant/date/tar.gz/1ead6715dec030d340a316c927c877a3c4e5a00c",
+            "sha256": "8b4096b7b49e06d756f4aa0949151863ab7b812679a1646039fab6e821d3c049"
+          },
+          {
+            "name": "zlib",
+            "url": "https://codeload.github.com/madler/zlib/tar.gz/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+            "sha256": "d9e270d46252734aa49770fbc544125391617956266f220bd63216c834f3a522"
+          }
+        ]
+      },
+      "windows_build": "1.2.0",
+      "windows_revision": "33c48260402865ef77667487528efd5ca7ce1233",
+      "windows_archive": {
+        "url": "https://github.com/JesseTG/melonds-ds/releases/download/v1.2.0/melondsds_libretro-win32-x86_64-Release.zip",
+        "sha256": "b19ddc37b9ea96f643b87651ec99f2fd5b63ddba0c75a77acc316dce0bfa207b",
+        "size": 2675221,
+        "member_dir": "melondsds_libretro-win32-x86_64-Release/cores",
+        "release_tag": "v1.2.0",
+        "license": {
+          "member": "melondsds-LICENSE.txt",
+          "sha256": "3ff2af7787e042a470a11b245c8d970e053a8d8ca818d2592300fdcc823a946a"
+        }
+      },
+      "windows_buildbot_sha256": "e4c3b13ccec6bbea4ea2c0ad6b29d79dd602677c230c6f9acfa3014dc3436739"
     },
     {
       "name": "genesis_plus_gx",
@@ -106,8 +254,15 @@
         "sha256": "0a2318b0d9f8ad4cb0c34f8072231417673bcc775746e660cd418b83a9d17600"
       },
       "files": {
-        "linux-x86_64": "07c104765dcfe1f588d637c0fda1ab3987f86b94835d43b6506b0236948310b1"
-      }
+        "linux-x86_64": "07c104765dcfe1f588d637c0fda1ab3987f86b94835d43b6506b0236948310b1",
+        "windows-x86_64": "15728f5192f36e81dd8cd4908d65deecd3a72309a926cc57bdf5e19d9630566c"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/Genesis-Plus-GX/tar.gz/46a55214d0dab654e5a525ae0c54921ca9716872",
+        "sha256": "95b9b35c3f4bc11ad58e6f290dc35761d8a1b926a6b9c7c392ae8b581bce5e81"
+      },
+      "windows_build": "v1.7.4 46a5521",
+      "windows_revision": "46a55214d0dab654e5a525ae0c54921ca9716872"
     },
     {
       "name": "picodrive",
@@ -118,7 +273,266 @@
         "sha256": "a36c54a119673c1b40233f55ff23c39042f35c3e798ce78aafba5d6bd9c19de4"
       },
       "files": {
-        "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa"
+        "linux-x86_64": "c3eed9b01f2d1fc7cdd109dd5ff2b984ceae648efa1f55b0a4f9075cf4b5e0aa",
+        "windows-x86_64": "f692b658aa5c736f173eab93170678458070ba01b8c71249154f4d7487c59b2b"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/picodrive/tar.gz/046e5ff91eb4bfa728e51e01304ff73cf6b4ee96",
+        "sha256": "b6c0c547288ae51c938763a2c7213b8c9d8146cf83bd512d9d1aa7eb9f79dd1e",
+        "submodules": [
+          {
+            "path": "cpu/cyclone",
+            "url": "https://codeload.github.com/irixxxx/cyclone68000/tar.gz/3ac7cf1bdeecb60e2414980e8dc72ff092f69769",
+            "sha256": "e570e121721441c1bf8015a8bce8614b73954e2344b983b3650e591952f74a6c"
+          },
+          {
+            "path": "pico/cd/libchdr",
+            "url": "https://codeload.github.com/irixxxx/libchdr/tar.gz/e62ac5995b1c7ef65ece35293914843b8ee57d49",
+            "sha256": "59b99005d3d6317a0d1e45e1c4abf0e551070dbf32c8fdc66ed5b4ae6d8ea702"
+          },
+          {
+            "path": "pico/sound/emu2413",
+            "url": "https://codeload.github.com/digital-sound-antiques/emu2413/tar.gz/a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+            "sha256": "bd816079cfbf13c56a260c095d6b8e260c2f877e5b13f50d4e570b96e8b92830"
+          },
+          {
+            "path": "platform/common/dr_libs",
+            "url": "https://codeload.github.com/mackron/dr_libs/tar.gz/dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+            "sha256": "8f0be8a4aa27cd4ddaba41acbb845b1641964f2cc2f5a5f7b4b72f73368c1c12"
+          },
+          {
+            "path": "platform/libpicofe",
+            "url": "https://codeload.github.com/irixxxx/libpicofe/tar.gz/9ed5822606dd7ff20a782a882e8fd611cb53ba88",
+            "sha256": "458519aaa70916528e593f1f052aa45f704670fba094b409478a8197e6f076a7"
+          }
+        ]
+      },
+      "windows_build": "2.05-046e5ff",
+      "windows_revision": "046e5ff91eb4bfa728e51e01304ff73cf6b4ee96"
+    },
+    {
+      "name": "mednafen_pce",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-pce-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-pce-libretro/9a301c0773c53702a882bbaa42ee9cbc6d523787/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "61b2df2421c6a6dcc0f3497a7967fe20cf0efe47be73709fa60492c6461d5b71",
+        "windows-x86_64": "e6436a39b41207e72f242e01dbdb3d43bdc589fde5c2389ad32061fb42d820db"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-pce-libretro/tar.gz/9a301c0773c53702a882bbaa42ee9cbc6d523787",
+        "sha256": "65234b180d62968fcb214b1a014a69323011e3561a960f26f4ec453be162b613"
+      }
+    },
+    {
+      "name": "mednafen_ngp",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-ngp-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-ngp-libretro/139fe34c8dfc5585d6ee1793a7902bca79d544de/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "e493290298f0e9fb699e650da5c0663ccbed800f2fce946bdcb91271dab7a74d",
+        "windows-x86_64": "038774d6266bd94dbdc17f5728a1332fa5974880c2e97a9e038269ce024c773a"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-ngp-libretro/tar.gz/139fe34c8dfc5585d6ee1793a7902bca79d544de",
+        "sha256": "5f0122405b18e0a95f4a5da2ef2f57b4bf1895a691370e65cc19fd5854a50412"
+      }
+    },
+    {
+      "name": "mednafen_wswan",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-wswan-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-wswan-libretro/2aeb47d3a58bf0360c686f842d9bb5bd201306fe/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "128be5e5cca210b3bffd98ffdd43a92893aa7018d765665bbaedd4a9e4d38fa4",
+        "windows-x86_64": "5e797e939e606b335b36a96c43f37bee1ec8f79e1e5985b007a734cbb0abc951"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-wswan-libretro/tar.gz/2aeb47d3a58bf0360c686f842d9bb5bd201306fe",
+        "sha256": "035c0ebdad6740511cc395199db134d20c29611b830cf11831d6ec8744a33d42"
+      }
+    },
+    {
+      "name": "mednafen_vb",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-vb-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-vb-libretro/8f837ebc077afdd6652efb2827fd8308a07113ca/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "4e118d8523811dfa0bd9d22934a3d686448d43d91347af4e0a35b2782e787dbe",
+        "windows-x86_64": "af044486d2872886eef5a732ecedce1e548ca9b9eb761a9874481fe04c7624eb"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-vb-libretro/tar.gz/8f837ebc077afdd6652efb2827fd8308a07113ca",
+        "sha256": "d2733026bde2b8049b8258f68d49954687ab43e2639d6a879c79cca68e91dea6"
+      }
+    },
+    {
+      "name": "stella",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/stella",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/stella/7c4e3b2f8c027ae54a3ad9c90d7f00fccde15de9/License.txt",
+        "sha256": "58530d09b6fcb91ae27071be0081af90e6c2d7fdf991d34a29e234a2a5e75455"
+      },
+      "files": {
+        "linux-x86_64": "d171bb44c891bb6127ebc6ed35cc43fb4b6d5a26199dc687bf1c6cc011fb6ccc",
+        "windows-x86_64": "dd5e312ced84a22601af668cf0d1feb59a8aced184859aecfe3adb1d14929981"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/stella/tar.gz/7c4e3b2f8c027ae54a3ad9c90d7f00fccde15de9",
+        "sha256": "ab927097bfe4975705cb7d89b8eeed6bd3f5867714d1f6c7a1208a6f242f8a59"
+      }
+    },
+    {
+      "name": "prosystem",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/prosystem-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/prosystem-libretro/acae250da8d98b8b9707cd499e2a0bf6d8500652/License.txt",
+        "sha256": "9fae8c2ae211ea4b3515621484bb0a558a0ca62d05c9534265c7e223bdf981b0"
+      },
+      "files": {
+        "linux-x86_64": "c3d9436fee552e03308529ce157231e01cf801e7b32110ecd4bd5e4cce121aba",
+        "windows-x86_64": "b6778da132b91b88e9094d91c83f4e459eb3694d53b799e4802d5baa6d1f6da5"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/prosystem-libretro/tar.gz/acae250da8d98b8b9707cd499e2a0bf6d8500652",
+        "sha256": "5a376c6621678daff86977de12b1421f1599602683a8d7228f75281ab4274229"
+      }
+    },
+    {
+      "name": "handy",
+      "license": "Zlib",
+      "source": "https://github.com/libretro/libretro-handy",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/libretro-handy/fca239207e9c111da3e85d2faf0b1b9d7524e498/lynx/license.txt",
+        "sha256": "c75a7fed8afe9d6a5a70a48c0b52bf37207e8dee49dfa664b0b73819248db671"
+      },
+      "files": {
+        "linux-x86_64": "281e549a53d411ffda42a65f04d87955298dfd188f6899e3580c500bf90921c4",
+        "windows-x86_64": "848727cae966f5a721eb4b4ad5cd9757d8630ea39c658438045203459ed15ea3"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/libretro-handy/tar.gz/fca239207e9c111da3e85d2faf0b1b9d7524e498",
+        "sha256": "0e73ed43f7a2768130e110ef6a84d7df8850976daa328405f5e89a2d6db4cb96"
+      }
+    },
+    {
+      "name": "bsnes",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/libretro/bsnes-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/bsnes-libretro/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205/LICENSE.txt",
+        "sha256": "0f054caebeba5dd03fb38f520008d3bd9ebf1a1ac02d3ddffee27a4194c3679a"
+      },
+      "license_text": {
+        "url": "https://raw.githubusercontent.com/libretro/bsnes-libretro/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205/GPLv3.txt",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+      },
+      "files": {
+        "linux-x86_64": "0e5bed47bf1097ed342e00363033cfb9cb1bca81d8de6b8fdfe0364dfceae9b3",
+        "windows-x86_64": "af085c35d344df3024a81588f4491bcbe342554282f2e509fd07222470a7e080"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/bsnes-libretro/tar.gz/c11dd1f8551ad9b6668ebfcbb5833cfc034b7205",
+        "sha256": "2210cc5e92d3e60f8f5eb280047bdc58768c5c4ca05c5524b3013ca7bcc54328"
+      }
+    },
+    {
+      "name": "mednafen_saturn",
+      "license": "GPL-2.0",
+      "source": "https://github.com/libretro/beetle-saturn-libretro",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/libretro/beetle-saturn-libretro/ccba5265f60f8e64a1984c9d14d383606193ea6a/COPYING",
+        "sha256": "a6996dcf0c334281f734560926e079b2dbbd5b78e81c0ca00a413ec01e1cd2fb"
+      },
+      "files": {
+        "linux-x86_64": "a741a3185085352f3873ae73bf2541014550f44ecc2fe53d270bc29c386541c7",
+        "windows-x86_64": "7c97688d1c7c09e66ba7cfd894dc2b69f19489246e41704260115c80693634c3"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/libretro/beetle-saturn-libretro/tar.gz/ccba5265f60f8e64a1984c9d14d383606193ea6a",
+        "sha256": "f6d23a233a4b66038d20ba13f7b13666bab258478d9e62a4ebfac6dd8eefe2d8"
+      }
+    },
+    {
+      "name": "kronos",
+      "license": "GPL-2.0",
+      "source": "https://github.com/FCare/Kronos",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/FCare/Kronos/6709c1dd0e26094f005b19c6e473c30809718b78/yabause/COPYING",
+        "sha256": "7e4ac2e09ad8af23a429e184a10fed0aedee30c229f59834a4a09566535a297a"
+      },
+      "files": {
+        "linux-x86_64": "7873cc851c1c591549295bc0564ac311b931f224a2e0aecd0faba8f03844cf9f",
+        "windows-x86_64": "e1de6be749e3f326e0ac8b4168eb9981cb20e21d5b66d82afb5f4a1d45d00623"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/FCare/Kronos/tar.gz/6709c1dd0e26094f005b19c6e473c30809718b78",
+        "sha256": "f1deea2d147b4437d5e4ba9e37e26579693aea1618da0e478b149476c0624ddc"
+      },
+      "macos_nightly": false
+    },
+    {
+      "name": "flycast",
+      "license": "GPL-2.0",
+      "source": "https://github.com/flyinghead/flycast",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/flyinghead/flycast/1dac3695fda391cfb4e03bd9f62c8018248b9365/LICENSE",
+        "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+      },
+      "files": {
+        "linux-x86_64": "2f45dfda50728abd43dd933423a8a01cce38fca602b21bc878c3748bdbeb4ffa",
+        "windows-x86_64": "781b508420b709a51bd0633271b95b1cb6031f84aa8ac28a549f29e0bd8e4d2b"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/flyinghead/flycast/tar.gz/1dac3695fda391cfb4e03bd9f62c8018248b9365",
+        "sha256": "0868a8057762d66f7b51c455d9a978f9027d9196edd3442e2953c65189a1a630",
+        "submodules": [
+          {
+            "path": "core/deps/asio",
+            "url": "https://codeload.github.com/flyinghead/asio/tar.gz/d3402006e84efb6114ff93e4f2b8508412ed80d5",
+            "sha256": "0364ea2e2b9c1623e32a9587e0e2da08669f0f8d0f6be9abaa48e57d992ed079"
+          },
+          {
+            "path": "core/deps/libchdr",
+            "url": "https://codeload.github.com/flyinghead/libchdr/tar.gz/5f82799f2c8cad1e9cd26d39a0f8d36369a5534b",
+            "sha256": "11b01f5d376128c78100e48ad5db34edd0d33510fd047a5a22c03aa8e35cfd00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fbneo",
+      "license": "FBNeo license (non-commercial)",
+      "source": "https://github.com/finalburnneo/FBNeo",
+      "license_file": {
+        "url": "https://raw.githubusercontent.com/finalburnneo/FBNeo/01e29d5020880990cff42ac43bc6f016fc048761/src/license.txt",
+        "sha256": "2e6aba9897352fa1c00d1b42af3b9179b7185ec50a2ef1a3c3cb79a93810aba6"
+      },
+      "files": {
+        "linux-x86_64": "d735207c7b0acff80556edaea84d911315b3231f53669f48d5a8913e9b597595",
+        "windows-x86_64": "b03c2ab6465c8cf5d6101d85abe871dafb9a74a437a58956414699e965b0d76e"
+      },
+      "linux_arm64_source": {
+        "url": "https://codeload.github.com/finalburnneo/FBNeo/tar.gz/01e29d5020880990cff42ac43bc6f016fc048761",
+        "sha256": "770d55596a25881ff02d2f1f34f4844bfa0c508e5f8f418e3a26677d8046e239"
+      },
+      "arcade_dat": {
+        "url": "https://raw.githubusercontent.com/finalburnneo/FBNeo/01e29d5020880990cff42ac43bc6f016fc048761/dats/FinalBurn%20Neo%20%28ClrMame%20Pro%20XML%2C%20Arcade%20only%29.dat",
+        "sha256": "b8219a82234642d49f8c7283be7ea625889d0770b6bcf5951e34368fa5c67bf0"
       }
     }
   ]

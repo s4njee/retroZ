@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,13 +31,33 @@ struct ContentSelection {
     std::shared_ptr<Archive> archive; // if the game is in one, with its number there
     unsigned archiveIndex = 0;
     std::optional<systems::SegaCdRegion> cdRegion;
+    bool saveBySourceName = false; // a core that names its own saves needs the archive's stem
 };
 
 std::string detectContent(const std::filesystem::path& path, ContentSelection& out);
 // A disc image's .bin (or .img) opened directly: the .cue beside it when there is one, so the
 // core gets every track. Any other path is returned as it is.
 std::filesystem::path preferCueSheet(const std::filesystem::path& path);
+// Resolves a CUE FILE or M3U entry against the directory of its descriptor.
+std::filesystem::path discFileReference(const std::filesystem::path& descriptor,
+                                        std::string_view extension, std::string_view line);
 inline constexpr std::string_view kUnsupportedFile = "Unsupported file";
+
+struct SidecarPatch {
+    std::string name;
+    std::vector<std::uint8_t> bytes;
+};
+
+struct SidecarPatches {
+    std::optional<SidecarPatch> source;
+    std::map<std::string, SidecarPatch, std::less<>> members;
+};
+
+// Read neighboring patch files before a game is handed to the window thread.
+// A core override can select a different archive member than content detection.
+SidecarPatches prepareSidecarPatches(const std::filesystem::path& path,
+                                     const ContentSelection& selection, bool coreOverride,
+                                     std::stop_token stop);
 
 // A game ready to hand to retro_load_game.
 struct Content {
@@ -72,17 +94,19 @@ std::string openContent(const std::filesystem::path& path,
                         const std::function<bool(std::string_view ext)>& needFullpath,
                         const std::filesystem::path& tempDir, Content& out,
                         const ContentSelection* selection = nullptr, bool blockExtract = false,
-                        bool autoPatch = false);
+                        bool autoPatch = false, const SidecarPatches* sidecars = nullptr);
 // The same for every extension.
 inline std::string openContent(const std::filesystem::path& path,
                                const std::function<bool(std::string_view ext)>& accepts,
                                bool needFullpath, const std::filesystem::path& tempDir,
                                Content& out, const ContentSelection* selection = nullptr,
-                               bool blockExtract = false, bool autoPatch = false) {
+                               bool blockExtract = false, bool autoPatch = false,
+                               const SidecarPatches* sidecars = nullptr) {
     const std::function<bool(std::string_view)> rule = [=](std::string_view) {
         return needFullpath;
     };
-    return openContent(path, accepts, rule, tempDir, out, selection, blockExtract, autoPatch);
+    return openContent(path, accepts, rule, tempDir, out, selection, blockExtract, autoPatch,
+                       sidecars);
 }
 
 // Deletes an extracted temporary file, if any.

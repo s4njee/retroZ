@@ -60,8 +60,9 @@ enum class WindowId : std::uint8_t {
     Bios,
     Disc,
     DiscSystem,
+    Cores,
 };
-inline constexpr std::size_t kWindowCount = 26; // ids 1..25
+inline constexpr std::size_t kWindowCount = 27; // ids 1..26
 
 class Screen {
 public:
@@ -78,6 +79,7 @@ public:
 
     // The window was opened (or reopened from the menu).
     virtual void opened(Gui&) {}
+    virtual void closed(Gui&) {}
     virtual void draw(Gui&, Painter&) = 0;
     // A click in the body, window-relative (DisplayGUI*Click). Also called every frame during
     // a slider hold, with the pointer clamped to the slider (GUIHold 2, 5, 6, 7).

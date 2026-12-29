@@ -75,6 +75,9 @@ TEST_CASE("a Dolphin core installed from another commit than the pinned one is r
     CHECK(warning.find("abc123") != std::string::npos);
     CHECK(warning.find("install-dolphin.py") != std::string::npos);
     CHECK(retroz::emu::staleDolphinWarning(dir / "cores/snes9x_libretro.so", "def456").empty());
+    // A nightly build is another version on purpose.
+    write(dir / "cores/dolphin_libretro.json", R"({"nightly": true, "commit": "abc123"})");
+    CHECK(retroz::emu::staleDolphinWarning(core, "def456").empty());
     // The build knows its checkout's pin.
     CHECK(retroz::emu::pinnedDolphinCommit().size() == 40);
 }

@@ -1,5 +1,7 @@
 #include "emu/SaveState.h"
 
+#include <miniz.h>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -10,6 +12,9 @@ namespace retroz::emu {
 namespace {
 
 constexpr std::array<std::uint8_t, 8> kMagic{'R', 'Z', 'S', 'T', 'A', 'T', 'E', 0x1A};
+constexpr std::uint32_t kDeflatedStateFormat = 2;
+constexpr std::size_t kCompressFrom = 8u * 1024u * 1024u;
+constexpr std::size_t kMaxInflatedState = 512u * 1024u * 1024u;
 
 void putU16(std::vector<std::uint8_t>& out, std::uint16_t v) {
     out.push_back(static_cast<std::uint8_t>(v & 0xFFu));
@@ -108,8 +113,21 @@ video::Frame captureThumbnail(const video::Frame& game) {
 
 std::vector<std::uint8_t> encodeState(const StateInfo& info,
                                       std::span<const std::uint8_t> payload) {
+    std::vector<std::uint8_t> compressed;
+    if (payload.size() >= kCompressFrom && payload.size() <= kMaxInflatedState) {
+        // Version 2 needs one extra length. Keep writing version 1 when deflate cannot
+        // save enough space for that field.
+        mz_ulong stored = static_cast<mz_ulong>(payload.size() - sizeof(std::uint64_t) - 1);
+        compressed.resize(stored);
+        if (mz_compress2(compressed.data(), &stored, payload.data(),
+                         static_cast<mz_ulong>(payload.size()), MZ_BEST_SPEED) == MZ_OK) {
+            compressed.resize(stored);
+        } else {
+            compressed.clear();
+        }
+    }
     std::vector<std::uint8_t> out(kMagic.begin(), kMagic.end());
-    putU32(out, kStateFormatVersion);
+    putU32(out, compressed.empty() ? kStateFormatVersion : kDeflatedStateFormat);
     putU64(out, static_cast<std::uint64_t>(info.timestamp));
     putString(out, info.coreName);
     putString(out, info.coreVersion);
@@ -125,12 +143,17 @@ std::vector<std::uint8_t> encodeState(const StateInfo& info,
             out.push_back(static_cast<std::uint8_t>(p));
         }
     }
-    putU64(out, payload.size());
-    out.insert(out.end(), payload.begin(), payload.end());
+    if (!compressed.empty()) putU64(out, payload.size());
+    const auto stored = compressed.empty() ? payload : std::span<const std::uint8_t>(compressed);
+    putU64(out, stored.size());
+    out.insert(out.end(), stored.begin(), stored.end());
     return out;
 }
 
-std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::string& error) {
+namespace {
+
+std::optional<StateFile> readState(std::span<const std::uint8_t> bytes, std::string& error,
+                                   bool thumbnailOnly) {
     Reader r(bytes);
     std::span<const std::uint8_t> magic;
     if (!r.bytes(kMagic.size(), magic) || !std::ranges::equal(magic, kMagic)) {
@@ -142,7 +165,8 @@ std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::s
         error = "truncated savestate";
         return std::nullopt;
     }
-    if (version != kStateFormatVersion) {
+    const bool deflated = version == kDeflatedStateFormat;
+    if (version != kStateFormatVersion && !deflated) {
         error = std::format("savestate format {} is not supported", version);
         return std::nullopt;
     }
@@ -151,13 +175,14 @@ std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::s
     std::uint16_t width = 0;
     std::uint16_t height = 0;
     std::span<const std::uint8_t> rgb;
+    std::uint64_t originalSize = 0;
     std::uint64_t payloadSize = 0;
     std::span<const std::uint8_t> payload;
     if (!r.integer(timestamp) || !r.string(state.info.coreName) ||
         !r.string(state.info.coreVersion) || !r.integer(width) || !r.integer(height) ||
-        !r.bytes(std::size_t{width} * height * 3, rgb) || !r.integer(payloadSize) ||
-        payloadSize > bytes.size() || !r.bytes(static_cast<std::size_t>(payloadSize), payload) ||
-        !r.atEnd()) {
+        !r.bytes(std::size_t{width} * height * 3, rgb) || (deflated && !r.integer(originalSize)) ||
+        !r.integer(payloadSize) || payloadSize > bytes.size() ||
+        !r.bytes(static_cast<std::size_t>(payloadSize), payload) || !r.atEnd()) {
         error = "truncated savestate";
         return std::nullopt;
     }
@@ -172,8 +197,36 @@ std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::s
                           (std::uint32_t{rgb[i * 3 + 1]} << 8u) | rgb[i * 3 + 2];
         }
     }
-    state.payload.assign(payload.begin(), payload.end());
+    if (thumbnailOnly) return state;
+    if (!deflated) {
+        state.payload.assign(payload.begin(), payload.end());
+        return state;
+    }
+    if (originalSize == 0 || originalSize > kMaxInflatedState || payloadSize >= originalSize) {
+        error = "invalid deflated savestate size";
+        return std::nullopt;
+    }
+    state.payload.resize(static_cast<std::size_t>(originalSize));
+    auto inflated = static_cast<mz_ulong>(originalSize);
+    auto consumed = static_cast<mz_ulong>(payloadSize);
+    if (mz_uncompress2(state.payload.data(), &inflated, payload.data(), &consumed) != MZ_OK ||
+        inflated != originalSize || consumed != payloadSize) {
+        error = "damaged deflated savestate";
+        return std::nullopt;
+    }
     return state;
+}
+
+} // namespace
+
+std::optional<StateFile> decodeState(std::span<const std::uint8_t> bytes, std::string& error) {
+    return readState(bytes, error, false);
+}
+
+video::Frame stateThumbnail(std::span<const std::uint8_t> bytes) {
+    std::string error;
+    auto state = readState(bytes, error, true);
+    return state ? std::move(state->info.thumbnail) : video::Frame{};
 }
 
 } // namespace retroz::emu

@@ -14,8 +14,10 @@
 #include <doctest.h>
 #include <libretro.h>
 
+#include <chrono>
 #include <fstream>
 #include <string>
+#include <thread>
 
 namespace fs = std::filesystem;
 namespace gui = retroz::gui;
@@ -44,6 +46,18 @@ gui::LoadScreen& loadScreen(gui::Gui& g) {
     return static_cast<gui::LoadScreen&>(g.screen(WindowId::Load));
 }
 
+template <class Ready>
+bool waitForBrowser(gui::Gui& g, Ready ready) {
+    using namespace std::chrono_literals;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+        g.advanceTicks(1);
+        g.render();
+        std::this_thread::sleep_for(1ms);
+    }
+    return ready();
+}
+
 struct RomFolder {
     retroz::test::TempDir dir;
     RomFolder() {
@@ -69,6 +83,47 @@ TEST_CASE("GAME > LOAD opens the Load window on the remembered folder") {
     CHECK(list.names.size() == 5); // readme.txt isn't a game
     CHECK(list.dirs.size() == 2);  // ".." and Hacks
     CHECK(list.dirs[1].label == "Hacks");
+}
+
+TEST_CASE("Background Classic browser retries unavailable folders and opens the typed file") {
+    retroz::test::TempDir dir;
+    const auto missing = dir / "Missing";
+    GuiHarness h;
+    h.host.asyncBrowsing = true;
+    h.settings.load.dir = retroz::platform::pathToUtf8(missing);
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    REQUIRE(waitForBrowser(h.g, [&] { return loadScreen(h.g).listing().unavailable; }));
+    CHECK(loadScreen(h.g).listing().dir == missing);
+
+    fs::create_directory(missing);
+    std::ofstream(missing / "Game.nes") << "game";
+    h.g.key(GuiKey::Enter);
+    REQUIRE(waitForBrowser(h.g, [&] { return loadScreen(h.g).listing().names.size() == 1; }));
+    CHECK_FALSE(loadScreen(h.g).listing().unavailable);
+    type(h.g, "missing.nes");
+    h.g.key(GuiKey::Enter);
+    REQUIRE(waitForBrowser(h.g, [&] { return h.host.loads.size() == 1; }));
+    CHECK(h.host.loads.front() == missing / "missing.nes");
+}
+
+TEST_CASE("Closing a background Classic listing discards it before reopening another folder") {
+    RomFolder roms;
+    retroz::test::TempDir replacement;
+    std::ofstream(replacement / "Replacement.nes") << "game";
+    GuiHarness h;
+    h.host.asyncBrowsing = true;
+    h.settings.load.dir = roms.utf8();
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    h.g.key(GuiKey::Escape);
+    CHECK_FALSE(h.g.isOpen(WindowId::Load));
+
+    h.settings.load.dir = retroz::platform::pathToUtf8(replacement.path());
+    h.g.openWindow(WindowId::Load);
+    REQUIRE(
+        waitForBrowser(h.g, [&] { return loadScreen(h.g).listing().dir == replacement.path(); }));
+    CHECK(loadScreen(h.g).listing().names == std::vector<std::string>{"Replacement.nes"});
 }
 
 TEST_CASE("Load window: typing jumps, Enter loads and remembers the game") {
@@ -1018,18 +1073,17 @@ TEST_CASE("DISC SYSTEM loads a disc as the system the player picks") {
     h.g.openWindow(WindowId::Load);
     const std::filesystem::path disc = "/games/Disc.chd";
     const auto choices = retroz::systems::identifyFile("missing.chd", "chd").choices;
-    REQUIRE(choices.size() == 3);
+    REQUIRE(choices.size() == 7);
 
     // The keyboard. A game that doesn't load leaves the Load window open.
     h.host.loadResult = false;
     h.g.askDiscSystem(disc, choices);
     REQUIRE(h.g.isOpen(WindowId::DiscSystem));
     h.g.key(GuiKey::Up);
-    h.g.key(GuiKey::Down);
-    h.g.key(GuiKey::Down); // stays on the last
+    for (std::size_t i = 0; i < choices.size(); ++i) h.g.key(GuiKey::Down); // stays on the last
     h.g.key(GuiKey::Enter);
     REQUIRE(h.host.discLoads.size() == 1);
-    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::SegaCD});
+    CHECK(h.host.discLoads[0] == std::pair{disc, SystemId::PCECD});
     CHECK(h.g.windows() == std::vector{WindowId::Load});
     CHECK(h.settings.recent.games[0].empty());
 
@@ -1079,4 +1133,51 @@ TEST_CASE("GAME > DISC is there for games with discs: pick a disc, open the tray
     h.g.key(GuiKey::Character, 'q');
     h.g.key(GuiKey::Enter);
     CHECK(h.host.quits == 1);
+}
+
+TEST_CASE("LOAD GAME can select a second Sufami cartridge and a Super Game Boy game") {
+    retroz::test::TempDir dir;
+    std::ofstream(dir / "Pocket.gb") << "probe";
+    std::ofstream(dir / "Turbo.st") << "probe";
+    GuiHarness h;
+    h.host.canLink = true;
+    h.settings.load.dir = retroz::platform::pathToUtf8(dir.path());
+    h.g.open(nullptr, false);
+    h.g.openWindow(WindowId::Load);
+    clickIn(h.g, WindowId::Load, 138, 158);
+    CHECK(h.host.superGameBoy(dir / "Pocket.gb"));
+    CHECK(h.host.loads.empty());
+    h.g.key(GuiKey::Down);
+    clickIn(h.g, WindowId::Load, 195, 159);
+    REQUIRE(h.host.linked.size() == 1);
+    CHECK(h.host.linked.front() == dir / "Turbo.st");
+    CHECK_FALSE(h.g.isOpen(WindowId::Load));
+}
+
+TEST_CASE("NETPLAY menu opens direct Internet controls for hosting and joining") {
+    GuiHarness h;
+    h.host.supportsNetplay = true;
+    h.g.open(nullptr, true);
+    h.g.mouseMoved(162, 8);
+    h.g.mouseButton(true);
+    h.g.mouseButton(false);
+    h.g.key(GuiKey::Enter);
+    REQUIRE(h.g.isOpen(WindowId::NetPlay));
+    clickIn(h.g, WindowId::NetPlay, 118, 49);
+    clickIn(h.g, WindowId::NetPlay, 25, 68);
+    CHECK(h.host.playingNetplay);
+    CHECK(h.host.hostedNetplay);
+    CHECK(h.host.netplayDelay == 3);
+    h.g.openWindow(WindowId::Cheat);
+    CHECK_FALSE(h.g.isOpen(WindowId::Cheat));
+    clickIn(h.g, WindowId::NetPlay, 35, 68);
+    REQUIRE_FALSE(h.host.playingNetplay);
+    clickIn(h.g, WindowId::NetPlay, 17, 30);
+    for (int i = 0; i < 9; ++i) h.g.key(GuiKey::Backspace);
+    type(h.g, "example.local:46920");
+    h.g.key(GuiKey::Enter);
+    clickIn(h.g, WindowId::NetPlay, 75, 68);
+    CHECK(h.host.playingNetplay);
+    CHECK_FALSE(h.host.hostedNetplay);
+    CHECK(h.host.netplayAddress == "example.local:46920");
 }

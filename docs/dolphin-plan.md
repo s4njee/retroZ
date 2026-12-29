@@ -267,12 +267,12 @@ missing or stale core.
 
 **S12.3.1** As a player with a retroZ checkout, I want one command to install GameCube and Wii
 support.
-- [x] `python3 tools/install-dolphin.py`, plain Python with no dependencies like the other
-  tools (Linux so far; Windows and macOS paths are written but untested):
+- [x] `tools/install-dolphin.py`, a Python script for Linux, Windows x64 and macOS:
   1. **Checks what's needed first** and stops with a clear list of what's missing:
-     - git, CMake 3.25+ (4.2+ on Windows) and a C++23 compiler (GCC 13+, Clang 17+,
-       Visual Studio 2026, Xcode 15+)
-     - Ninja (except on Windows, which uses the Visual Studio generator)
+     - Git, CMake 3.25+ and a C++23 compiler (GCC 13+, Clang 17+, Xcode 15+,
+       or MSVC 19.51.36252+ and Windows SDK 10.0.22621+).
+     - Ninja. The default Windows build uses the Visual Studio 2026 generator
+       with CMake 4.2+ instead.
      - on Linux, the headers the build needs
 
      It prints the package manager command for the distribution (Debian/Ubuntu, Fedora,
@@ -314,6 +314,10 @@ support.
 - [ ] The README's build section and `cores/dolphin/UPDATING.md` describe the script. Updating
   Dolphin becomes `update-dolphin.py <tag>`, then `install-dolphin.py`.
 
+- [x] `tools/install-dolphin-nightly.py` is the alternative for players who don't want to compile:
+  it downloads libretro's latest nightly core and the matching `Sys`. The pinned source build
+  stays the version retroZ is tested with, and what packages will bundle.
+
 **S12.3.2** As a player, I want the core to build on my OS.
 - [ ] Linux: GCC 13 or later and Clang, on this machine, and inside the Ubuntu 22.04
   packaging container. **Done with GCC 16 on Arch/CachyOS, and with GCC 13 in the Ubuntu
@@ -327,10 +331,11 @@ support.
     (from the bundled libusb or hidapi), besides the C and C++ runtimes. The buildbot core
     also needed X11, EGL, libusb and liblzma. To be recorded in `docs/packaging.md`.
   - **Size:** the core is 29 MB, Release, unstripped.
-- [ ] Windows: MSVC (Dolphin's only supported Windows compiler) through the Visual Studio 2026
-  generator, so no developer prompt is needed, with `/MT` as the fork sets it. Dolphin 2609b
-  refuses older versions, and the generator needs CMake 4.2 or later. Adds `Externals/wil` to
-  the fetched Externals on Windows.
+- [x] Windows: built the x64 core with MSVC 19.53, Windows SDK 10.0.26100,
+  Ninja and `/MT`. The installer fetches the `Externals/wil` Git submodule and
+  installs the DLL with its matching Sys assets. GameCube and Wii homebrew each
+  ran for 300 frames on native Radeon OpenGL and Mesa llvmpipe.
+  [Build and playback evidence](../backlog-windows.md#windows-dolphin-qualification)
 - [ ] macOS: the current machine's architecture by default. Packaging builds arm64 and x86_64
   separately and joins them with `lipo`.
 - [ ] CI runs the script on each OS: the `Dolphin core` jobs in `ci.yml` (added 2026-12-03).
@@ -339,9 +344,11 @@ support.
   - **On Linux:** the job builds retroZ and runs `packaging/linux/dolphin-smoke-test.sh` under
     Xvfb. That runs the GameCube test DOL for 300 frames with OpenGL, and checks the core came
     from the install folder and found its `Sys`.
-  - **Windows and macOS:** marked experimental until their first builds pass.
-  - **Still to do:** a run on GitHub (nothing is pushed yet), and the cold build times for
-    `docs/packaging.md`.
+  - **On Windows:** the job builds with x64 MSVC and runs both probes with Windows
+    Mesa llvmpipe. The hosted Windows job passed both probes.
+    [Windows Dolphin CI run](https://github.com/s4njee/retroZ/actions/runs/52514331290/job/162467630076)
+  - **Still to do:** record the cold build times in `docs/packaging.md` and verify the hosted
+    macOS build. The Windows and macOS Dolphin jobs are experimental.
 - [x] The packaging container builds it too, opt-in: `build-in-container.sh` with
   `WITH_DOLPHIN=1`. **Tested in `ubuntu:22.04` on 2026-12-03:** the whole packaging run, with
   retroZ's tests, the AppImage and its smoke test, took 5 minutes. The core built with GCC
@@ -562,7 +569,7 @@ yet; the Wii device list was checked with Dolphin's own tables).
 
 **S12.7.1** As a player, I want savestates to work, and to fail clearly when they can't.
 - [ ] Save and load in every slot, with thumbnails read back from the HW frame.
-- [ ] A state from another Dolphin version is refused with a message (decision 9).
+- [x] A state from another Dolphin version is refused with a message (decision 9).
 - [ ] Measure saving and loading times with a real game. If they stall the frame, save in the
   background as RetroArch does, or document the stall. The spike's test program took 91 ms to
   save and 179 ms to load.
@@ -571,17 +578,22 @@ yet; the Wii device list was checked with Dolphin's own tables).
   marked in the state header so old uncompressed states still load.
 
 **S12.7.2** As a player, I want Gecko and Action Replay codes.
-- [ ] `CheatCodes` checks GameCube and Wii codes:
+- [x] `CheatCodes` checks GameCube and Wii codes:
   - **Gecko:** lines of two 8-digit hex words.
-  - **Action Replay:** decrypted codes in the same shape, and encrypted codes in
-    `XXXX-XXXX-XXXXX` form.
-  - **Hand-off:** the codes are passed to `retro_cheat_set`.
-- [ ] CHEAT SEARCH covers the memory the core maps:
+  - **Action Replay:** decrypted codes in the same shape, with `AR:` in front to tell them from
+    Gecko's, and encrypted codes in `XXXX-XXXX-XXXXX` form.
+  - **Hand-off:** the core's `retro_cheat_set` only knows the codes in its game settings files,
+    so retroZ writes the player's to one (`src/emu/DolphinCheats.cpp`). It also turns the core's
+    cheats option on by default.
+  - **Known limit:** the core's `retro_cheat_reset` also switches off the patches Dolphin has
+    built in for a few games. Codes need it, so those patches are off while codes are on.
+- [x] CHEAT SEARCH covers the memory the core maps:
   - **GameCube:** 24 MB at `80000000`.
   - **Wii:** that, plus 64 MB of MEM2 at `90000000`.
 
-  A found value becomes a Gecko 32-bit write code.
-- [ ] `test_core_cheats.cpp` gains a Dolphin case, using the test DOL from E12.10.
+  A found value is shown as Gecko 8-bit write codes, one per byte, for MEM1.
+- [x] `tests/dolphin_core_gl.cpp` runs codes, the RAM and a state through the real core, with
+  the test DOL. It needs OpenGL, so it isn't in `test_core_cheats.cpp`.
 
 **S12.7.3** As a player, I want two-disc games to change discs.
 - [ ] GAME → DISC changes discs through the core's disk control (existing window). `.m3u`

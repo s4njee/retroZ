@@ -1,15 +1,20 @@
 #include "emu/Session.h"
 
+#include "emu/CheatCodes.h"
 #include "emu/CoreAssets.h"
+#include "emu/DolphinCheats.h"
 #include "emu/Vfs.h"
 
 #include "platform/Platform.h"
 #include "util/Log.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdarg>
 #include <cstdio>
 #include <format>
+#include <random>
+#include <set>
 #include <string_view>
 #include <system_error>
 
@@ -24,12 +29,58 @@ const Session* gHwSession = nullptr;
 InputSource* gRumbleInput = nullptr;
 HwRenderHost* gHwHost = nullptr;
 
+struct ArcadeLoadLog {
+    std::set<std::string> searched;
+    std::set<std::string> found;
+    bool incomplete = false;
+
+    void record(std::string_view line) {
+        constexpr std::string_view missing = "[FBNeo] No romset found at ";
+        constexpr std::string_view present = "[FBNeo] Romset found at ";
+        if (line.starts_with(missing) || line.starts_with(present)) {
+            const bool available = line.starts_with(present);
+            const auto path =
+                platform::pathFromUtf8(line.substr(available ? present.size() : missing.size()));
+            auto name = platform::pathToUtf8(path.filename());
+            if (name.ends_with(".zip") || name.ends_with(".7z")) name.resize(name.rfind('.'));
+            if (!name.empty()) (available ? found : searched).insert(std::move(name));
+        }
+        if (line.starts_with("[FBNeo] ROM at index ") ||
+            line == "[FBNeo] None of those archives was found in your paths") {
+            incomplete = true;
+        }
+    }
+
+    std::string error() const {
+        if (!incomplete) return {};
+        std::string names;
+        for (const auto& name : searched) {
+            if (found.contains(name)) continue;
+            if (!names.empty()) names += ", ";
+            names += name + ".zip";
+        }
+        return names.empty() ? "The FBNeo ROM set is missing required files"
+                             : "FBNeo could not find " + names;
+    }
+};
+
+thread_local ArcadeLoadLog* gArcadeLoadLog = nullptr;
+
 // Compares environment commands without the EXPERIMENTAL flag, which cores set inconsistently.
 constexpr unsigned envId(unsigned cmd) {
     return cmd & ~static_cast<unsigned>(RETRO_ENVIRONMENT_EXPERIMENTAL);
 }
 
+std::string unreadableSave(const fs::path& file) {
+    return std::format("The save file {} could not be read. The game was not started, so that "
+                       "the save isn't replaced by a blank one",
+                       platform::pathToUtf8(file));
+}
+
 constexpr std::string_view kVulkan = "vulkan";
+constexpr char kWonderSwanRotation[] = "wswan_rotate_display";
+constexpr char kLynxRotation[] = "handy_rot";
+constexpr std::array<std::string_view, 5> kLynxTurns{"Auto", "None", "90", "180", "270"};
 
 // retroZ's own option, listed with those of a core that can draw with OpenGL or Vulkan.
 CoreOptions::Option rendererOption() {
@@ -39,8 +90,8 @@ CoreOptions::Option rendererOption() {
     option.info = "Which of the computer's graphics systems draws the game. Requires core RESTART.";
     option.values = {"opengl", std::string(kVulkan)};
     option.labels = {"OpenGL", "Vulkan"};
-    // Only listed where Vulkan can be used, and there Dolphin is far faster with it (hw-render.md).
-    option.defaultValue = kVulkan;
+    // Keep existing Windows profiles on OpenGL unless the player selects Vulkan.
+    option.defaultValue = platform::currentOs() == platform::Os::Windows ? "opengl" : kVulkan;
     return option;
 }
 
@@ -62,6 +113,7 @@ void RETRO_CALLCONV coreLog(enum retro_log_level level, const char* fmt, ...) {
         rest = newline == std::string_view::npos ? std::string_view{} : rest.substr(newline + 1);
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
         if (line.empty()) continue;
+        if (gArcadeLoadLog) gArcadeLoadLog->record(line);
 
         switch (level) {
         case RETRO_LOG_DEBUG: log::debug("[core] {}", line); break;
@@ -109,17 +161,20 @@ Session::~Session() {
 }
 
 std::string Session::load(const fs::path& corePath, const fs::path& contentPath,
-                          const ContentSelection* selection, bool coreOverride) {
-    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride);
+                          const ContentSelection* selection, bool coreOverride,
+                          const SidecarPatches* sidecars) {
+    return start(corePath, std::span(&contentPath, 1), {}, selection, coreOverride, sidecars);
 }
 
 std::string Session::loadSubsystem(const fs::path& corePath, std::string_view ident,
-                                   std::span<const fs::path> contentPaths) {
-    return start(corePath, contentPaths, ident, nullptr, false);
+                                   std::span<const fs::path> contentPaths,
+                                   const ContentSelection* selection) {
+    return start(corePath, contentPaths, ident, selection, false);
 }
 
 std::string Session::openSubsystemContent(const Subsystem& subsystem,
-                                          std::span<const fs::path> paths) {
+                                          std::span<const fs::path> paths,
+                                          const ContentSelection* selection) {
     if (paths.size() > subsystem.roms.size()) {
         return std::format("{} takes {} files, not {}", subsystem.description,
                            subsystem.roms.size(), paths.size());
@@ -138,8 +193,8 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
             return overriddenFullpath(contentOverrides_, ext).value_or(rom.needFullpath);
         };
         auto& content = i == 0 ? content_ : extraContents_[i - 1];
-        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content, nullptr,
-                                     rom.blockExtract, autoPatch_);
+        if (auto error = openContent(paths[i], accepts, needFullpath, dirs_.temp, content,
+                                     i == 0 ? selection : nullptr, rom.blockExtract, autoPatch_);
             !error.empty()) {
             return error;
         }
@@ -147,7 +202,7 @@ std::string Session::openSubsystemContent(const Subsystem& subsystem,
     return {};
 }
 
-void Session::attachSubsystemSaves(const Subsystem& subsystem) {
+std::string Session::attachSubsystemSaves(const Subsystem& subsystem) {
     for (std::size_t i = 0; i < subsystem.roms.size(); ++i) {
         const auto& content = contentAt(i);
         if (content.sourcePath.empty()) continue;
@@ -164,12 +219,41 @@ void Session::attachSubsystemSaves(const Subsystem& subsystem) {
             auto& sram = subsystemSram_.emplace_back();
             sram.attach(core_->api().get_memory_data(memory.type),
                         core_->api().get_memory_size(memory.type), file);
-            sram.load();
+            if (!sram.load()) return unreadableSave(file);
         }
     }
+    return {};
+}
+
+std::string Session::useTemporarySaves(const fs::path& saveDir) {
+    std::error_code ec;
+    const auto parent = dirs_.temp.empty() ? fs::temp_directory_path(ec) : dirs_.temp;
+    if (ec) return "Could not find a temporary save folder";
+    fs::create_directories(parent, ec);
+    if (ec) return "Could not create a temporary save folder";
+
+    std::random_device random;
+    for (int attempt = 0; attempt < 10 && temporarySaves_.empty(); ++attempt) {
+        const auto path = parent / std::format("retroz-sgb-{:08x}", random());
+        if (fs::create_directory(path, ec)) temporarySaves_ = path;
+        if (ec) return "Could not create a temporary save folder: " + ec.message();
+    }
+    if (temporarySaves_.empty()) return "Could not reserve a temporary save folder";
+
+    for (const auto extension : {".srm", ".rtc"}) {
+        const auto name = content_.sourcePath.stem().concat(extension);
+        const auto source = saveDir / name;
+        if (fs::exists(source, ec)) {
+            fs::copy_file(source, temporarySaves_ / name, ec);
+        }
+        if (ec) return "Could not copy a save into the temporary folder: " + ec.message();
+    }
+    saveDirUtf8_ = platform::pathToUtf8(temporarySaves_);
+    return {};
 }
 
 std::string Session::saveAllSram() {
+    if (sramSavePending()) finishSramSave();
     std::string error = sram_.save();
     for (auto& sram : subsystemSram_) {
         if (auto err = sram.save(); error.empty()) error = std::move(err);
@@ -177,9 +261,53 @@ std::string Session::saveAllSram() {
     return error;
 }
 
+std::string Session::requestSramSave() {
+    if (!sramWritable_ || sramSavePending() || movieMode() == MovieMode::Playing) return {};
+    std::vector<SramWrite> writes;
+    if (auto snapshot = sram_.snapshot()) writes.push_back({0, std::move(*snapshot), {}});
+    for (std::size_t i = 0; i < subsystemSram_.size(); ++i) {
+        if (auto snapshot = subsystemSram_[i].snapshot())
+            writes.push_back({i + 1, std::move(*snapshot), {}});
+    }
+    if (writes.empty()) return {};
+    try {
+        sramWrite_ = std::async(std::launch::async, [writes = std::move(writes)]() mutable {
+            for (auto& write : writes) write.error = write.snapshot.write();
+            return std::move(writes);
+        });
+    } catch (const std::system_error& error) {
+        return std::format("Cannot start the battery save: {}", error.what());
+    }
+    return {};
+}
+
+std::string Session::finishSramSave() {
+    try {
+        std::string error;
+        for (auto& write : sramWrite_.get()) {
+            if (write.error.empty()) {
+                auto& bank = write.bank == 0 ? sram_ : subsystemSram_[write.bank - 1];
+                bank.recordSaved(std::move(write.snapshot));
+            } else if (error.empty()) {
+                error = std::move(write.error);
+            }
+        }
+        return error;
+    } catch (const std::exception& error) {
+        return std::format("Battery save failed: {}", error.what());
+    }
+}
+
+std::optional<std::string> Session::pollSramSave() {
+    if (!sramSavePending() ||
+        sramWrite_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return std::nullopt;
+    return finishSramSave();
+}
+
 std::string Session::start(const fs::path& corePath, std::span<const fs::path> contentPaths,
                            std::string_view ident, const ContentSelection* selection,
-                           bool coreOverride) {
+                           bool coreOverride, const SidecarPatches* sidecars) {
     unload();
 
     std::string error;
@@ -208,6 +336,8 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     if (!saveDir.empty()) fs::create_directories(saveDir, ec);
     saveDirUtf8_ = platform::pathToUtf8(saveDir);
 
+    if (info.name == "dolphin-emu") clearDolphinCheats(saveDir / "User" / "GameSettings");
+
     coreAssetsDirUtf8_ = platform::pathToUtf8(coreAssetsDir(corePath));
     if (auto warning = staleDolphinWarning(corePath, pinnedDolphinCommit()); !warning.empty()) {
         log::warn("{}", warning);
@@ -217,6 +347,7 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     pixelFormat_ = video::PixelFormat::RGB1555; // libretro's default until the core says otherwise
     options_ = CoreOptions{};
     if (loadOptions) optionOverrides_ = loadOptions(info);
+    log::debug("Initializing core {}", info.name);
     if (!core_->init(*this, error)) {
         unload();
         return error;
@@ -233,14 +364,25 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         subsystem = *found;
     }
     const std::function<bool(std::string_view)> needFullpath = [&](std::string_view ext) {
+        // Beetle PCE's pinned build ignores the extension with a data buffer and then
+        // treats SuperGrafx cartridges as ordinary HuCards.
+        if (ext == "sgx" && info.name == "Beetle PCE") return true;
         return overriddenFullpath(contentOverrides_, ext).value_or(info.needFullpath);
     };
-    error = special ? openSubsystemContent(subsystem, contentPaths)
+    error = special ? openSubsystemContent(subsystem, contentPaths, selection)
                     : openContent(contentPaths.front(), accepts, needFullpath, dirs_.temp, content_,
-                                  selection, info.blockExtract, autoPatch_);
+                                  selection, info.blockExtract, autoPatch_, sidecars);
     if (!error.empty()) {
         unload();
         return error;
+    }
+
+    // bsnes writes its own SGB saves. Give it copies to use when battery writes are disabled.
+    if (ident == "sgb" && !sramWritable_) {
+        if (auto err = useTemporarySaves(saveDir); !err.empty()) {
+            unload();
+            return err;
+        }
     }
 
     // One entry for the game, or one for each of a subsystem's ROMs, zeroed for those left out.
@@ -257,16 +399,52 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
         games[i].size = content.data.size();
     }
 
+    // Snes9x 1.63 probes both SNES header locations even for a single-bank LoROM.
+    // Back those reads with storage and keep the size the cartridge reports to the core.
+    constexpr std::size_t snesHeaderProbeSize = 64 * 1024;
+    if (!special && info.name == "Snes9x" && games.front().data &&
+        games.front().size < snesHeaderProbeSize) {
+        snesHeaderBuffer_.resize(snesHeaderProbeSize);
+        std::ranges::copy(content_.data, snesHeaderBuffer_.begin());
+        games.front().data = snesHeaderBuffer_.data();
+    }
+
+    // Beetle Cygne doesn't use the cartridge's orientation flag. Use it as the initial
+    // display option, leaving the core's automatic directional mapping enabled by default.
+    const auto& bytes = content_.data;
+    if (info.name == "Beetle WonderSwan" && bytes.size() >= 65536 &&
+        (bytes[bytes.size() - 4] & 1u) != 0 && !optionOverrides_.contains(kWonderSwanRotation)) {
+        options_.set(kWonderSwanRotation, "portrait");
+    }
+
     hwRequested_ = false;
     loadMessage_.clear();
     gameInfoExt_.assign(contents);
-    const bool started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
-                                 : core_->loadGame(games.data());
+    ArcadeLoadLog arcadeLog;
+    bool started = false;
+    log::debug("Sending content to core {}", info.name);
+    {
+        Scoped capture(gArcadeLoadLog, info.name == "FinalBurn Neo" ? &arcadeLog : nullptr);
+        started = special ? core_->loadGameSpecial(subsystem.id, games.data(), games.size())
+                          : core_->loadGame(games.data());
+    }
     gameInfoExt_.clear();
+    log::debug("Core {} finished loading content", info.name);
+    if (auto issue = arcadeLog.error(); !issue.empty()) {
+        unload();
+        return issue;
+    }
     if (!started) {
         error = std::format("{} could not load {}", info.name,
                             platform::pathToUtf8(content_.sourcePath));
         if (!loadMessage_.empty()) error += ": " + loadMessage_;
+        if (info.name == "Snes9x" && content_.extension == "bs") {
+            std::error_code biosEc;
+            if (!fs::is_regular_file(dirs_.system / "BS-X.bin", biosEc)) {
+                error += std::format(". Put BS-X.bin in {} if this game needs Satellaview firmware",
+                                     platform::pathToUtf8(dirs_.system));
+            }
+        }
         unload();
         return error;
     }
@@ -305,13 +483,20 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
 
     // Name saves after what the user opened, so "game.zip" and "game.sfc" share a save.
     const fs::path sramFile = saveDir / content_.sourcePath.stem().concat(".srm");
-    if (special) attachSubsystemSaves(subsystem);
+    if (special) error = attachSubsystemSaves(subsystem);
     if (subsystemSram_.empty()) {
         sram_.attach(core_->api().get_memory_data(RETRO_MEMORY_SAVE_RAM),
                      core_->api().get_memory_size(RETRO_MEMORY_SAVE_RAM), sramFile);
-        sram_.load();
+        if (!sram_.load()) error = unreadableSave(sramFile);
     } else {
         sram_.attach(nullptr, 0, sramFile); // saved with the ROMs; the name is still the game's
+    }
+    if (!error.empty()) {
+        // Playing on would start from a blank save, whose progress could never be kept.
+        sram_.detach();
+        subsystemSram_.clear();
+        unload();
+        return error;
     }
     lastAutosave_ = std::chrono::steady_clock::now();
 
@@ -330,11 +515,19 @@ std::string Session::start(const fs::path& corePath, std::span<const fs::path> c
     return {};
 }
 
-void Session::unload() {
-    if (!core_) return;
-    if (core_->gameLoaded() && sramWritable_) {
-        if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
+std::string Session::unload() {
+    if (!core_) return {};
+    if (auto error = stopMovie(); !error.empty()) {
+        log::error("Could not save movie: {}", error);
+        movie_.clear();
     }
+    std::string saveError;
+    if (core_->gameLoaded() && sramWritable_) {
+        saveError = saveAllSram();
+    } else if (sramSavePending()) {
+        saveError = finishSramSave();
+    }
+    if (!saveError.empty()) log::error("Could not save SRAM: {}", saveError);
     sram_.detach();
     subsystemSram_.clear();
     if (core_->gameLoaded()) {
@@ -353,6 +546,21 @@ void Session::unload() {
         gHwHost = nullptr;
     }
     core_.reset(); // unload game, deinit, close library
+    // The codes are the player's to load again; Dolphin would start the next game with them.
+    if (!dolphinIni_.empty()) {
+        if (auto err = writeDolphinCheats(dolphinIni_, {}); !err.empty()) {
+            log::warn("Could not take the cheat codes out of {}: {}",
+                      platform::pathToUtf8(dolphinIni_), err);
+        }
+    }
+    dolphinIni_.clear();
+    dolphinCodes_.clear();
+    dolphinCheatsPending_ = false;
+    if (!temporarySaves_.empty()) {
+        std::error_code ec;
+        fs::remove_all(temporarySaves_, ec);
+        temporarySaves_.clear();
+    }
     closeMicrophones();
     if (gHwHost == hwHost_ && !gHwSession) gHwHost = nullptr;
     hwRequested_ = false;
@@ -361,6 +569,7 @@ void Session::unload() {
     refreshDolphinTiming_ = false;
     rotation_ = 0;
     frameTime_ = {};
+    movieOptionsUpdated_ = false;
     bufferStatus_ = {};
     keyboard_ = {};
     keysDown_.clear();
@@ -372,6 +581,7 @@ void Session::unload() {
     contentOverrides_.clear();
     releaseContent(content_);
     content_ = Content{};
+    snesHeaderBuffer_.clear();
     for (auto& content : extraContents_) releaseContent(content);
     extraContents_.clear();
     contentPathsUtf8_.clear();
@@ -392,15 +602,21 @@ void Session::unload() {
         }
         gRumbleInput = nullptr;
     }
+    return saveError;
 }
 
 void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
     if (!loaded()) return;
+    const bool fixedTiming = movie_.mode() != MovieMode::Inactive || captureActive_ || netplayPads_;
+    movie_.beginFrame();
     inCoreContext([&] {
         syncAudioState();
-        if (frameTime_.callback) frameTime_.callback(elapsedUsec.value_or(frameTime_.reference));
+        if (frameTime_.callback) {
+            frameTime_.callback(fixedTiming ? frameTime_.reference
+                                            : elapsedUsec.value_or(frameTime_.reference));
+        }
         if (bufferStatus_.callback) {
-            const auto s = audioStatus ? audioStatus() : AudioBufferStatus{};
+            const auto s = !fixedTiming && audioStatus ? audioStatus() : AudioBufferStatus{};
             bufferStatus_.callback(s.active, s.occupancy, s.underrunLikely);
         }
         core_->api().run();
@@ -411,7 +627,30 @@ void Session::runFrame(std::optional<std::int64_t> elapsedUsec) {
             updateTiming({info.timing.fps, avInfo_.timing.sample_rate});
         }
     });
+    if (netplayReplay_) return;
     ++frameCount_;
+    applyDolphinCheats();
+    if (onFrame) onFrame();
+    if (movie_.endFrame()) {
+        const bool playback = movie_.mode() == MovieMode::Playing;
+        const auto error = stopMovie();
+        if (!error.empty()) log::error("Could not save movie: {}", error);
+        if (onMovieFinished) {
+            onMovieFinished(error.empty()
+                                ? (playback ? "MOVIE FINISHED." : "MOVIE FILE LIMIT REACHED.")
+                                : "MOVIE COULD NOT BE SAVED.");
+        }
+    }
+}
+
+void Session::runNetplayFrame(const std::array<std::uint16_t, 2>& pads, bool replay) {
+    const Scoped inputs(netplayPads_, &pads);
+    const Scoped muted(netplayReplay_, replay);
+    runFrame();
+}
+
+std::optional<std::uint64_t> Session::contentChecksum() const {
+    return loaded() ? movieChecksum(content_, extraContents_) : std::nullopt;
 }
 
 // Asks a core that makes its sound when asked for one frame's worth. RetroArch asks from its
@@ -443,7 +682,7 @@ void Session::setAudioActive(bool active) {
 }
 
 void Session::keyEvent(bool down, unsigned key, std::uint32_t character, std::uint16_t modifiers) {
-    if (!loaded() || !keyboard_.callback) return;
+    if (!loaded() || !keyboard_.callback || netplayActive_) return;
     if (down) {
         if (key != RETROK_UNKNOWN) keysDown_.insert(key);
     } else if (keysDown_.erase(key) == 0) {
@@ -465,7 +704,9 @@ void Session::updateTiming(retro_system_timing timing) {
 }
 
 void Session::reset() {
-    if (loaded()) inCoreContext([&] { core_->api().reset(); });
+    if (loaded() && !netplayActive_ && movieMode() == MovieMode::Inactive) {
+        inCoreContext([&] { core_->api().reset(); });
+    }
 }
 
 const video::Frame& Session::frame() const {
@@ -544,6 +785,7 @@ std::string Session::serializeState(std::vector<std::uint8_t>& out, StateUse use
 
 std::string Session::unserializeState(std::span<const std::uint8_t> data, bool keepSram,
                                       StateUse use) {
+    if (netplayActive_ && use != StateUse::Rollback) return "DISCONNECT NETPLAY FIRST.";
     const Scoped context(stateUse_, use);
     const Scoped throttle(throttle_, use == StateUse::Rewind ? Throttle{RETRO_THROTTLE_REWINDING, 0}
                                                              : throttle_);
@@ -560,14 +802,141 @@ std::string Session::unserializeState(std::span<const std::uint8_t> data, bool k
     return {};
 }
 
+std::string Session::recordMovie(const fs::path& path) {
+    if (!loaded()) return "NO GAME LOADED.";
+    if (movieMode() != MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto checksum = movieChecksum(content_, extraContents_);
+    if (!checksum) return "COULD NOT CHECKSUM THE GAME FOR A MOVIE.";
+    std::vector<std::uint8_t> state;
+    if (auto error = serializeState(state); !error.empty()) {
+        log::warn("Could not start movie recording: {}", error);
+        return "MOVIE COULD NOT BE STARTED.";
+    }
+    // These cores use Select as a display shortcut. Their savestates omit the toggle and
+    // its input edge, which can otherwise change the game controls after a movie seek.
+    std::uint8_t displayMode = 0;
+    if (options_.find(kWonderSwanRotation)) displayMode = (rotation_ & 1u) == 0 ? 1 : 2;
+    if (const auto* option = options_.find(kLynxRotation)) {
+        const auto turn = std::ranges::find(kLynxTurns, option->value);
+        displayMode =
+            turn == kLynxTurns.end() ? 1 : static_cast<std::uint8_t>(turn - kLynxTurns.begin() + 1);
+    }
+    auto error =
+        movie_.record(path, *checksum, coreInfo()->name, coreInfo()->version, state, displayMode);
+    if (error.empty() && displayMode != 0) movieOptionsUpdated_ = true;
+    return error;
+}
+
+std::string Session::playMovie(const fs::path& path, std::string& warning) {
+    warning.clear();
+    if (!loaded()) return "NO GAME LOADED.";
+    if (movieMode() != MovieMode::Inactive) return "STOP THE CURRENT MOVIE FIRST.";
+    const auto checksum = movieChecksum(content_, extraContents_);
+    if (!checksum) return "COULD NOT CHECKSUM THE GAME FOR A MOVIE.";
+    if (auto error = movie_.play(path, *checksum, coreInfo()->name, coreInfo()->version, warning);
+        !error.empty()) {
+        return error;
+    }
+    movieOptionsUpdated_ = movie_.displayMode() != 0;
+    const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
+    movieSram_.assign(sram.begin(), sram.end());
+    if (auto error = unserializeState(movie_.state(), false); !error.empty()) {
+        log::warn("Could not restore the movie's starting state: {}", error);
+        stopMovie();
+        return "MOVIE COULD NOT BE STARTED.";
+    }
+    return {};
+}
+
+std::string Session::stopMovie() {
+    const bool overrideOptions = movie_.displayMode() != 0;
+    if (movieMode() == MovieMode::Playing) {
+        auto error = movie_.stop();
+        if (!error.empty()) movie_.clear();
+        const auto sram = memory(RETRO_MEMORY_SAVE_RAM);
+        if (sram.size() == movieSram_.size()) std::ranges::copy(movieSram_, sram.begin());
+        movieSram_.clear();
+        movieOptionsUpdated_ |= overrideOptions;
+        return error;
+    }
+    auto error = movie_.stop();
+    if (error.empty()) movieOptionsUpdated_ |= overrideOptions;
+    return error;
+}
+
+std::string Session::movieChapter(MovieChapter action) {
+    if (movieMode() == MovieMode::Inactive) return "NO MOVIE PROCESSING.";
+    if (captureActive_) return "STOP THE VIDEO DUMP FIRST.";
+    if (action == MovieChapter::Insert) {
+        std::vector<std::uint8_t> state;
+        if (auto error = serializeState(state); !error.empty()) {
+            log::warn("Could not save movie chapter: {}", error);
+            return "COULD NOT INSERT CHAPTER.";
+        }
+        if (!movie_.insertChapter(std::move(state))) return "COULD NOT INSERT CHAPTER.";
+        return movieMode() == MovieMode::Playing ? "EXTERNAL CHAPTER ADDED."
+                                                 : "INTERNAL CHAPTER ADDED.";
+    }
+    if (movieMode() == MovieMode::Recording) return "NO SEEKING DURING RECORD.";
+    const bool next = action == MovieChapter::Next;
+    const auto* chapter = movie_.chapter(next);
+    if (!chapter) return next ? "NO CHAPTERS AHEAD." : "NO CHAPTERS BEHIND.";
+    if (auto error = unserializeState(chapter->state, false); !error.empty()) {
+        log::warn("Could not load movie chapter: {}", error);
+        return "COULD NOT LOAD CHAPTER.";
+    }
+    movie_.seek(*chapter);
+    return next ? "NEXT CHAPTER LOADED." : "PREVIOUS CHAPTER LOADED.";
+}
+
 void Session::applyCheats(std::span<const std::string> enabledCodes) {
     if (!loaded() || !core_->api().cheat_reset || !core_->api().cheat_set) return;
     // PPSSPP's cheat_reset truncates the game's CWCheat file, even when the frontend has
     // no codes to apply. Leave native PSP cheats entirely under the core's control.
     if (core_->info().name == "PPSSPP") return;
+    if (core_->info().name == "dolphin-emu") {
+        dolphinCodes_.assign(enabledCodes.begin(), enabledCodes.end());
+        dolphinCheatsPending_ = !dolphinCodes_.empty() || !dolphinIni_.empty();
+        applyDolphinCheats();
+        return;
+    }
     core_->api().cheat_reset();
     unsigned index = 0;
     for (const auto& code : enabledCodes) core_->api().cheat_set(index++, true, code.c_str());
+}
+
+// Waits for the first frame: Dolphin starts its console there, and only then can it take codes and
+// tell which game it is.
+void Session::applyDolphinCheats() {
+    if (!dolphinCheatsPending_ || frameCount_ == 0) return;
+    if (dolphinIni_.empty()) {
+        const auto id = dolphinGameId(content_.sourcePath, memory(RETRO_MEMORY_SYSTEM_RAM));
+        if (id.empty()) {
+            constexpr std::uint64_t kLongEnough = 300;
+            if (frameCount_ == kLongEnough) {
+                log::warn("Cheat codes are waiting: Dolphin hasn't said which game this is");
+            }
+            return;
+        }
+        dolphinIni_ = platform::pathFromUtf8(saveDirUtf8_) / "User" / "GameSettings" /
+                      platform::pathFromUtf8(id + ".ini");
+    }
+    dolphinCheatsPending_ = false;
+    if (auto err = writeDolphinCheats(dolphinIni_, dolphinCodes_); !err.empty()) {
+        log::error("Could not give Dolphin the cheat codes in {}: {}",
+                   platform::pathToUtf8(dolphinIni_), err);
+        return;
+    }
+    // cheat_reset switches the codes off and reads the file. The file says they are enabled, so
+    // one cheat_set, for any of them, starts them all.
+    inCoreContext([&] {
+        core_->api().cheat_reset();
+        if (dolphinCodes_.empty()) return;
+        std::string_view code = dolphinCodes_.front();
+        if (code.starts_with(kActionReplayPrefix)) code.remove_prefix(kActionReplayPrefix.size());
+        core_->api().cheat_set(0, true, std::string(code).c_str());
+    });
+    log::info("Gave Dolphin {} cheat codes", dolphinCodes_.size());
 }
 
 CheatMemory Session::cheatMemory() const {
@@ -606,13 +975,21 @@ std::string Session::frameHash() const {
     return h.hex();
 }
 
-void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval) {
-    if (now - lastAutosave_ < interval || !sramWritable_) return;
+void Session::autosave(std::chrono::steady_clock::time_point now, std::chrono::seconds interval,
+                       bool background) {
+    if (netplayActive_ || now - lastAutosave_ < interval || !sramWritable_ ||
+        movieMode() == MovieMode::Playing)
+        return;
     lastAutosave_ = now;
-    if (auto err = saveAllSram(); !err.empty()) log::error("Could not save SRAM: {}", err);
+    if (auto err = background ? requestSramSave() : saveAllSram(); !err.empty()) {
+        log::error("Could not save SRAM: {}", err);
+        if (onMessage) onMessage("COULD NOT WRITE BATTERY SAVE. SEE RETROZ.LOG.", 240);
+    }
 }
 
-std::string Session::saveSram() { return sramWritable_ ? saveAllSram() : std::string{}; }
+std::string Session::saveSram() {
+    return sramWritable_ && movieMode() != MovieMode::Playing ? saveAllSram() : std::string{};
+}
 
 void Session::setOptionOverride(std::string key, std::string value) {
     options_.set(key, value); // takes effect now if the core already declared it
@@ -753,6 +1130,13 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         auto* var = static_cast<retro_variable*>(data);
         if (!var || !var->key) return false;
         var->value = options_.get(var->key);
+        const std::string_view key(var->key);
+        if (const auto mode = movie_.displayMode(); mode != 0) {
+            if (key == kWonderSwanRotation) var->value = mode == 2 ? "portrait" : "landscape";
+            if (key == kLynxRotation && mode <= kLynxTurns.size()) {
+                var->value = kLynxTurns[mode - 1].data();
+            }
+        }
         return var->value != nullptr;
     }
     case envId(RETRO_ENVIRONMENT_SET_VARIABLE): {
@@ -760,9 +1144,11 @@ bool Session::onEnvironment(unsigned cmd, void* data) {
         if (!var) return true; // query: "is SET_VARIABLE supported?"
         return var->key && var->value && options_.set(var->key, var->value);
     }
-    case envId(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE):
-        *static_cast<bool*>(data) = options_.consumeUpdated();
+    case envId(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE): {
+        const bool changed = std::exchange(movieOptionsUpdated_, false);
+        *static_cast<bool*>(data) = options_.consumeUpdated() || changed;
         return true;
+    }
 
     // --- Video / timing ---
     case envId(RETRO_ENVIRONMENT_SET_ROTATION): {
@@ -1053,8 +1439,8 @@ std::optional<bool> Session::onServiceCall(unsigned cmd, void* data) {
     case envId(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT):
         if (data) {
             *static_cast<retro_savestate_context*>(data) =
-                stateUse_ == StateUse::Rewind ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
-                                              : RETRO_SAVESTATE_CONTEXT_NORMAL;
+                stateUse_ != StateUse::Disk ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
+                                            : RETRO_SAVESTATE_CONTEXT_NORMAL;
         }
         return true;
 
@@ -1123,18 +1509,38 @@ void Session::onVideoRefresh(const void* data, unsigned width, unsigned height, 
 }
 
 std::size_t Session::onAudioBatch(const std::int16_t* data, std::size_t frames) {
-    audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
     if (audioCallback_.callback) audioDue_ -= static_cast<double>(frames);
+    if (netplayReplay_) return frames;
+    audioHash_.update(data, frames * 2 * sizeof(std::int16_t));
     if (audioSink) audioSink(data, frames);
     return frames;
 }
 
 void Session::onInputPoll() {
-    if (input_) input_->poll();
+    if (input_ && !netplayPads_ && movieMode() != MovieMode::Playing) input_->poll();
 }
 
 std::int16_t Session::onInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
-    return input_ ? input_->state(port, device, index, id) : 0;
+    if (netplayPads_) {
+        if (port >= netplayPads_->size() || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+        const auto bits = (*netplayPads_)[port];
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return std::bit_cast<std::int16_t>(bits);
+        return id < 16 ? static_cast<std::int16_t>((bits >> id) & 1u) : 0;
+    }
+    const Movie::Input key{port, device, index, id};
+    if (const auto value = movie_.input(key)) return *value;
+    if (movieMode() == MovieMode::Playing) return 0;
+    auto value = input_ ? input_->state(port, device, index, id) : std::int16_t{0};
+    if (movie_.displayMode() != 0 && port == 0 && device == RETRO_DEVICE_JOYPAD) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_SELECT) value = 0;
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
+            constexpr auto selects = 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+            value = std::bit_cast<std::int16_t>(
+                static_cast<std::uint16_t>(std::bit_cast<std::uint16_t>(value) & ~selects));
+        }
+    }
+    movie_.recordInput(key, value);
+    return value;
 }
 
 } // namespace retroz::emu

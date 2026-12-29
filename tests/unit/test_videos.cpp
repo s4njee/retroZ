@@ -114,21 +114,34 @@ TEST_CASE("a video starts after it was wanted for a moment, and stops at once") 
 
 TEST_CASE("a video keeps its time, and starts again at its end") {
     Fixture f;
-    f.wants = {{f.video("a.mp4", 5)}};
+    f.wants = {{f.video("a.mp4", 5, true), true}};
     REQUIRE(f.start());
-    const auto first = f.videos.playing()[0].revision;
-    f.videos.update(f.wants, f.now += 99 * kMs);
+    auto revision = f.videos.playing()[0].revision;
+    f.now += 99 * kMs;
+    // The decoder publishes a picture before it reads the following sound packet.
+    // At 99 ms it can queue the third packet before the second picture is due.
+    REQUIRE(f.until([&] { return f.speaker.heard.size() >= 300; }));
     CHECK(f.shown() == 0);
-    CHECK(f.videos.playing()[0].revision == first);
+    CHECK(f.videos.playing()[0].revision == revision);
+
+    const auto checkNext = [&](int index) {
+        CAPTURE(index);
+        REQUIRE(f.until([&] {
+            const auto& playing = f.videos.playing();
+            return !playing.empty() && playing.front().revision > revision;
+        }));
+        ++revision;
+        CHECK(f.videos.playing()[0].revision == revision);
+        CHECK(f.shown() == index % 5);
+        CHECK(f.videos.playing()[0].picture->time == doctest::Approx(index / 10.0));
+    };
     for (int i = 1; i < 23; ++i) {
         f.now += (i == 1 ? 6 : 100) * kMs;
-        CAPTURE(i);
-        REQUIRE(f.until([&] { return f.shown() == i % 5; }));
-        CHECK(f.videos.playing()[0].picture->time == doctest::Approx(i / 10.0));
+        checkNext(i);
     }
     // After a pause it goes on where it was instead of rushing.
     f.now += 60'000 * kMs;
-    CHECK(f.until([&] { return f.shown() == 23 % 5; }));
+    checkNext(23);
 }
 
 TEST_CASE("no more videos than the limit play, the first ones") {

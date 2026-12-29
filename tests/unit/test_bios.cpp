@@ -69,6 +69,17 @@ TEST_CASE("Sega CD asks for the BIOS that matches the disc region") {
           "Put bios_CD_J.bin (JAPAN) in " + retroz::platform::pathToUtf8(dir.path()));
 }
 
+TEST_CASE("PC Engine CDs need a System Card and HuCards start without one") {
+    TempDir dir;
+    const auto cd = sys::SystemId::PCECD;
+    CHECK(sys::hasRequiredBios(dir.path(), sys::SystemId::PCE));
+    CHECK_FALSE(sys::hasRequiredBios(dir.path(), cd));
+    CHECK(sys::missingBiosMessage(dir.path(), cd) ==
+          "Put syscard3.pce (CD) in " + retroz::platform::pathToUtf8(dir.path()));
+    REQUIRE(retroz::file::writeAtomic(dir / "syscard3.pce", bytes("test")).empty());
+    CHECK(sys::hasRequiredBios(dir.path(), cd));
+}
+
 TEST_CASE("a Wii U disc image needs a key beside it or in Cemu's keys.txt") {
     TempDir dir;
     const auto image = dir / "Game.wux";
@@ -91,4 +102,22 @@ TEST_CASE("a Wii U disc image needs a key beside it or in Cemu's keys.txt") {
 
     write(dir / "Game.key", "0123456789abcdef");
     CHECK(sys::hasWiiUDiscKey(dir.path(), image));
+}
+
+TEST_CASE("Atari 7800 and Lynx firmware is optional and checked if installed") {
+    using enum sys::SystemId;
+    TempDir dir;
+    CHECK(sys::hasRequiredBios(dir.path(), Atari7800));
+    CHECK(sys::hasRequiredBios(dir.path(), Lynx));
+    unsigned count = 0;
+    for (const auto& bios : sys::biosManifest()) {
+        if (bios.system != Atari7800 && bios.system != Lynx) continue;
+        ++count;
+        CAPTURE(bios.file);
+        CHECK_FALSE(bios.required);
+        CHECK(sys::checkBios(dir.path(), bios) == sys::BiosStatus::Missing);
+        REQUIRE(retroz::file::writeAtomic(dir / bios.file, bytes("test")).empty());
+        CHECK(sys::checkBios(dir.path(), bios) == sys::BiosStatus::BadHash);
+    }
+    CHECK(count == 3);
 }

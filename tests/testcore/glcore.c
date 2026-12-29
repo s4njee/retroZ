@@ -1,6 +1,7 @@
 /*
  * A hardware-rendering libretro core for retroZ's tests: it asks for an OpenGL 3.3 core
- * context with a bottom-left origin and draws a 320x240 frame whose bottom half is red and
+ * context by default, or a legacy OpenGL context for content containing "compat".
+ * It uses a bottom-left origin and draws a 320x240 frame whose bottom half is red and
  * whose top half is green, with a blue square in the top right corner so that a mirrored
  * picture can be told from a turned one.
  *
@@ -153,12 +154,11 @@ RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) {
 
 RETRO_API bool retro_load_game(const struct retro_game_info *game) {
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
-    (void)game;
+    const bool compat = game && game->data && game->size == 6 && memcmp(game->data, "compat", 6) == 0;
     if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format)) return false;
     memset(&hw, 0, sizeof(hw));
-    hw.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
-    hw.version_major = 3;
-    hw.version_minor = 3;
+    hw.context_type = compat ? RETRO_HW_CONTEXT_OPENGL : RETRO_HW_CONTEXT_OPENGL_CORE;
+    if (!compat) hw.version_major = hw.version_minor = 3;
     hw.context_reset = context_reset;
     hw.context_destroy = context_destroy;
     hw.depth = true;

@@ -18,16 +18,16 @@ personas, sizing and the Definition of Done follow [plan.md §4](plan.md#4-conve
 | | Linux x86_64 | macOS, Apple Silicon | Windows |
 | --- | --- | --- | --- |
 | Download | AppImage | `.zip` with `retroZ.app` | None: build from source |
-| Cores inside | 7, pinned by SHA-256 | 7, the latest nightly builds, not pinned | — |
+| Cores inside | 9, pinned by SHA-256 | 9 from the latest nightly builds | — |
 | Opens without a warning | Yes | No: not notarized | — |
 | Checked in CI | Built, tested, run on five distributions | Built, tested, run from the `.zip` | Built and unit-tested |
 
-- The only published build is the `continuous` prerelease, last refreshed on 1 December 2026
-  from a `main` whose CI is failing. There is no tagged release; the version is 0.1.0.
+- The [`continuous` prerelease](https://github.com/s4njee/retroZ/releases/tag/continuous) was
+  refreshed from `main` at `7749816` with an AppImage and a macOS zip. The version is 0.1.0.
 - GameCube, Wii, PSP, Wii U and Switch need an installer script from a source checkout, so
   someone who only downloads retroZ can't play them.
 - PlayStation and Nintendo 64 are bundled but not yet verified with real games (M7).
-- The library, the Sega systems and `.7z` support are committed on `shader-presets`.
+- The library, the Sega systems and `.7z` support are on `main`.
 
 ## Decisions to make first
 
@@ -66,7 +66,7 @@ as R1, R3 and R10 allow, to exercise the pipeline long before 1.0.
 
 ## R1 — A `main` branch that can be released
 
-Publishing happens from `main` and from tags, and neither is in a state to publish.
+Publishing happens from `main` and from version tags.
 
 **SR1.1** As a packager, I want everything that is finished to be on `main`.
 - [x] The uncommitted work is committed in pieces that each build and pass on their own: the
@@ -74,46 +74,55 @@ Publishing happens from `main` and from tags, and neither is in a state to publi
       that isn't ready is parked on its own branch, not left in the working tree.
       See `00955cc`, `055e40b`, `eb6cd78` and `abcdf0b`. Parked changes are on
       `parked/shipping-preflight`.
-- [ ] Pull request 1 is merged, and `main`'s CI and Package workflows are green.
-- [ ] The `continuous` prerelease then holds a current AppImage and macOS `.zip`.
+- [x] [Pull request 1](https://github.com/s4njee/retroZ/pull/1) is merged at `7749816`.
+      [CI](https://github.com/s4njee/retroZ/actions/runs/52226230415) and
+      [Package](https://github.com/s4njee/retroZ/actions/runs/52226230464) passed on `main`.
+- [x] The `continuous` tag points at `7749816`. Both published downloads matched their SHA-256
+      checksums. The extracted macOS app passed signature verification and its smoke tests.
 
 **SR1.2** As a developer, I want a red check to mean something is broken.
-- [ ] `library_session` no longer sends keys before the "Close game" question is drawn
-      (`tests/library_session.cpp`); it failed 3 runs in 4 on a busy Linux machine.
-- [ ] "A video keeps its time" and the 400 ms cheat-search test stop depending on how busy the
-      machine is. Each test is run 50 times under load before it counts as fixed.
-- [ ] `main` is protected: CI and Package must pass before a merge. Nothing is required today.
-- [ ] From here on, work reaches `main` through short-lived branches, a few commits each.
+- [x] `library_session` waits for the library to draw each screen before sending its keys.
+      It passed three local macOS runs, five Linux runs under CPU load, and the shipping workflows.
+- [x] The video timing test waits for the next frame to be buffered before checking its clock.
+      The N64 search test checks the whole 8 MB range and reports elapsed time. Both tests
+      passed 50 times on macOS under CPU load. The full macOS suite passed all 19 tests.
+- [x] [`main` requires pull requests and passing CI and Package checks](https://github.com/s4njee/retroZ/settings/branches).
+      GitHub enforces the 15 checks from its Actions app, even for admins, and requires the
+      branch to be current with `main`. The required jobs are those in the current `main`
+      workflows. Review the rules when adding or renaming release gates.
+- [x] Ship changes through short-lived branches with a few commits each. SR1.2 starts this
+      practice on `shipping/r1-ci`.
 
 ## R2 — Decide what 1.0 is
 
-The plans disagree about the product. plan.md's vision is seven systems, no library and no
-setup; the README describes sixteen systems and opens with a library.
+retroZ opens to the library, offers Classic menus and starts a game directly when its file is
+opened. The release tiers describe what players can expect on each download.
 
 **SR2.1** As a developer, I want one description of the product that every document shares.
-- [ ] plan.md §1 is rewritten for what retroZ is now: the library is what it opens with
+- [x] plan.md §1 is rewritten for what retroZ is now: the library is what it opens with
       (decided 2026-12-27, [library plan](docs/library-plan.md) §8), the ZSNES GUI is its
       Classic menus, and opening a file directly is still instant.
-- [ ] The "no library" lines in plan.md §1.1 and §1.2 and the row under *Not planned* in the
+- [x] The "no library" lines in plan.md §1.1 and §1.2 and the row under *Not planned* in the
       expansion backlog go, as the library plan lists.
-- [ ] M9's fidelity audit is kept for the Classic menus, or dropped from 1.0. Decide and record
-      it; it is the largest item that doesn't help someone download and play.
-- [ ] A list of what is out of 1.0, so it stops growing: netplay, movies, more systems, run-ahead,
-      RetroAchievements.
+- [x] M9 keeps the existing Classic-menu golden tests. The full side-by-side audit follows 1.0.
+- [x] [plan.md §1.2](plan.md#12-non-goals-for-v10) excludes netplay, movies, additional systems,
+      run-ahead and RetroAchievements from the 1.0 release criteria.
 
 **SR2.2** As a player, I want to know which systems I can count on.
-- [ ] Each system is in one of three tiers, shown in the README and wherever the app lists
-      systems. Proposed:
+- [x] The README, Classic core list, disc chooser and library show release tiers. Systems with
+      integrated cores are Preview while release distribution and R9 checks are outstanding.
+- [ ] Owner confirms the proposed Supported set for 1.0. Promote systems as they meet the
+      distribution and real-game requirements:
 
   | Tier | Meaning | Systems |
   | --- | --- | --- |
   | Supported | Core bundled on every OS, tested in CI, real games checked (R9) | NES, SNES, Game Boy and Color, GBA, DS, Genesis, Master System, Game Gear, Sega CD, 32X |
-  | Preview | Bundled, known gaps | PlayStation, Nintendo 64, until M7's verification is done |
-  | Add-on | Not in the download | GameCube and Wii, PSP, Wii U, Switch |
+  | Preview | Integrated, distribution or real-game checks pending | Includes PlayStation and Nintendo 64 until M7's verification is done |
+  | Add-on | A separate installation | GameCube, Wii, PSP, Wii U, Switch, PlayStation 2 and Nintendo 3DS |
 
-- [ ] Add-on systems are either installable from inside the app (SX7.2 in the expansion
-      backlog, pulled forward) or described as "for people who build from source" in 1.0.
-      Decide which; today's installer scripts need a checkout and a compiler.
+- [x] GameCube, Wii, PSP and Wii U use the source-checkout installers for 1.0. Switch,
+      PlayStation 2 and Nintendo 3DS can use separately installed emulators. CONFIG → CORES
+      remains available for the cores in the package's signed catalog.
 
 ## R3 — Cleared to distribute
 
@@ -121,56 +130,60 @@ Nothing here is code-heavy, and all of it can block a release late. plan.md §8 
 a licensing review "before the first public release" since the start.
 
 **SR3.1** As a packager, I want to know the bundle's licenses are compatible.
-- [ ] An answer, recorded in plan.md §8, to its open question: GPL-3.0 cores (Mesen, SwanStation,
-      melonDS DS) shipped in one download with GPL-2.0-only ZSNES-derived code.
-- [ ] If the answer is no: GPL-2.0-compatible defaults where they exist, and the rest offered as
-      separate downloads.
-- [ ] The non-commercial cores are bundled or not, by the decision above. If bundled, the
-      download page says the package may not be sold.
+- [x] [plan.md §8](plan.md#8-licensing) records the current core-free policy for tagged downloads.
+      The buildbot offers separate downloads. A release that combines the GPL-2.0-only frontend
+      with GPL-3.0-only cores needs a compatibility review.
+- [x] Tagged packages omit Snes9x, Genesis Plus GX and PicoDrive. The README records the
+      non-commercial terms for development downloads that bundle them.
+- [ ] The owner confirms the licensing policy for publishing development bundles and the
+      core distribution plan for 1.0.
 
 **SR3.2** As a packager, I want to be able to give anyone the source of every binary I ship.
-- [ ] For each bundled core, the package records the commit it was built from, with a link.
-      Linux's cores come from a fixed buildbot release; macOS's are nightlies, where today only
-      the date and hash are recorded.
-- [ ] The same for librashader, SDL3 and, if it ships, FFmpeg with its exact build options.
-- [ ] CI fails a package in which a bundled binary has no license file and source link.
+- [x] The ARM64 Linux source builds record commit-pinned source archives and license files.
+- [ ] Reconcile the original binary-to-source revisions for the stable buildbot archives
+      and Apple Silicon nightlies before bundling their binaries in a tagged release.
+- [x] AppImage, macOS and Windows staging records the exact SDL3 checkout and sources and
+      licenses for optional runtimes. Local packages with FFmpeg include its build recipe.
+- [x] The AppImage, macOS app and Windows ZIP builds fail on missing source or license records
+      for their included core binaries, SDL3 and optional runtimes, or on an unexpected library.
 
 **SR3.3** As a player, I want videos in the library without retroZ shipping a patented codec.
-- [ ] Decide between three options and record it in the library plan: leave `retroz-video` out
-      (pictures only); decode with the system (VideoToolbox, Media Foundation, and the
-      distribution's FFmpeg on Linux); or ship the decoder. The second is recommended.
-- [ ] Whatever ships is described in the license notes.
+- [x] Tagged downloads use still images. The library and packaging notes describe the optional
+      `retroz-video` library for local builds and the pending decision on shipping a decoder.
 
 **SR3.4** As a packager, I want every asset's origin on file.
-- [ ] `assets/xxplorer/PROVENANCE.md` and the Xcalibur Inter font's license are checked for
-      redistribution under the GPL, including the font's name if it is a modified Inter.
-- [ ] The console glyphs are original drawings, not trademarked logos; this is noted with them.
-- [ ] The README's and website's screenshots show homebrew or the generated test ROMs, not
-      Chrono Trigger and GoldenEye.
-- [ ] A search confirms nobody else ships emulation software called retroZ.
-- [ ] A CI check that no package contains a BIOS file or a game other than the generated test
-      ROMs.
+- [x] Xcalibur Inter's name, source revision and OFL terms are recorded in
+      [asset provenance](assets/xxplorer/PROVENANCE.md), along with the original console glyphs.
+- [ ] Confirm redistribution permission for the copied xxplorer tokens and design-system icons.
+- [x] The README screenshots use generated fixtures, including `loop.sfc` running through
+      Snes9x. Reuse these sources when building the R12 website.
+- [x] Public web and GitHub searches found a similarly named [Z80 hardware project](https://boardrepo.com/formix/retroz)
+      and a [productivity app](https://github.com/native-productions/retroz), with no matching
+      emulator or emulator frontend in the reviewed results.
+- [x] The package audits reject game images, BIOS folders and archived games. The generated ROMs
+      run in smoke tests from outside the staged payload.
 
 ## R4 — Windows download
 
-Windows is where most players are, and it has no package at all.
+Package builds a portable ZIP and a per-user installer. The Windows release gates need a
+hosted package run and clean consumer Windows machines.
 
 **SR4.1** As a player on Windows, I want to download retroZ and play.
-- [ ] plan.md's S8.2.1: a portable `.zip` with `retroz.exe`, cores and licenses, portable mode,
-      and a clean Windows 10 and 11 machine as the test.
-- [ ] A `windows-x86_64` entry in `cores.lock.json`, pinned like Linux's.
-- [ ] A `windows` job in `package.yml` that builds, tests, packs and then runs a smoke test on
-      the unpacked `.zip`, as the Linux and macOS jobs do; Publish waits for it.
-- [ ] The shader runtime builds and loads on Windows.
-- [ ] No "missing DLL" on a machine without Visual Studio: the C++ runtime is linked statically
-      or shipped.
-- [ ] Videos, if SR3.3 allows them ([library plan](docs/library-plan.md) §8, question 4).
+- [x] The development ZIP stages `retroz.exe`, pinned cores and licenses. Its `portable.txt`
+      marker keeps app data beside the executable. Tagged packages follow SR3.1.
+- [x] `cores.lock.json` pins the `windows-x86_64` buildbot archive and core binaries.
+- [x] Package runs the new Windows job for PRs and tags. The job tests the unpacked ZIP and
+      the installer, checks dependencies and generates checksums. Publish waits for the job.
+- [ ] Run the new hosted Windows package job and verify the packaged app and shader runtime.
+      The package selects static MSVC CRT linkage and the smoke test checks the import table.
+- [ ] Run the complete package on clean Windows 10 and 11 machines without Visual Studio.
+- [x] The tagged package uses still images under the [SR3.3 policy](docs/library-plan.md#8-open-questions).
 
 **SR4.2** As a player on Windows, I want no security warning.
-- [ ] The executable and the installer are signed in CI (needs the decision above). The signing
-      key never leaves the signing service or the CI secret store.
-- [ ] An installer (S8.2.1's optional item) that registers the game file types and adds an
-      uninstaller. The `.zip` stays for people who want it portable.
+- [x] The per-user NSIS installer registers game formats under **Open with**. It includes an
+      uninstaller that removes its own files and registrations. The portable ZIP remains available.
+- [ ] Verify signing of the executable, installer and uninstaller with the owner-provided
+      Windows signing credentials. The signing script uses a temporary PFX and removes it after use.
 
 ## R5 — macOS: signed, notarized, pinned
 

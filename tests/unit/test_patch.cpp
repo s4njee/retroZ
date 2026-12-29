@@ -357,6 +357,53 @@ TEST_CASE("auto-patching: a core that reads the file gets a patched copy") {
     CHECK_FALSE(std::filesystem::exists(copy));
 }
 
+TEST_CASE("auto-patching uses the result of a prepared sidecar search") {
+    TempDir dir;
+    const auto rom = dir / "Game.sfc";
+    const auto patch = dir / "Game.bps";
+    REQUIRE(retroz::file::writeAtomic(rom, game()).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(rom, selection).empty());
+    const auto noPatch = emu::prepareSidecarPatches(rom, selection, false, {});
+    REQUIRE(retroz::file::writeAtomic(patch, makeBps(game(), translated())).empty());
+    const auto withPatch = emu::prepareSidecarPatches(rom, selection, false, {});
+
+    emu::Content c;
+    REQUIRE(
+        emu::openContent(rom, acceptsSfc, false, dir / "tmp", c, &selection, false, true, &noPatch)
+            .empty());
+    CHECK_FALSE(c.patchStatus);
+    CHECK(c.data == game());
+    REQUIRE(std::filesystem::remove(patch));
+    REQUIRE(emu::openContent(rom, acceptsSfc, false, dir / "tmp", c, &selection, false, true,
+                             &withPatch)
+                .empty());
+    CHECK(c.patchName == "Game.bps");
+    CHECK(c.data == translated());
+}
+
+TEST_CASE("auto-patching prepares another archive member for a core override") {
+    TempDir dir;
+    const auto pack = dir / "Pack.zip";
+    const auto patch = dir / "Other.bps";
+    REQUIRE(retroz::file::writeAtomic(pack, makeZip({{"First.gb", game()}, {"Other.sfc", game()}}))
+                .empty());
+    REQUIRE(retroz::file::writeAtomic(patch, makeBps(game(), translated())).empty());
+    emu::ContentSelection selection;
+    REQUIRE(emu::detectContent(pack, selection).empty());
+    REQUIRE(selection.extension == "gb");
+    const auto prepared = emu::prepareSidecarPatches(pack, selection, true, {});
+    REQUIRE(std::filesystem::remove(patch));
+
+    emu::Content c;
+    REQUIRE(
+        emu::openContent(pack, acceptsSfc, false, dir / "tmp", c, nullptr, false, true, &prepared)
+            .empty());
+    CHECK(c.entryName == "Other.sfc");
+    CHECK(c.patchName == "Other.bps");
+    CHECK(c.data == translated());
+}
+
 TEST_CASE("auto-patching: zipped games, with the patch beside the zip or inside it") {
     TempDir dir;
     emu::Content c;

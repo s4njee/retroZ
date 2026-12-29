@@ -6,6 +6,7 @@
 
 #include "platform/Platform.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -24,6 +25,7 @@ struct DirEntry {
 
 struct DirListing {
     std::filesystem::path dir;
+    bool unavailable = false;
     // Files: `names` are the real file names (main_names), `shown` what the list displays
     // (selected_names: the file name, or the SNES header name). Both are sorted by `shown`.
     std::vector<std::string> names;
@@ -42,7 +44,8 @@ struct ListOptions {
 };
 
 // Lists `dir`. Hidden entries (starting with '.') are skipped, like ZSNES.
-DirListing listDirectory(const std::filesystem::path& dir, const ListOptions& options);
+DirListing listDirectory(const std::filesystem::path& dir, const ListOptions& options,
+                         const std::atomic<bool>* cancelled = nullptr);
 
 // get_rom_name: the 21-character internal name of a SNES ROM file, chosen by ZSNES's header
 // scoring. Compressed files (and other systems' files) show their file name.

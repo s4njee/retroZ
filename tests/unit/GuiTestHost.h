@@ -17,8 +17,36 @@ struct FakeHost final : gui::GuiHost {
     int resumes = 0, quits = 0, resets = 0, fullscreens = 0, minimizes = 0, configSaves = 0,
         settingsChanges = 0;
     bool loadResult = true;
-    std::vector<std::filesystem::path> loads;
+    std::vector<std::filesystem::path> loads, linked;
+    std::filesystem::path superGameBoyGame;
+    bool canLink = false;
+    bool canLinkSufami() override { return canLink; }
+    bool linkSufami(const std::filesystem::path& path) override {
+        linked.push_back(path);
+        return loadResult;
+    }
+    bool superGameBoy(const std::filesystem::path& path) override {
+        return superGameBoyGame == path;
+    }
+    void toggleSuperGameBoy(const std::filesystem::path& path) override {
+        superGameBoyGame = superGameBoyGame == path ? std::filesystem::path{} : path;
+    }
     std::vector<std::string> urls;
+    bool supportsNetplay = false;
+    bool playingNetplay = false;
+    bool hostedNetplay = false;
+    std::string netplayAddress;
+    unsigned netplayDelay = 0;
+    bool netplayAvailable() const override { return supportsNetplay; }
+    bool netplayActive() const override { return playingNetplay; }
+    void startNetplay(bool host, std::string_view address, unsigned delay) override {
+        playingNetplay = true;
+        hostedNetplay = host;
+        netplayAddress = address;
+        netplayDelay = delay;
+    }
+    void stopNetplay() override { playingNetplay = false; }
+    std::string_view netplayStatus() const override { return "NETPLAY TEST"; }
     std::filesystem::path shaderDir;
     std::vector<std::filesystem::path> shaderLoads;
     std::vector<video::ShaderParameter> shaderParams;
@@ -52,6 +80,8 @@ struct FakeHost final : gui::GuiHost {
     bool systemDarkMode() override { return dark; }
     // Tests see no drives or volumes, so listings are the same on every OS.
     std::vector<platform::VolumeRoot> volumeRoots() override { return {}; }
+    bool asyncBrowsing = false;
+    bool browseFilesInBackground() const override { return asyncBrowsing; }
 
     CoreOptions* options = nullptr;
     std::string core;

@@ -86,8 +86,27 @@ TEST_CASE("state files round-trip and reject damage") {
     CHECK_FALSE(emu::decodeState(bad, error));
     CHECK(error == "not a retroZ savestate");
     bad = file;
-    bad[8] = 2; // format version
+    bad[8] = 99; // format version
     CHECK_FALSE(emu::decodeState(bad, error));
+}
+
+TEST_CASE("large state payloads deflate and thumbnails remain available") {
+    emu::StateInfo info;
+    info.coreName = "Flycast";
+    info.thumbnail = {1, 1, {0xFF102030u}};
+    const std::vector<std::uint8_t> payload(8 * 1024 * 1024, 0x56);
+    auto file = emu::encodeState(info, payload);
+    REQUIRE(file.size() < payload.size() / 32);
+    CHECK(file[8] == 2);
+    CHECK(emu::stateThumbnail(file).pixels == info.thumbnail.pixels);
+
+    std::string error;
+    const auto decoded = emu::decodeState(file, error);
+    REQUIRE_MESSAGE(decoded, error);
+    CHECK(decoded->payload == payload);
+    file.back() ^= 1;
+    CHECK_FALSE(emu::decodeState(file, error));
+    CHECK(error == "damaged deflated savestate");
 }
 
 TEST_CASE("thumbnails average like ZSNES's CapturePicture") {
@@ -153,6 +172,22 @@ TEST_CASE("auto increment moves to the next slot, wrapping at 100") {
     CHECK(detached.current() == 0);
 }
 
+TEST_CASE("a state from another core leaves the active game untouched") {
+    Game g;
+    g.run(5);
+    std::vector<std::uint8_t> payload;
+    REQUIRE(g.session.serializeState(payload).empty());
+    emu::StateInfo info;
+    info.coreName = "Different core";
+    REQUIRE(retroz::file::writeAtomic(g.slots.path(0), emu::encodeState(info, payload)).empty());
+    g.run(7);
+    const auto before = sramCounter(g.session);
+    bool loaded = true;
+    CHECK(g.slots.loadCurrent(g.session, false, loaded) == "STATE 0 NEEDS A DIFFERENT CORE.");
+    CHECK_FALSE(loaded);
+    CHECK(sramCounter(g.session) == before);
+}
+
 TEST_CASE("LOAD SRAM WITH STATE off keeps the battery save") {
     Game g;
     g.run(5);
@@ -183,4 +218,36 @@ TEST_CASE("the newest state picks the starting slot and the level's marker") {
     CHECK(slots.current() == 12);
     slots.attach(dir / "states", rom, false);
     CHECK(slots.current() == 0);
+}
+
+TEST_CASE("a state from another Dolphin version is refused, and the game goes on") {
+    TempDir dir;
+    const auto rom = dir / "Disc.rztest";
+    REQUIRE(retroz::file::writeAtomic(rom, bytes("seed")).empty());
+    emu::Session session{{dir / "saves", dir / "system", dir / "tmp"}};
+    REQUIRE(session.load(RETROZ_DOLPHINCORE_PATH, rom).empty());
+    emu::StateSlots slots;
+    slots.attach(dir / "states", rom, false);
+    session.runFrame();
+    bool loaded = false;
+    CHECK(slots.save(session, 0, session.frame(), 0) == "STATE 0 SAVED.");
+    CHECK(slots.load(session, 0, false, loaded) == "STATE 0 LOADED."); // this version's own
+
+    std::vector<std::uint8_t> payload;
+    REQUIRE(session.serializeState(payload).empty());
+    session.runFrame();
+    const auto hash = session.frameHash();
+    const auto refused = [&](std::string core, std::string version) {
+        emu::StateInfo info;
+        info.coreName = std::move(core);
+        info.coreVersion = std::move(version);
+        REQUIRE(retroz::file::writeAtomic(slots.path(3), emu::encodeState(info, payload)).empty());
+        const auto message = slots.load(session, 3, false, loaded);
+        CHECK_FALSE(loaded);
+        return message;
+    };
+    CHECK(refused("dolphin-emu", "2606.0.12+ab12cd34ef") == "STATE 3 IS FROM DOLPHIN 2606.0.12.");
+    CHECK(refused("dolphin-emu", "1.0+ab12") == "STATE 3 IS FROM DOLPHIN 1.0+AB12.");
+    CHECK(refused("Snes9x", "1.0") == "STATE 3 IS FROM ANOTHER CORE.");
+    CHECK(session.frameHash() == hash);
 }

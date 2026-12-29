@@ -56,6 +56,7 @@ private:
     SDL_Window* window_;
     SDL_GLContext frontend_;
     SDL_GLContext core_ = nullptr;
+    bool finishBeforeContextSwitch_ = false;
     retro_hw_render_callback request_{};
     // A Vulkan core has this in place of a GL context and framebuffer.
     std::unique_ptr<VulkanCore> vulkan_;

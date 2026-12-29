@@ -65,17 +65,18 @@ struct Videos::Player {
 
 std::vector<fs::path> videoLibraries() {
     using platform::Os;
-    const auto os = platform::currentOs();
+    constexpr auto os = platform::currentOs();
     const char* name = os == Os::Windows ? "retroz-video.dll"
                        : os == Os::MacOS ? "libretroz-video.dylib"
                                          : "libretroz-video.so";
     std::vector<fs::path> paths;
     if (const auto base = platform::executableDir(); !base.empty()) {
         paths.push_back(base / name);
-        if (os == Os::MacOS) paths.push_back(base.parent_path() / "Frameworks" / name);
-        if (os == Os::Linux) paths.push_back(base.parent_path() / "lib" / "retroz" / name);
+        if constexpr (os == Os::MacOS) paths.push_back(base.parent_path() / "Frameworks" / name);
+        if constexpr (os == Os::Linux)
+            paths.push_back(base.parent_path() / "lib" / "retroz" / name);
     }
-    if (os == Os::Linux) paths.emplace_back(name); // the system's folders
+    if constexpr (os == Os::Linux) paths.emplace_back(name); // the system's folders
     return paths;
 }
 

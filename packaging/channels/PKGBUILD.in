@@ -1,0 +1,32 @@
+# Maintainer: @MAINTAINER@
+pkgname=retroz
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='A desktop libretro frontend with the classic retroZ interface'
+arch=('x86_64' 'aarch64')
+url='https://github.com/s4njee/retroZ'
+license=('GPL-2.0-only')
+depends=('sdl3' 'curl' 'openssl' 'glibc' 'gcc-libs')
+makedepends=('cmake' 'ninja' 'python')
+source=('@SOURCE_URL@')
+sha256sums=('@SOURCE_SHA@')
+
+build() {
+    cmake -S "retroZ-${pkgver}" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DRETROZ_BUILD_TESTS=OFF
+    cmake --build build
+}
+
+package() {
+    local source_dir="retroZ-${pkgver}"
+    install -Dm755 build/retroz "${pkgdir}/usr/bin/retroz"
+    install -Dm644 "${source_dir}/packaging/linux/retroz.desktop" \
+        "${pkgdir}/usr/share/applications/retroz.desktop"
+    install -Dm644 "${source_dir}/packaging/linux/retroz.png" \
+        "${pkgdir}/usr/share/icons/hicolor/256x256/apps/retroz.png"
+    install -Dm644 "${source_dir}/LICENSE" "${pkgdir}/usr/share/licenses/retroz/LICENSE"
+    install -Dm644 "${source_dir}/assets/zsnes/PROVENANCE.md" \
+        "${pkgdir}/usr/share/licenses/retroz/ZSNES-PROVENANCE.md"
+    install -d "${pkgdir}/usr/share/retroz/shaders"
+    cp -r "${source_dir}/shaders/presets/." "${pkgdir}/usr/share/retroz/shaders/"
+}

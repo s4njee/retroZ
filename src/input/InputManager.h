@@ -7,11 +7,13 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_scancode.h>
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace retroz::input {
@@ -104,13 +106,16 @@ public:
     void handleEvent(const SDL_Event& event);
 
     // The INPUT window's settings.
-    void configure(const config::Settings::Input& input) { input_ = input; }
+    void configure(const config::Settings::Input& input);
 
     // Whether a binding is held right now (for the GUI's key prompt and hotkeys).
     bool held(const Binding& binding) const;
-    // Held now, or pressed since the last clearTaps(): a key tapped between two frames still
-    // counts, as it did in ZSNES's pressed[] array, which key-down interrupts set.
+    // Held now, or pressed since the last draw. Hotkeys run even when the core skips a frame.
     bool heldOrTapped(const Binding& binding) const;
+    // A gameplay tap waits for a core poll if the frontend draws without running a frame.
+    // A digital gameplay button tap lasts through two draws that poll the core.
+    // Discard pending gameplay input when the menus, picker or background pause take over.
+    void finishDraw(bool playing);
     void clearTaps() { taps_.clear(); }
     // The gamepad slot of an SDL joystick id, or -1.
     int padSlot(SDL_JoystickID id) const;
@@ -120,14 +125,15 @@ public:
     // GAME FOCUS: keys bound to a player's controls don't press them. Gamepads, and cores that
     // read the keyboard itself, aren't affected.
     void setKeyboardToCore(bool on) { keyboardToCore_ = on; }
-    // The mouse over the game, read by the core at the next poll.
-    void setPointer(const Pointer& pointer) { pointerLive_ = pointer; }
+    // Maps the last mouse position onto the current game image before the core polls.
+    void mapPointer(const video::Rect& viewport, float pixelsPerPoint, bool swapButtons);
 
     // Ignores every button that is held at the next poll until it is released (used when the
     // GUI closes, so the Enter or Esc that closed it never reaches the game).
     void releaseAll() {
+        clearTaps();
         suppressPending_ = true;
-        mouseLive_ = Mouse{};
+        resetMouse();
     }
 
     void poll() override;
@@ -141,8 +147,22 @@ public:
     bool mousePort(unsigned port) const;
 
 private:
+    struct Tap {
+        Binding binding;
+        bool thisDraw = true;
+        bool keepOneMoreDraw = false;
+        bool carried = false;
+        bool direction = false;
+    };
+
     void addGamepad(SDL_JoystickID id);
     void removeGamepad(SDL_JoystickID id);
+    void stopRumble();
+    void resetMouse();
+    void rememberTap(const Binding& binding);
+    bool isGameplayButton(const Binding& binding) const;
+    bool isDirection(const Binding& binding) const;
+    bool pressed(const Binding& binding, bool thisDrawOnly) const;
 
     std::array<SDL_Gamepad*, kMaxPorts> gamepads_{};
     std::array<PortState, kMaxPorts> ports_{};
@@ -150,14 +170,16 @@ private:
     unsigned turboFrame_ = 0; // TurboSw
     std::array<std::uint16_t, kMaxPorts> suppressed_{};
     bool suppressPending_ = false;
-    std::vector<Binding> taps_; // pressed since the last clearTaps()
+    std::vector<Tap> taps_;
+    bool polledThisDraw_ = false;
     std::array<std::array<std::uint16_t, 2>, kMaxPorts> rumble_{}; // [port][weak/strong]
     bool enabled_ = true;
     bool keyboardToCore_ = false;
-    Pointer pointerLive_; // from mouse events
-    Pointer pointer_;     // as of the last poll
-    Mouse mouseLive_;     // from mouse events since the last poll
-    Mouse mouse_;         // as of the last poll
+    std::optional<SDL_FPoint> mousePosition_; // in SDL window coordinates
+    Pointer pointerLive_;                     // mapped for the current draw
+    Pointer pointer_;                         // as of the last poll
+    Mouse mouseLive_;                         // from mouse events since the last poll
+    Mouse mouse_;                             // as of the last poll
 };
 
 } // namespace retroz::input

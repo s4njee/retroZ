@@ -7,6 +7,7 @@
 #include "config/Settings.h"
 #include "emu/Cheats.h"
 #include "emu/Controllers.h"
+#include "emu/Movie.h"
 #include "gui/Canvas.h"
 #include "gui/DisplayList.h"
 #include "gui/Effects.h"
@@ -36,9 +37,14 @@
 
 namespace retroz {
 class CoreOptions;
+namespace emu {
+class CoreDownloads;
 }
+} // namespace retroz
 
 namespace retroz::gui {
+
+enum class MovieAction { Play, Record, Stop, DumpLive, DumpMovie };
 
 // What the loaded game and core are, for the About window and menus.
 struct GameInfo {
@@ -61,9 +67,20 @@ public:
     // Loads a game (the Load window, the recent-games menu). Returns false if it failed; the
     // host has reported why.
     virtual bool loadGame(const std::filesystem::path& path) = 0;
+    virtual bool canLinkSufami() { return false; }
+    virtual bool linkSufami(const std::filesystem::path&) { return false; }
+    virtual bool superGameBoy(const std::filesystem::path&) { return false; }
+    virtual void toggleSuperGameBoy(const std::filesystem::path&) {}
+    virtual void requestGame(const std::filesystem::path& path, std::function<void()> done = {}) {
+        if (loadGame(path) && done) done();
+    }
     // The same for a disc image whose system the player chose (Gui::askDiscSystem), which the
     // host remembers if the game loads.
     virtual bool loadDisc(const std::filesystem::path&, systems::SystemId) { return false; }
+    virtual void requestDisc(const std::filesystem::path& path, systems::SystemId system,
+                             std::function<void()> done = {}) {
+        if (loadDisc(path, system) && done) done();
+    }
     virtual void saveConfig() = 0; // MISC > SAVE CFG
     // A setting changed that the host applies (video, sound, speed...).
     virtual void settingsChanged() {}
@@ -71,6 +88,7 @@ public:
     virtual void openUrl(std::string_view) {} // the About window's buttons
     // The loaded core's options (CORE OPTIONS window); null without a core.
     virtual CoreOptions* coreOptions() { return nullptr; }
+    virtual emu::CoreDownloads* coreDownloads() { return nullptr; }
     virtual std::string coreName() { return {}; }
     virtual std::string_view inputLabel(unsigned, unsigned) { return {}; }
     // The core's name for a stick axis (port, RETRO_DEVICE_INDEX_ANALOG_*,
@@ -104,6 +122,17 @@ public:
     virtual void setStateSlot(int) {}
     virtual void saveState() {}
     virtual void loadState() {}
+    virtual emu::MovieMode movieMode() { return emu::MovieMode::Inactive; }
+    virtual bool movieExists(int) { return false; }
+    virtual bool dumpingVideo() { return false; }
+    virtual bool movieAction(MovieAction, int, emu::MovieStart, bool) { return false; }
+    virtual std::string movieChapter(emu::MovieChapter) { return {}; }
+    virtual void movieCounter(bool) {}
+    virtual bool netplayAvailable() const { return false; }
+    virtual bool netplayActive() const { return false; }
+    virtual void startNetplay(bool, std::string_view, unsigned) {}
+    virtual void stopNetplay() {}
+    virtual std::string_view netplayStatus() const { return {}; }
     // Changes a core option and remembers it for that core.
     virtual void setCoreOption(const std::string&, const std::string&) {}
     // Loads the game again, for options the core reads only then, and goes on where it was.
@@ -118,6 +147,7 @@ public:
     virtual bool systemDarkMode() { return true; }
     // Drives or volumes the Load window lists after the directories.
     virtual std::vector<platform::VolumeRoot> volumeRoots() { return platform::volumeRoots(); }
+    virtual bool browseFilesInBackground() const { return false; }
 };
 
 class Gui {
@@ -141,7 +171,7 @@ public:
     void rememberGame(const std::filesystem::path& path, std::string_view displayName = {});
 
     // Asks which of `choices` a disc image is for, in the DISC SYSTEM window, then loads it with
-    // GuiHost::loadDisc().
+    // GuiHost::requestDisc().
     struct DiscQuestion {
         std::filesystem::path path;
         std::vector<const systems::System*> choices;

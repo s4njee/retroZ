@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds retroZ-<version>-x86_64.AppImage from a linux-package build and the pinned cores.
+# Builds a native Linux AppImage from a linux-package build and the pinned cores.
 #
 #   packaging/linux/build-appimage.sh BUILD_DIR CORES_DIR CORE_LICENSES_DIR OUTPUT
 #
@@ -15,8 +15,14 @@
 # RETROZ_VIDEO_RUNTIME to a libretroz-video.so.
 set -euo pipefail
 
-RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
-RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+arch=$(uname -m)
+case "$arch" in
+    x86_64) RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d" ;;
+    aarch64) RUNTIME_SHA256="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444" ;;
+    *) echo "Unsupported AppImage architecture: $arch" >&2; exit 2 ;;
+esac
+RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
+RUNTIME_SOURCE="https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
 
 if [[ $# -ne 4 ]]; then
     sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
@@ -32,7 +38,9 @@ HERE="$SOURCE_DIR/packaging/linux"
 die() { echo "build-appimage: $*" >&2; exit 1; }
 command -v mksquashfs >/dev/null || die "mksquashfs not found (install squashfs-tools)"
 [[ -x "$BUILD_DIR/retroz" ]] || die "$BUILD_DIR/retroz not found; build the linux-package preset first"
-compgen -G "$CORES_DIR/*_libretro.so" >/dev/null || die "no cores in $CORES_DIR"
+if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
+    compgen -G "$CORES_DIR/*_libretro.so" >/dev/null || die "no cores in $CORES_DIR"
+fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -50,7 +58,17 @@ APPDIR="$WORK/retroZ.AppDir"
 install -Dm755 "$BUILD_DIR/retroz" "$APPDIR/usr/bin/retroz"
 strip --strip-unneeded "$APPDIR/usr/bin/retroz"
 install -d "$APPDIR/usr/lib/retroz/cores"
-install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+if [[ "${SKIP_BUNDLED_CORES:-0}" != 1 ]]; then
+    install -m755 "$CORES_DIR"/*_libretro.so "$APPDIR/usr/lib/retroz/cores/"
+fi
+if [[ -f "$CORES_DIR/fbneo-arcade.txt" ]]; then
+    install -Dm644 "$CORES_DIR/fbneo-arcade.txt" "$APPDIR/usr/share/retroz/fbneo-arcade.txt"
+fi
+if [[ -n "${RETROZ_CORE_CATALOG_DIR:-}" ]]; then
+    install -d "$APPDIR/usr/share/retroz"
+    install -m644 "$RETROZ_CORE_CATALOG_DIR"/core-catalog.{ini,sig} "$APPDIR/usr/share/retroz/"
+    ln -s ../licenses/retroz/cores "$APPDIR/usr/share/retroz/core-licenses"
+fi
 install -d "$APPDIR/usr/share/retroz/shaders"
 cp -R "$SOURCE_DIR/shaders/presets/." "$APPDIR/usr/share/retroz/shaders/"
 if [[ -n "${RETROZ_SHADER_RUNTIME:-}" ]]; then
@@ -71,6 +89,7 @@ ln -s usr/bin/retroz "$APPDIR/AppRun"
 
 LICENSES="$APPDIR/usr/share/licenses/retroz"
 install -Dm644 "$SOURCE_DIR/LICENSE" "$LICENSES/LICENSE"
+install -Dm644 "$SOURCE_DIR/third_party/appimage-runtime/LICENSE" "$LICENSES/third-party/AppImage-runtime.txt"
 install -Dm644 "$SOURCE_DIR/assets/zsnes/PROVENANCE.md" "$LICENSES/ZSNES-PROVENANCE.md"
 install -Dm644 "$SOURCE_DIR/third_party/miniz/LICENSE" "$LICENSES/third-party/miniz.txt"
 install -Dm644 "$SOURCE_DIR/third_party/libchdr/LICENSE.txt" "$LICENSES/third-party/libchdr.txt"
@@ -98,9 +117,13 @@ if [[ -n "${RETROZ_VIDEO_RUNTIME:-}" ]]; then
         "$LICENSES/third-party/FFmpeg-LGPL-2.1.txt"
     install -Dm644 "$SOURCE_DIR/third_party/ffmpeg/README.md" \
         "$LICENSES/third-party/FFmpeg-source.md"
+    install -Dm644 "$SOURCE_DIR/tools/build-video-runtime.sh" "$LICENSES/third-party/FFmpeg-build.sh"
 fi
 install -d "$LICENSES/cores"
 install -m644 "$CORE_LICENSES_DIR"/* "$LICENSES/cores/"
+audit_args=(--layout linux --sdl-source "$(dirname "$SDL_LICENSE")" --appimage-source "$RUNTIME_SOURCE")
+if [[ "${SKIP_BUNDLED_CORES:-0}" == 1 ]]; then audit_args+=(--core-free); fi
+python3 "$SOURCE_DIR/tools/audit-package.py" "$APPDIR" "${audit_args[@]}"
 
 # --- squashfs + runtime ---------------------------------------------------------------------
 mksquashfs "$APPDIR" "$WORK/image.squashfs" -root-owned -noappend -no-progress -quiet \

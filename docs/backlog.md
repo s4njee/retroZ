@@ -121,8 +121,9 @@ As a player, I want CHEAT SEARCH to find values in any game, not just SNES ones.
       little-endian hosts), so 1-, 2-, 3- and 4-byte searches see the game's big-endian values
       and RAM cheats write the right bytes. Multi-byte values are big-endian on N64 and
       little-endian elsewhere.
-- [x] Searching 8 MB (N64) stays responsive: each search step takes under 100 ms on CI
-      hardware (unit benchmark). *About 17 ms per step in a Release build.*
+- [x] Searching 8 MB (N64) stays responsive. The unit test checks matches across the full
+      range and reports the elapsed time for comparison with the 100 ms per step target.
+      An unloaded Release build previously averaged about 17 ms per step.
 - [x] When a core exposes no RAM, CHEAT → SEARCH says "CHEAT SEARCH ISN'T AVAILABLE FOR THIS
       CORE." instead of opening an empty search.
 
@@ -229,8 +230,9 @@ system.
 ## Q7 — Game-list conveniences
 
 **SQ7.1** As a player with a large ROM folder, I want to find games quickly.
-- [ ] Favourites, marked from LOAD GAME and shown first.
-- [ ] Play time and last-played date per game, shown in the LOAD GAME info area.
+- [ ] Favourites, marked from LOAD GAME and shown first, use the library store.
+- [ ] Play time and last-played date per game, shown in the LOAD GAME info area, use the
+      library store.
 - [ ] A system filter in LOAD GAME.
 
 ## Q8 — RetroAchievements

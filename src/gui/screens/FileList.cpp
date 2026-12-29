@@ -149,14 +149,16 @@ std::string snesHeaderName(const fs::path& path) {
     return snesHeaderName(*bytes);
 }
 
-DirListing listDirectory(const fs::path& dir, const ListOptions& options) {
+DirListing listDirectory(const fs::path& dir, const ListOptions& options,
+                         const std::atomic<bool>* cancelled) {
+    if (cancelled && cancelled->load()) return {};
     DirListing out;
     out.dir = dir;
     std::vector<DirEntry> subdirs;
 
     std::error_code ec;
-    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (cancelled && cancelled->load()) return {};
         const fs::directory_entry& entry = *it;
         std::string name = platform::pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.') continue;
@@ -170,6 +172,13 @@ DirListing listDirectory(const fs::path& dir, const ListOptions& options) {
             continue;
         out.shown.push_back(options.headerNames ? snesHeaderName(entry.path()) : name);
         out.names.push_back(std::move(name));
+    }
+    if (cancelled && cancelled->load()) return {};
+    out.unavailable = static_cast<bool>(ec);
+    if (out.unavailable) {
+        out.names.clear();
+        out.shown.clear();
+        subdirs.clear();
     }
 
     // Files sort by what is shown, the real names following along (swapfiles).

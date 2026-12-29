@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Build and install the pinned standalone Eden Switch emulator from a retroZ checkout."""
+"""Install the standalone Eden emulator for a retroZ checkout."""
 
 import argparse
+import hashlib
+import json
 import os
 import platform
 import re
@@ -10,11 +12,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "eden"
 DEPS = "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/Deps.md"
+WINDOWS_ASSET = "Eden-Windows-v0.2.1-amd64-msvc-standard.zip"
+WINDOWS_URL = f"https://stable.eden-emu.dev/v0.2.1/{WINDOWS_ASSET}"
+WINDOWS_SHA256 = "ff498e5da9630216926ac3cbe9fb493b14930665c728a40a8f5b59507fdd7ebf"
 
 
 def run(*cmd, capture=False, env=None):
@@ -91,24 +98,84 @@ def install_macos_bundle(build, prefix):
     return destination / entry
 
 
+def file_sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def install_windows_release(destination, local_archive):
+    if platform.machine().lower() not in ("amd64", "x86_64"):
+        raise ValueError("the Windows Eden installer requires x64")
+    executable = destination / "eden.exe"
+    receipt = destination / "eden-install.json"
+    if local_archive is not None and file_sha256(local_archive) != WINDOWS_SHA256:
+        raise ValueError(f"SHA-256 mismatch for {local_archive}")
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise ValueError(f"expected an installation directory at {destination}")
+    if receipt.is_file() and executable.is_file():
+        recorded = json.loads(receipt.read_text(encoding="utf-8"))
+        if (recorded.get("archive_sha256") == WINDOWS_SHA256 and
+                recorded.get("executable_sha256") == file_sha256(executable)):
+            return executable
+    if destination.exists() and any(destination.iterdir()):
+        raise ValueError(f"{destination} already contains files; choose an empty --install-to folder "
+                         "or set [paths] eden to your existing eden.exe")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".eden-install-", dir=destination.parent) as scratch:
+        stage = Path(scratch) / "app"
+        archive = local_archive
+        if archive is None:
+            archive = Path(scratch) / WINDOWS_ASSET
+            print(f"Downloading {WINDOWS_URL}", flush=True)
+            request = urllib.request.Request(WINDOWS_URL, headers={"User-Agent": "install-eden"})
+            with urllib.request.urlopen(request, timeout=60) as response, archive.open("wb") as file:
+                shutil.copyfileobj(response, file)
+            if file_sha256(archive) != WINDOWS_SHA256:
+                raise ValueError(f"SHA-256 mismatch for {archive}")
+        with zipfile.ZipFile(archive) as release:
+            release.extractall(stage)
+        candidate = stage / executable.name
+        if not candidate.is_file():
+            raise ValueError("the Windows release does not contain eden.exe")
+        metadata = {"url": WINDOWS_URL, "archive_sha256": WINDOWS_SHA256,
+                    "executable_sha256": file_sha256(candidate)}
+        (stage / receipt.name).write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+        if destination.is_dir():
+            destination.rmdir()  # Never replace a folder that gained files during the install.
+        stage.rename(destination)
+    return executable
+
+
 def main():
     macos = sys.platform == "darwin"
-    default_prefix = Path.home() / ("Applications" if macos else ".local")
+    windows = sys.platform == "win32"
+    if windows:
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+        default_prefix = local / "Programs/Eden"
+    else:
+        default_prefix = Path.home() / ("Applications" if macos else ".local")
     parser = argparse.ArgumentParser(description=__doc__, epilog=f"Build dependencies: {DEPS}")
     parser.add_argument("--fetch-only", action="store_true", help="fetch the pinned source and stop")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build" / "eden",
                         help="build directory (default: build/eden in the checkout)")
     parser.add_argument("--install-to", type=Path, default=default_prefix, metavar="DIR",
                         help="install prefix on Linux (default: ~/.local) or folder for eden.app "
-                             "on macOS (default: ~/Applications)")
+                             "on macOS (default: ~/Applications) or the Windows release")
+    parser.add_argument("--archive", type=Path, help="Windows: use this copy of the pinned release ZIP")
     parser.add_argument("--jobs", type=positive_int, help="limit parallel build jobs")
     args = parser.parse_args()
-    if not args.fetch_only and not (sys.platform.startswith("linux") or macos):
-        parser.error("this installer supports Linux and Apple Silicon macOS builds")
+    if args.archive and (not windows or args.fetch_only):
+        parser.error("--archive is for Windows installations")
+    if not args.fetch_only and not (sys.platform.startswith("linux") or macos or windows):
+        parser.error("this installer supports Linux, Apple Silicon macOS and Windows x64")
     if not args.fetch_only and macos and platform.machine() != "arm64":
         parser.error("macOS builds require Apple Silicon and a native arm64 Python")
 
     try:
+        if windows and not args.fetch_only:
+            executable = install_windows_release(args.install_to.expanduser().absolute(), args.archive)
+            print(f"Installed Eden at {executable}")
+            return 0
         require_tool("git")
         if not args.fetch_only:
             require_tool("cmake", (3, 31))
@@ -151,7 +218,7 @@ def main():
         print(f"Eden installer: {shlex.join(exc.cmd)} failed (exit {exc.returncode}).", file=sys.stderr)
         if exc.cmd[0] == "cmake":
             print(f"See Eden's build dependencies: {DEPS}", file=sys.stderr)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(f"Eden installer: {exc}", file=sys.stderr)
     return 1
 

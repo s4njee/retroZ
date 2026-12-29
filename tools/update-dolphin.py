@@ -364,9 +364,10 @@ def list_tags(newer_only):
 
 
 def check(offline):
-    if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
-                      capture_output=True).returncode != 0:
-        print("not a git checkout that git can read: skipped")
+    probe = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
+                           capture_output=True, text=True)
+    if probe.returncode != 0:
+        print(f"git could not read the checkout: {probe.stderr.strip() or probe.returncode}")
         return SKIPPED
     problems = []
     lock = read_lock()

@@ -5,6 +5,27 @@ project(retroZ
     DESCRIPTION "A ZSNES-styled libretro frontend"
     LANGUAGES C CXX)
 
+if(RETROZ_WINDOWS_ARM64 AND NOT (WIN32 AND MSVC AND
+        CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64"))
+    message(FATAL_ERROR "The Windows ARM64 preset requires an ARM64 MSVC developer shell.")
+endif()
+
+set(RETROZ_RELEASE_TAG "" CACHE STRING "Release tag for the displayed version, for example v0.1.0-rc.1")
+set(RETROZ_DISPLAY_VERSION "${PROJECT_VERSION}")
+set(RETROZ_WINDOWS_VERSION_FLAGS 0)
+if(NOT RETROZ_RELEASE_TAG STREQUAL "")
+    if(NOT RETROZ_RELEASE_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-rc\\.[0-9]+)?$")
+        message(FATAL_ERROR "RETROZ_RELEASE_TAG must be vX.Y.Z or vX.Y.Z-rc.N.")
+    endif()
+    if(NOT "${CMAKE_MATCH_1}" STREQUAL "${PROJECT_VERSION}")
+        message(FATAL_ERROR "Release tag ${RETROZ_RELEASE_TAG} must match project version ${PROJECT_VERSION}.")
+    endif()
+    string(SUBSTRING "${RETROZ_RELEASE_TAG}" 1 -1 RETROZ_DISPLAY_VERSION)
+    if(NOT "${CMAKE_MATCH_2}" STREQUAL "")
+        set(RETROZ_WINDOWS_VERSION_FLAGS VS_FF_PRERELEASE)
+    endif()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -13,6 +34,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     # 13.3 is the first macOS whose libc++ ships std::format's floating-point support.
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
 endif()
 
 option(RETROZ_BUILD_TESTS "Build the unit test suite" ON)
@@ -69,6 +97,7 @@ endif()
 add_library(retroz_lib STATIC
     src/app/App.cpp
     src/app/CommandLine.cpp
+    src/app/GameOpen.cpp
     src/app/InGame.cpp
     src/app/LibraryScreen.cpp
     src/app/Lifecycle.cpp
@@ -79,16 +108,21 @@ add_library(retroz_lib STATIC
     src/emu/Archive.cpp
     src/emu/CheatCodes.cpp
     src/emu/CheatMemory.cpp
+    src/emu/DolphinCheats.cpp
     src/emu/Cheats.cpp
     src/emu/Content.cpp
     src/emu/ContentInfo.cpp
     src/emu/Controllers.cpp
     src/emu/CoreAssets.cpp
+    src/emu/CoreCatalog.cpp
     src/emu/Microphone.cpp
     src/emu/Patch.cpp
     src/emu/Rewind.cpp
+    src/emu/Rollback.cpp
     src/emu/SaveState.cpp
     src/emu/Snapshot.cpp
+    src/emu/Movie.cpp
+    src/emu/Netplay.cpp
     src/emu/Session.cpp
     src/emu/Sram.cpp
     src/emu/StateSlots.cpp
@@ -113,10 +147,13 @@ add_library(retroz_lib STATIC
     src/gui/ZsnesTheme.cpp
     src/gui/screens/CheatScreens.cpp
     src/gui/screens/ConfigScreens.cpp
+    src/gui/screens/CoresScreen.cpp
     src/gui/screens/FileList.cpp
     src/gui/screens/DevicesScreen.cpp
     src/gui/screens/InputScreen.cpp
     src/gui/screens/LoadScreen.cpp
+    src/gui/screens/MovieScreen.cpp
+    src/gui/screens/NetplayScreen.cpp
     src/gui/screens/Screens.cpp
     src/gui/screens/SimpleScreens.cpp
     src/gui/screens/StateScreens.cpp
@@ -143,8 +180,13 @@ add_library(retroz_lib STATIC
     src/library/ui/ViewDraw.cpp
     src/libretro/CoreHost.cpp
     src/libretro/CoreOptions.cpp
-    src/platform/Eden.cpp
+    src/platform/CrashReport.cpp
+    src/platform/ExternalLauncher.cpp
+    src/platform/Https.cpp
+    src/platform/Signatures.cpp
+    src/platform/UdpPeer.cpp
     src/platform/Platform.cpp
+    src/platform/PowerEvents.cpp
     src/platform/Program.cpp
     src/platform/SharedSurface.cpp
     src/systems/Bios.cpp
@@ -156,6 +198,7 @@ add_library(retroz_lib STATIC
     src/util/Md5.cpp
     src/util/Png.cpp
     src/video/Filters.cpp
+    src/video/AviWriter.cpp
     src/video/Frame.cpp
     src/video/GlProgram.cpp
     src/video/HwRenderer.cpp
@@ -164,6 +207,8 @@ add_library(retroz_lib STATIC
     src/video/ShaderPreset.cpp
     src/video/Viewport.cpp
     src/video/VulkanCore.cpp
+    src/video/VulkanPost.cpp
+    src/video/VulkanPresenter.cpp
 )
 target_include_directories(retroz_lib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -174,6 +219,22 @@ target_link_libraries(retroz_lib PUBLIC SDL3::SDL3 retroz::glad retroz::libretro
 target_include_directories(retroz_lib SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/librashader"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan-headers/include")
 target_link_libraries(retroz_lib PRIVATE retroz_ntsc)
+if(WIN32)
+    target_link_libraries(retroz_lib PRIVATE comctl32 d3d11 dxgi)
+endif()
+if(APPLE)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsMac.mm)
+    set_source_files_properties(src/platform/HttpsMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(retroz_lib PRIVATE "-framework Foundation" "-framework Security")
+elseif(WIN32)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsWin.cpp)
+    target_link_libraries(retroz_lib PRIVATE winhttp bcrypt crypt32 ws2_32)
+else()
+    find_package(CURL 7.66 REQUIRED)
+    target_sources(retroz_lib PRIVATE src/platform/HttpsCurl.cpp)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(retroz_lib PRIVATE CURL::libcurl OpenSSL::Crypto)
+endif()
 if(APPLE)
     target_link_libraries(retroz_lib PRIVATE objc) # Platform.cpp asks AppKit about motion
     # SharedSurface.cpp passes pictures from Vulkan to OpenGL
@@ -182,6 +243,14 @@ if(APPLE)
 endif()
 target_link_libraries(retroz_lib PUBLIC retroz_stb)
 target_sources(retroz_lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/gui/EmbeddedFonts.cpp")
+set(RETROZ_CORE_CATALOG_KEY "" CACHE FILEPATH "Trusted DER public key of the release core list")
+set(RETROZ_CORE_CATALOG_KEY_BYTES "")
+if(RETROZ_CORE_CATALOG_KEY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RETROZ_CORE_CATALOG_KEY}")
+    file(READ "${RETROZ_CORE_CATALOG_KEY}" catalog_key_hex HEX LIMIT 4096)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "\\\\x\\1" RETROZ_CORE_CATALOG_KEY_BYTES "${catalog_key_hex}")
+endif()
+configure_file(cmake/CoreCatalogKey.h.in generated/CoreCatalogKey.h @ONLY)
 # The themes' pixels must not depend on whether the compiler fuses multiply-adds (ARM does by
 # default), so their golden images match on every platform. MSVC doesn't contract by default.
 if(NOT MSVC)
@@ -205,6 +274,22 @@ set_source_files_properties(src/emu/CoreAssets.cpp PROPERTIES COMPILE_DEFINITION
 # retroz: the application.
 # ---------------------------------------------------------------------------
 add_executable(retroz src/main.cpp)
+if(WIN32)
+    configure_file(cmake/WindowsVersion.rc.in
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc"
+        PROPERTIES OBJECT_DEPENDS
+        "${PROJECT_SOURCE_DIR}/assets/retroz.ico;${PROJECT_SOURCE_DIR}/cmake/Windows.manifest")
+    target_sources(retroz PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc")
+    add_executable(retroz_launcher WIN32 src/platform/WindowsLauncher.cpp
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsVersion.rc")
+    set_target_properties(retroz_launcher PROPERTIES OUTPUT_NAME "retroZ Launcher")
+    retroz_set_warnings(retroz_launcher)
+    if(MSVC)
+        target_link_options(retroz PRIVATE /MANIFEST:NO)
+        target_link_options(retroz_launcher PRIVATE /MANIFEST:NO)
+    endif()
+endif()
 file(GLOB_RECURSE RETROZ_SHADER_ASSETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets/*")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader-assets.stamp"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/shaders/presets"

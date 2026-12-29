@@ -56,6 +56,34 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(Icon::Count)> kP
     "M12 3a9 9 0 0 1 0 18a9 9 0 0 1 0-18M12 9.5a2.5 2.5 0 0 1 0 5a2.5 2.5 0 0 1 0-5",
     // 32X: the unit that sits in the cartridge slot
     "M8 4h8v5H8zM4 9h16v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM9 17v3h6v-3",
+    // PC Engine: a HuCard and the console slot
+    "M5 12H3v7h18v-7h-2M7 15h10M8 4h8v8H8zM10.5 7h3",
+    // PC Engine CD: a disc with the drive below it
+    "M5 15l-2 3v3h18v-3l-2-3M12 3a6 6 0 0 1 0 12a6 6 0 0 1 0-12M12 8v2M16 18h2",
+    // Neo Geo Pocket: thumbstick and two buttons flanking the display
+    "M5 4h14l2 2v12l-2 2H5l-2-2V6zM8 7h8v6H8zM7 16h.01M15 16h.01M18 15h.01",
+    // WonderSwan: two direction pads on the left, opposite the display and face buttons
+    "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+    "M8 9h8v6H8zM5 10v.01M5 14v.01M19 10v.01M19 14v.01",
+    // Virtual Boy: visor and stand
+    "M4 5h16l2 3v6l-3 2h-3l-2-3h-4l-2 3H5l-3-2V8zM10 16l-2 5m6-5 2 5M7 9h.01M17 9h.01",
+    // Atari 2600: joystick and fire button
+    "M4 13h16l2 3v3H2v-3zM12 13V7M12 4a1.5 1.5 0 0 1 0 3a1.5 1.5 0 0 1 0-3M17 16h.01",
+    // Atari 7800: angular console and cartridge slot
+    "M5 8h14l3 6v4H2v-4zM2 14h20M9 11h6M5 16.5h.01",
+    // Lynx: screen, direction pad, and curved grip
+    "M5 5h14l3 3v8l-3 3H5l-3-3V8zM8 8h8v8H8zM5 11v2m-1-1h2M19 11h.01M20 14h.01",
+    // Saturn: top-loading console with two controller ports
+    "M5 5h14l3 7v7H2v-7zM2 14h20M6 16.5h3M15 16.5h3M12 7a5 2.5 0 0 1 0 5a5 2.5 0 0 1 0-5",
+    // Dreamcast: square lid and four front controller ports
+    "M5 4h14l2 7v8H3v-8zM3 14h18M7 16.5h.01M10.3 16.5h.01M13.7 16.5h.01M17 16.5h.01"
+    "M12 6a4 3 0 0 1 0 6a4 3 0 0 1 0-6",
+    // Arcade: cabinet, control panel, and coin door
+    "M6 3h12l-2 8 4 4v6H4v-6l4-4zM9 6h6l-1 5h-4zM4 15h16M9 13h.01M15 13h.01M11 18h2",
+    // PlayStation 2: vertical console with a disc slot and vents.
+    "M7 2h10v20H7zM10 3v18M13 6h2M13 9h2M13 15h2M13 18h2",
+    // Nintendo 3DS: two displays with a wider top screen and a circle pad.
+    "M3 3h18v8H3zM6 5.5h12M3 13h18v8H3zM9 15h6v4H9zM6 16h.01M18 17h.01",
     "M5 3h14v14h-2v4H7v-4H5zM9 7h6v5H9z",
 };
 

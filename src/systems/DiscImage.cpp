@@ -168,6 +168,7 @@ struct ChdTrack {
     std::string type;
     std::uint64_t frames = 0;
     std::uint64_t pregap = 0; // frames of it stored in the track
+    bool gdrom = false;
 };
 
 // "TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:1000 PREGAP:0 PGTYPE:MODE1 ..."
@@ -199,14 +200,17 @@ std::vector<ChdTrack> readTracks(ByteSource& file, std::uint64_t offset) {
         std::array<std::uint8_t, 16> h;
         if (file.read(offset, h) != h.size()) break;
         const auto tag = bigEndian(std::span(h).first(4));
-        if (tag == CDROM_TRACK_METADATA_TAG || tag == CDROM_TRACK_METADATA2_TAG) {
+        const bool gdrom = tag == GDROM_TRACK_METADATA_TAG || tag == GDROM_OLD_METADATA_TAG;
+        if (tag == CDROM_TRACK_METADATA_TAG || tag == CDROM_TRACK_METADATA2_TAG || gdrom) {
             const auto length = std::min<std::uint64_t>(bigEndian(std::span(h).subspan(5, 3)), 256);
             std::string text(static_cast<std::size_t>(length), '\0');
             const auto read =
                 file.read(offset + h.size(),
                           std::span(reinterpret_cast<std::uint8_t*>(text.data()), text.size()));
             text.resize(std::min(read, text.find('\0')));
-            tracks.push_back(parseTrack(text));
+            auto track = parseTrack(text);
+            track.gdrom = gdrom;
+            tracks.push_back(std::move(track));
         }
         offset = bigEndian(std::span(h).subspan(8, 8));
     }
@@ -228,8 +232,13 @@ public:
         hunk_.resize(header_->hunkbytes);
         if (header_->unitbytes != kChdFrame) return true; // a DVD or UMD: plain sectors
         std::uint64_t frame = 0;
-        for (const ChdTrack& track : readTracks(file_.source(), header_->metaoffset)) {
-            if (const auto layout = layoutOf(track.type)) {
+        const auto tracks = readTracks(file_.source(), header_->metaoffset);
+        for (std::size_t index = 0; index < tracks.size(); ++index) {
+            const auto& track = tracks[index];
+            // The first two GD-ROM tracks belong to the low-density CD area. The
+            // first high-density data track contains the Dreamcast boot header.
+            const auto layout = track.gdrom && index < 2 ? std::nullopt : layoutOf(track.type);
+            if (layout) {
                 layout_ = *layout;
                 stride_ = kChdFrame;
                 start_ = (frame + track.pregap) * kChdFrame;
@@ -365,6 +374,22 @@ std::unique_ptr<DiscTrack> openChd(std::vector<std::uint8_t> bytes) {
     return openChd(std::make_unique<MemorySource>(std::move(bytes)));
 }
 
+std::vector<std::string> cueFiles(std::string_view sheet) {
+    std::vector<std::string> files;
+    if (sheet.starts_with("\xEF\xBB\xBF")) sheet.remove_prefix(3);
+    while (!sheet.empty()) {
+        const auto newline = std::min(sheet.find('\n'), sheet.size());
+        auto line = sheet.substr(0, newline);
+        sheet.remove_prefix(std::min(newline + 1, sheet.size()));
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        if (upper(nextWord(line)) != "FILE") continue;
+        const auto name = nextWord(line);
+        if (!name.empty() && std::ranges::find(files, name) == files.end())
+            files.emplace_back(name);
+    }
+    return files;
+}
+
 std::optional<CueTrack> firstDataTrack(std::string_view sheet) {
     CueTrack track;
     std::optional<Layout> layout; // of the current track, if it holds data
@@ -412,17 +437,32 @@ std::optional<CueTrack> firstDataTrack(std::string_view sheet) {
     return std::nullopt;
 }
 
-std::unique_ptr<DiscTrack> openDiscTrack(const fs::path& path, std::string_view extension) {
-    if (extension == "chd") return openChd(FileSource::open(path));
-    if (extension != "cue") return nullptr;
+namespace {
+
+std::string readCueSheet(const fs::path& path) {
     auto cue = FileSource::open(path);
-    if (!cue) return nullptr;
+    if (!cue) return {};
     // Cue sheets are short. Anything longer has its tracks in the part this reads, or isn't one.
     std::string sheet(static_cast<std::size_t>(std::min<std::uint64_t>(cue->size(), 0x10000)),
                       '\0');
     sheet.resize(
         cue->read(0, std::span(reinterpret_cast<std::uint8_t*>(sheet.data()), sheet.size())));
+    return sheet;
+}
+
+} // namespace
+
+std::filesystem::path cueDataFile(const fs::path& path) {
+    const auto sheet = readCueSheet(path);
     const auto track = firstDataTrack(sheet);
+    if (!track || track->offset != 0 || cueFiles(sheet).size() != 1) return {};
+    return path.parent_path() / platform::pathFromUtf8(track->file);
+}
+
+std::unique_ptr<DiscTrack> openDiscTrack(const fs::path& path, std::string_view extension) {
+    if (extension == "chd") return openChd(FileSource::open(path));
+    if (extension != "cue") return nullptr;
+    const auto track = firstDataTrack(readCueSheet(path));
     if (!track) return nullptr;
     const fs::path name = platform::pathFromUtf8(track->file);
     auto file = FileSource::open(name.is_absolute() ? name : path.parent_path() / name);

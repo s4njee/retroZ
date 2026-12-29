@@ -2,6 +2,7 @@
 
 #include "audio/RateControl.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -22,9 +23,10 @@ public:
     AudioOutput& operator=(const AudioOutput&) = delete;
 
     // Opens (or reopens) the device for a core producing `sampleRate` Hz.
-    bool open(double sampleRate, int latencyMs);
+    bool open(double sampleRate, int latencyMs, bool measurePlayback = false);
     void close();
-    bool isOpen() const { return stream_ != nullptr; }
+    void deviceRemoved(std::uint32_t id);
+    bool isOpen() const;
     // Open, past the prefill and not paused.
     bool playing() const { return stream_ != nullptr && started_ && !paused_; }
     int latencyMs() const { return latencyMs_; }
@@ -42,8 +44,14 @@ public:
     double queuedSeconds() const;
     double targetSeconds() const { return latencyMs_ / 1000.0; }
     double currentRatio() const { return ratio_; }
+    // Cumulative requests the SDL playback stream could not entirely satisfy.
+    std::uint64_t playbackShortfalls() const {
+        return playbackShortfalls_.load(std::memory_order_relaxed);
+    }
 
 private:
+    bool startPlayback();
+
     SDL_AudioStream* stream_ = nullptr;
     int inputRate_ = 0;
     int latencyMs_ = 64;
@@ -51,6 +59,7 @@ private:
     bool paused_ = false;
     double ratio_ = 1.0;
     RateControl rateControl_;
+    std::atomic<std::uint64_t> playbackShortfalls_{0};
 };
 
 } // namespace retroz::audio

@@ -20,21 +20,18 @@ std::vector<fs::path> toPaths(const std::vector<std::string>& folders) {
 } // namespace
 
 Shelf::Shelf(std::vector<std::string>& folders, History& history, fs::path file, fs::path esDe,
-             fs::path scraped)
+             fs::path scraped, fs::path portableRoot)
     : folders_(folders), history_(history), file_(std::move(file)), esDe_(std::move(esDe)),
-      scraped_(std::move(scraped)) {
+      scraped_(std::move(scraped)), portableRoot_(std::move(portableRoot)) {
     if (file_.empty()) return;
     if (auto index = loadIndex(file_)) {
+        for (auto& folder : index->folders)
+            folder = platform::resolvePortablePath(folder, portableRoot_);
         // The settings say which folders there are; the index may be older.
         index_ = withFolders(*index, toPaths(folders_));
         media_.resize(index_.games.size());
         findPictures();
     }
-}
-
-Shelf::~Shelf() {
-    scanner_.stop();
-    stopPictures();
 }
 
 bool Shelf::add(const fs::path& folder) {
@@ -47,7 +44,7 @@ bool Shelf::add(const fs::path& folder) {
 void Shelf::remove(const std::string& folder) {
     if (!removeFolder(folders_, platform::pathFromUtf8(folder))) return;
     const bool wasScanning = scanning();
-    scanner_.stop(); // it would bring the folder's games back
+    scanner_.cancel(); // it would bring the folder's games back
     setIndex(withFolders(index_, toPaths(folders_)));
     save();
     if (wasScanning) scan();
@@ -81,20 +78,16 @@ bool Shelf::poll() {
             findPictures();
         }
     }
-    if (pictures_.joinable() && done_) {
-        pictures_.join();
-        if (!cancel_ && foundMedia_.size() == index_.games.size() && foundMedia_ != media_) {
-            media_ = std::move(foundMedia_);
-            changed = true;
-        }
-        foundMedia_ = {};
+    if (auto found = pictures_.poll();
+        found && found->size() == index_.games.size() && *found != media_) {
+        media_ = std::move(*found);
+        changed = true;
     }
     return changed;
 }
 
 // The games' pictures stay until the new ones are found.
 void Shelf::setIndex(Index index) {
-    stopPictures();
     std::map<fs::path, GameMedia> known;
     for (std::size_t i = 0; i < media_.size(); ++i) {
         known[index_.pathOf(index_.games[i])] = std::move(media_[i]);
@@ -110,25 +103,25 @@ void Shelf::setIndex(Index index) {
 }
 
 void Shelf::findPictures() {
-    stopPictures();
-    if (index_.games.empty()) return;
-    pictures_ = std::thread([this, index = index_] {
-        foundMedia_ = findMedia(index, esDe_, cancel_, scraped_);
-        done_ = true;
+    if (index_.games.empty()) {
+        pictures_.cancel();
+        return;
+    }
+    pictures_.start([index = index_, esDe = esDe_, scraped = scraped_](FileProgress& progress) {
+        return findMedia(index, esDe, progress.cancel, scraped);
     });
-}
-
-void Shelf::stopPictures() {
-    cancel_ = true;
-    if (pictures_.joinable()) pictures_.join();
-    cancel_ = false;
-    done_ = false;
-    foundMedia_ = {};
 }
 
 void Shelf::save() const {
     if (file_.empty()) return;
-    if (const auto error = saveIndex(index_, file_); !error.empty()) {
+    const auto store = [&] {
+        if (portableRoot_.empty()) return saveIndex(index_, file_);
+        auto portable = index_;
+        for (auto& folder : portable.folders)
+            folder = platform::portableStoredPath(folder, portableRoot_);
+        return saveIndex(portable, file_);
+    };
+    if (const auto error = store(); !error.empty()) {
         log::warn("Could not save the library's index: {}", error);
     }
 }

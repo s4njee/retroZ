@@ -49,7 +49,10 @@ Left to do:
       program has run.
 - [ ] Pin the core in `cores.lock.json` once libretro has a stable build of it, and bundle it
       with MoltenVK and libusb.
-- [ ] Try it on Linux and Windows. retroZ has Vulkan only on macOS ([X13](#x13--vulkan-rendering)).
+- [ ] Try it on Linux, where X13 verified Vulkan core readback. Windows x64 ran the Cemu homebrew probe through native
+      OpenGL and kept presenting both colors after resizing.
+      [Windows qualification](backlog-windows.md#windows-cemu-qualification)
+      · [Vulkan work](#x13--vulkan-rendering)
 
 ## What every new system needs
 
@@ -172,12 +175,21 @@ systems with the bundled cores.
 ## X4 — PC Engine / TurboGrafx-16
 
 **SX4.1** As a player, I want to play HuCards and CD games.
-- [ ] `.pce` and `.sgx` through Beetle PCE (or Beetle PCE Fast where speed matters; decide by
+- [x] `.pce` and `.sgx` through Beetle PCE (or Beetle PCE Fast where speed matters; decide by
       measuring on the reference machine).
-- [ ] CD games need `syscard3.pce` in the BIOS folder. PC Engine CD discs have no reliable
+- [x] CD games need `syscard3.pce` in the BIOS folder. PC Engine CD discs have no reliable
       header, so they are the fallback when SX2.1 finds a data track no other check claims,
       and they appear in its chooser.
-- [ ] Two- and six-button pads, and the five-player multitap on retroZ's five players.
+- [x] Two- and six-button pads, and the five-player multitap on retroZ's five players.
+
+On an M1 Max, the median of three 1,800-frame headless runs was 1.61 ms of CPU time per
+HuCard frame in Beetle PCE, 0.26 ms in Beetle PCE Fast, and 2.77 ms per SuperGrafx frame
+in Beetle PCE. Beetle PCE supports both cartridge formats within the 16.7 ms frame
+budget and is the bundled default.
+
+The generated fixtures check SuperGrafx's distinct work RAM, CUE, CHD and single-track ISO
+loading, both pad modes across five ports, savestates and battery RAM. They use an original test
+boot ROM for CD tests. The Linux package pins Beetle PCE at `9a301c0`.
 
 ## X5 — More handhelds and classics
 
@@ -185,14 +197,20 @@ Small systems that mostly need a registry entry each, grouped so the shared work
 odd aspect ratios) is done once.
 
 **SX5.1** As a player, I want the small systems too.
-- [ ] Neo Geo Pocket and Color (`.ngp` `.ngc`, Beetle NeoPop).
-- [ ] WonderSwan and Color (`.ws` `.wsc`, Beetle Cygne). Games that are played sideways turn
+- [x] Neo Geo Pocket and Color (`.ngp` `.ngc`, Beetle NeoPop).
+- [x] WonderSwan and Color (`.ws` `.wsc`, Beetle Cygne). Games that are played sideways turn
       the picture and the controls together (SX1.1).
-- [ ] Virtual Boy (`.vb`, Beetle VB), with the core's red/black and anaglyph modes left in
+- [x] Virtual Boy (`.vb`, Beetle VB), with the core's red/black and anaglyph modes left in
       CORE OPTS.
-- [ ] Atari 2600 (`.a26`, Stella), Atari 7800 (`.a78`, ProSystem) and Atari Lynx (`.lnx`,
+- [x] Atari 2600 (`.a26`, Stella), Atari 7800 (`.a78`, ProSystem) and Atari Lynx (`.lnx`,
       Handy, which also rotates).
-- [ ] The handhelds here join `System::handheld()`.
+- [x] The handhelds here join `System::handheld()`.
+
+The generated fixtures exercise each core's RAM, savestates and rewind. WonderSwan and Virtual
+Boy battery saves are verified across reloads. WonderSwan starts in the orientation specified
+by the cartridge and uses the core's matching direction map. Handy rotates its picture and pad
+together and boots homebrew with its built-in boot behavior. Original Atari BIOS dumps are
+optional and were not used in the fixture tests.
 
 ## X6 — SNES add-ons
 
@@ -200,51 +218,66 @@ ZSNES ran Sufami Turbo and BS-X games, and the `.st` and `.bs` extensions are al
 registered. Snes9x and bsnes load them, and Super Game Boy games, as libretro subsystems.
 
 **SX6.1** As a player, I want to play Sufami Turbo, BS-X and Super Game Boy games.
-- [ ] Sufami Turbo: opening a `.st` game loads it with the Sufami Turbo BIOS (`STBIOS.bin`)
+- [x] Sufami Turbo: opening a `.st` game loads it with the Sufami Turbo BIOS (`STBIOS.bin`)
       through SX1.2. A second cartridge can be chosen from GAME → LOAD, as on the hardware.
-- [ ] BS-X: a `.bs` game loads with the BS-X BIOS when it needs one.
-- [ ] Super Game Boy: a `.gb` game can be opened in the SNES core with the SGB BIOS, for
+- [x] BS-X: a `.bs` game loads with the BS-X BIOS when it needs one.
+- [x] Super Game Boy: a `.gb` game can be opened in the SNES core with the SGB BIOS, for
       borders and SGB palettes. Offered as a per-game setting (Q4), off by default so `.gb`
       still boots instantly in Gambatte.
-- [ ] The three BIOS files are in CONFIG → BIOS. Saves for each cartridge go where that game's
+- [x] The three BIOS files are in CONFIG → BIOS. Saves for each cartridge go where that game's
       saves would go if it were loaded alone.
-- [ ] Check in `divergences.md` how ZSNES 1.51 presented each of these and match it.
+- [x] Check in `divergences.md` how ZSNES 1.51 presented each of these and match it.
+
+The Sufami fixture checks that both slots see their cartridges and that moving a game
+between slots keeps its own save. The Satellaview tests run a stand-alone cartridge and
+one that uses the boot ROM. The Super Game Boy fixture verifies the border option,
+forwards the Game Boy save path to bsnes and checks that NO SAVE SRAM preserves the
+file. The fixtures use original test programs and boot images.
 
 ## X7 — Network foundation and core downloads
 
-retroZ makes no network connections today. Three planned features need one (the cheat
-database download in SQ1.7, RetroAchievements in Q8, netplay in X14), and so does getting
-cores onto Windows and macOS without a 270 MB download. Build the client once.
+The HTTPS client is shared infrastructure for the cheat
+database download (SQ1.7), RetroAchievements (Q8), netplay (X14) and core downloads.
 
 **SX7.1** As a developer, I want one audited way to make HTTPS requests.
-- [ ] An HTTPS client in `platform/` using each OS's TLS (WinHTTP, NSURLSession) and libcurl
+- [x] An HTTPS client in `platform/` using each OS's TLS (WinHTTP, NSURLSession) and libcurl
       on Linux, so no TLS library is bundled. Requests run off the main thread and can be
       cancelled.
-- [ ] Nothing is fetched unless the player starts it. A single "ALLOW NETWORK ACCESS" setting,
+- [x] Nothing is fetched unless the player starts it. A single "ALLOW NETWORK ACCESS" setting,
       off by default, gates every caller; documented in `docs/config.md`.
-- [ ] Unit tests run against a local server; CI needs no outside network.
+- [x] Unit tests run against a local server; CI needs no outside network.
 
 **SX7.2** As a player, I want to install and update cores from inside retroZ.
-- [ ] CONFIG gets a CORES window in ZSNES's style: each system, the core found for it, its
+- [x] CONFIG gets a CORES window in ZSNES's style: each system, the core found for it, its
       version and license, and INSTALL or UPDATE.
-- [ ] Downloads come from the libretro buildbot, pinned by SHA-256 in a signed core list that
+- [x] Downloads come from the libretro buildbot, pinned by SHA-256 in a signed core list that
       ships with each retroZ release (an extension of `cores.lock.json` to Windows and macOS).
       A file whose hash doesn't match is deleted and never loaded.
-- [ ] The core's license is shown before a non-commercial or GPLv3 core is installed, and
+- [x] The core's license is shown before a non-commercial or GPLv3 core is installed, and
       saved beside it.
-- [ ] On macOS, downloaded cores need the `disable-library-validation` entitlement. This
+- [x] On macOS, downloaded cores need the `disable-library-validation` entitlement. This
       settles plan.md's open question 3; record the decision there.
-- [ ] Release builds can then ship small (no bundled cores) or full.
+- [x] Release builds can then ship small (no bundled cores) or full.
+
+The macOS and Linux loopback tests cover consent, certificate rejection, timeouts and
+cancellation. The signed-list tests reject a changed manifest, archive, library and license.
+The macOS build installed Gambatte from the signed list over real HTTPS. WinHTTP and
+Windows signature verification cross-compiled. Native Windows execution and the Windows
+ZIP build still need verification on Windows.
+
+Apple Silicon buildbot archives come from the rolling feed. A package accepts the exact
+archives it signed, so a changed nightly requires a newer retroZ package. The Windows and
+Linux x86-64 lists reference fixed stable archives.
 
 ## X8 — ARM Linux, Flatpak and Steam Deck
 
 **SX8.1** As a player with an ARM Linux machine, I want a download for it.
-- [ ] An aarch64 AppImage built in CI on an ARM runner, with an aarch64 entry in
+- [x] An aarch64 AppImage built in CI on an ARM runner, with an aarch64 entry in
       `cores.lock.json` (or cores built from pinned source, S8.1.2, where the buildbot has
       none).
 - [ ] Runs on Raspberry Pi 5 (OpenGL ES fallback if desktop GL 3.3 isn't there; decide after
       measuring) and on Asahi Linux.
-- [ ] N64 and DS dynarecs are checked on arm64.
+- [x] N64 and DS dynarecs are checked on arm64.
 
 **SX8.2** As a Steam Deck player, I want retroZ in Game Mode.
 - [ ] A Flatpak manifest (plan.md S8.4.1's stretch goal) with the cores as an extension, built
@@ -252,7 +285,26 @@ cores onto Windows and macOS without a 270 MB download. Build the client once.
 - [ ] Under gamescope: fullscreen at 1280×800 with integer scaling by default, the Steam
       overlay and on-screen keyboard work, and suspend and resume don't break audio.
 - [ ] With Q5 done, a first launch needs no keyboard or mouse from boot to a saved state.
-- [ ] A controller layout and artwork for adding retroZ as a non-Steam game.
+- [x] A controller layout and artwork for adding retroZ as a non-Steam game.
+
+Linux ARM64 uses hash-pinned source archives for every bundled core and their build
+dependencies. The native ARM64 tests ran 120 frames each through Mupen64Plus-Next's
+dynamic recompiler and a JIT-enabled melonDS DS build. The ARM AppImage job builds
+on Ubuntu 22.04 and runs an AppImage smoke test on an ARM runner. A local build in
+the same Ubuntu 22.04 ARM64 environment passed CTest, the bundled-core checks and
+the AppImage game and GUI smoke suite. The hosted job still needs its first run.
+
+The Flatpak workflow builds separate application and core bundles and checks that a
+ROM uses a core from the mounted extension. Game Mode was verified fullscreen with integer
+scaling at 1280×800 under Xvfb and Openbox. See the
+[Steam Deck layout and artwork](packaging/steam-deck/README.md) for the shortcut setup.
+A local native ARM64 Flatpak 1.18.6 build composed the AppStream metadata, exported
+and installed both bundles from the Freedesktop 25.08 SDK, and ran the original SNES
+fixture for 120 frames through the mounted Snes9x extension. The installed app also
+passed the 1280×800 Game Mode smoke test under Xvfb and Openbox. The hosted Flatpak job
+still needs its first run.
+Raspberry Pi 5 desktop GL availability, Asahi Linux, and the Steam overlay, keyboard and
+audio resume need device testing. The clean-profile Deck run also depends on Q5.
 
 ## X9 — Saturn and Dreamcast
 
@@ -260,134 +312,198 @@ Both are hardware-rendered or heavy cores, so this waits until PlayStation and N
 verified with real cores (M7).
 
 **SX9.1** As a player, I want to play Saturn games.
-- [ ] Beetle Saturn as the default (accurate, software-rendered, x86_64 only), with Kronos as
-      the alternative where it is too slow. Record measured speed in `docs/perf.md`.
-- [ ] Discs are recognized by `SEGA SEGASATURN` in the first sector (SX2.1).
-- [ ] BIOS files in the manifest; multi-disc games use the existing GAME → DISC window.
-- [ ] The 3D Control Pad's analog stick and triggers use retroZ's analog settings.
-- [ ] The internal backup RAM and the backup cartridge are kept per game.
+- [x] Beetle Saturn as the default, with Kronos as the OpenGL alternative on Linux and
+      Windows. See [the performance measurements](docs/perf.md).
+- [x] Discs are recognized by `SEGA SEGASATURN` in the first sector (SX2.1).
+- [x] BIOS files in the manifest; multi-disc games use the existing GAME → DISC window.
+- [x] The 3D Control Pad's analog stick and triggers use retroZ's analog settings.
+- [x] The internal backup RAM and the backup cartridge are kept per game.
 
 **SX9.2** As a player, I want to play Dreamcast games.
-- [ ] Flycast (GPL-2.0) through the existing OpenGL context; `.gdi`, `.cdi` and `.chd`,
+- [x] Flycast (GPL-2.0) through the existing OpenGL context; `.gdi`, `.cdi` and `.chd`,
       recognized by `SEGA SEGAKATANA`.
-- [ ] `dc_boot.bin` and `dc_flash.bin` are optional (Flycast has a replacement BIOS), shown
+- [x] `dc_boot.bin` and `dc_flash.bin` are optional (Flycast has a replacement BIOS), shown
       in CONFIG → BIOS like the DS files.
-- [ ] VMU saves per game; the VMU screen is left to the core's own on-screen display.
-- [ ] Analog triggers and rumble. Arcade boards (Naomi, Atomiswave) stay out; see X10.
-- [ ] States are large, as Dolphin's are; they use the compression planned in the Dolphin
+- [x] VMU saves per game; the VMU screen is left to the core's own on-screen display.
+- [x] Analog triggers and rumble. Arcade boards (Naomi, Atomiswave) stay out; see X10.
+- [x] States are large, as Dolphin's are; they use the compression planned in the Dolphin
       plan.
+
+The X9 prerequisite was checked with original PlayStation and Nintendo 64 programs in
+SwanStation and Mupen64Plus-Next on Linux ARM64 with OpenGL. Beetle Saturn and Kronos
+ran the original two-disc playlist on Linux, and the macOS Beetle test swapped discs and
+verified both backup files. Both Saturn cores build on ARM64. Flycast booted the original
+GDI on Linux x86-64 and ARM64, and also booted its CHD conversion through the ARM64 app.
+The ARM64 app wrote a per-game VMU, saved a compressed state, and loaded it on the next
+launch. Real `.cdi` media, physical controller rumble and native Windows runs remain to
+be checked.
 
 ## X10 — Arcade
 
 **SX10.1** As a player, I want to play arcade games.
-- [ ] FinalBurn Neo as the core. Arcade games are `.zip` romsets named by the core, so they
+- [x] FinalBurn Neo as the core. Arcade games are `.zip` romsets named by the core, so they
       can't be sniffed: a `.zip` is an arcade game when it holds no file another system
       claims and its name is in the core's game list (a text list generated from the pinned
       core at build time).
-- [ ] The zip goes to the core unopened, as it already does for cores that take archives.
-- [ ] A missing parent set or BIOS set (`neogeo.zip`) is reported by name from the core's log
+- [x] The zip goes to the core unopened, as it already does for cores that take archives.
+- [x] A missing parent set or BIOS set (`neogeo.zip`) is reported by name from the core's log
       message instead of a bare "COULD NOT LOAD".
-- [ ] Vertical games turn the picture (SX1.1), with a setting to turn the window instead for
-      a rotated monitor.
-- [ ] Scanline filters and CRT presets run down the picture in vertical games, as on the
+- [x] Vertical games turn the picture (SX1.1), with a setting to open them in a portrait
+      window.
+- [x] Scanline filters and CRT presets run down the picture in vertical games, as on the
       cabinet's turned monitor, which means turning the picture after the filters.
-- [ ] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
-- [ ] FBNeo's license is non-commercial; treat it as Snes9x's is.
-- [ ] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
+- [x] Service and test buttons, coin and start are bindable; DIP switches appear in CORE OPTS.
+- [x] FBNeo's license is non-commercial; treat it as Snes9x's is.
+- [x] MAME is out of scope: its romsets change with every version, which doesn't fit "open a
       file and play".
+
+Verified with original placeholder ZIPs on macOS and native Linux ARM64. FinalBurn Neo reported `puckman.zip`
+as the missing parent and `neogeo.zip` as the missing BIOS. The OpenGL test checks
+the scanline output at every rotation. The pinned ARM64 core built successfully and
+the DAT generated 8,034 arcade names. A complete player-owned set for gameplay,
+DIP and service button testing, and a physical portrait display remain to be checked.
 
 ## X11 — Movies and recording
 
-ZSNES recorded input movies (`.zmv`) and dumped video. MISC → MOVIE OPT is in the menu and
-says it "isn't available yet" (`docs/zsnes-reference/divergences.md`).
+ZSNES recorded input movies (`.zmv`) and dumped video. retroZ implements both through
+**MISC → MOVIE OPT**.
 
 **SX11.1** As a player, I want to record my play and watch it back.
-- [ ] MOVIE OPT opens ZSNES's movie window: RECORD, PLAY, STOP, the slot letters and the
+- [x] MOVIE OPT opens ZSNES's movie window: RECORD, PLAY, STOP, the slot numbers and the
       "start from" choices (power-on, reset, now). Golden image against ZSNES's.
-- [ ] A movie stores the core's name and version, the game's checksum, the starting state
+- [x] A movie stores the core's name and version, the game's checksum, the starting state
       and each frame's input for every player. Playback refuses a different game and warns
       on a different core version.
-- [ ] retroZ uses its own container. Reading real `.zmv` files is not a goal: they depend on
+- [x] retroZ uses its own container. Reading real `.zmv` files is not a goal: they depend on
       ZSNES's own emulation timing.
-- [ ] Playback is deterministic on the 2D cores: a test records 600 frames in `testcore` and
-      in each bundled 2D core, replays them, and compares the final frame hash.
-- [ ] ZSNES's movie hotkeys and messages, with the wording taken from its source.
-- [ ] The MOVIE OPT row leaves `divergences.md`.
+- [x] The 600-frame test records and replays `testcore` and 22 original game fixtures
+      across 15 bundled cores, and compares final frame hashes.
+- [x] ZSNES's chapter hotkeys and movie messages use the wording from its source.
+- [x] The MOVIE OPT placeholder leaves `divergences.md`.
 
 **SX11.2** As a player, I want a video file of my play.
-- [ ] DUMP in the movie window writes the game's native frames and audio to a file, from live
+- [x] DUMP in the movie window writes the game's native frames and audio to a file, from live
       play or from a movie, at exact speed even when the machine is slower.
-- [ ] Format: decide between a lossless AVI retroZ writes itself (no dependency) and piping
-      to an `ffmpeg` the player has installed. Don't bundle codecs.
-- [ ] The dump can include the video filter or shader preset, or not.
+- [x] retroZ writes lossless AVI with its existing PNG encoder and stereo PCM audio.
+- [x] The dump can include the video filter or shader preset.
+
+The test core also verifies replayed controller values, audio samples and chapter seeks.
+The macOS and native Linux ARM64 tests passed with all 22 game fixtures. A 600-frame AVI checked with `ffprobe`
+contained 600 lossless 256×224 frames at 60 Hz and 320,400 stereo samples at 32,040 Hz,
+for 10 seconds. FinalBurn Neo movie playback still needs a complete player-owned set.
 
 ## X12 — More launched emulators
 
-Eden runs outside retroZ: `src/platform/Eden.cpp` finds it, hands the file over and waits.
+Eden runs outside retroZ through `src/platform/ExternalLauncher.cpp`.
 Other systems have no usable libretro core but a good standalone emulator, and can use the
 same seam.
 
 **SX12.1** As a developer, I want the Eden launcher to be a general one.
-- [ ] `platform/Eden` becomes a table-driven external launcher: for each emulator, how to
+- [x] `platform/Eden` becomes a table-driven external launcher: for each emulator, how to
       find it, its arguments, its file types and its install message. Eden's tests keep
       passing against the new code with the fake executable.
 
 **SX12.2** As a player, I want PlayStation 2 and 3DS games to open from LOAD GAME.
-- [ ] PCSX2 for PlayStation 2 discs (recognized through SX2.1) and Azahar for 3DS (`.3ds`
-      `.cci` `.cxi`). Before building either, check whether a maintained libretro core
-      exists at the time; in-window play is better than a launcher when it's available.
-- [ ] Each is found if installed (PATH, Flatpak, the usual app folders); retroZ installs
+- [x] PS2 discs are recognized by `BOOT2` in `SYSTEM.CNF`, including when the config is beyond
+      the initial header read. Prefer an installed, loadable LRPS2 or ARMSX2 core, with
+      PCSX2 as the fallback. Prefer the maintained Azahar core for 3DS, with standalone
+      Azahar as the fallback. [LRPS2](https://docs.libretro.com/library/lrps2/) ·
+      [ARMSX2](https://docs.libretro.com/library/armsx2/) · [Azahar](https://docs.libretro.com/library/azahar/)
+- [x] Each is found if installed (PATH, Flatpak, the usual app folders); retroZ installs
       nothing and touches none of their data.
-- [ ] retroZ's game keeps its state while the other emulator runs, as with Eden.
+- [x] retroZ's game keeps its state while the other emulator runs, as with Eden.
 
 **SX12.3** As a player on Windows, I want Switch games to launch too.
-- [ ] `tools/install-eden.py` and the launcher work on Windows (plan-eden.md lists this as a
-      future decision), with the smoke test's homebrew NRO.
+- [x] `tools/install-eden.py` installs the pinned Windows x64 release. RetroZ
+      finds the default install or uses a configured path and boots the
+      smoke test's homebrew NRO.
+      [Windows qualification](backlog-windows.md#windows-eden-qualification)
+
+Azahar 2127.1.1 ran the original `loop.3dsx` for 120 frames through Vulkan on Apple Silicon.
+The macOS fake-emulator tests checked argument passing, pause, resume and process lifetime
+for all three standalone emulators. The published macOS ARMSX2 nightly links to libraries
+at build-machine paths, so the launcher skips that unloadable build. Booting a PS2 game in
+LRPS2 or ARMSX2 still needs a usable core build and a player-provided BIOS. The Eden 0.2.1
+ZIP's checksum, executable and licenses were verified.
 
 ## X13 — Vulkan rendering
 
 plan.md §6 and risk 1 (macOS dropping OpenGL) both point here, and the Dolphin plan has the
 first stories for `RETRO_HW_CONTEXT_VULKAN`. This epic is what remains after Dolphin's.
 
+Windows x64 can share Vulkan core frames with its OpenGL frontend through Direct3D 11.
+[Windows Vulkan qualification](backlog-windows.md#windows-vulkan-qualification)
+
 **SX13.1** As a player, I want accurate N64 graphics and a future-proof macOS build.
-- [ ] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on
+- [x] retroZ's own presenter, filters and GUI compositing can run on Vulkan (MoltenVK on
       macOS), chosen at startup, with OpenGL kept as the fallback.
-- [ ] ParaLLEl-RDP for the N64 in Mupen64Plus-Next, offered as a CORE OPTS choice.
-- [ ] librashader's Vulkan runtime for shader presets, so `.slangp` presets work on both.
-- [ ] The golden images and the Mesa GL tests gain a Vulkan run on lavapipe in CI.
-- [ ] `docs/hw-render.md` describes both paths.
+- [x] ParaLLEl-RDP for the N64 in Mupen64Plus-Next, offered as a CORE OPTS choice.
+- [x] librashader's Vulkan runtime for shader presets, so `.slangp` presets work on both.
+- [x] The golden images and the Mesa GL tests gain a Vulkan run on lavapipe in CI.
+- [x] `docs/hw-render.md` describes both paths.
+
+Apple Silicon passed 17 CTest tests with MoltenVK and the pinned OpenGL/Vulkan
+librashader runtime. Native Linux ARM64 passed the OpenGL and Vulkan suites on Mesa
+llvmpipe/lavapipe, including the existing GUI and library golden images. Both platforms
+ran the original N64 program for 120 frames through ParaLLEl-RDP and produced
+`d57113ba479e9a5f`. The Linux run used the ARM64 core built from the pinned source.
+When MoltenVK was unavailable, the macOS app switched to OpenGL and completed a
+15-frame window smoke test. Native Windows Vulkan and physical GPU performance
+still need device testing.
 
 ## X14 — Netplay
 
-Lifts the netplay non-goal. NETPLAY → INTERNET is in the menu and greyed out, as it was in
-ZSNES 1.51's SDL builds; earlier versions had a working window to model this on.
+Lifts the netplay non-goal. NETPLAY → INTERNET opens the connection window from the
+classic menus.
 
 **SX14.1** As a developer, I want to know which netplay design fits before building it.
-- [ ] A spike compares speaking RetroArch's netplay protocol (so retroZ players can join
+- [x] A spike compares speaking RetroArch's netplay protocol (so retroZ players can join
       RetroArch hosts) with a small rollback protocol of retroZ's own. Record the result here.
 - [ ] Measure savestate size and save/load time for each bundled 2D core: rollback needs
       states well under a frame's time. Cores that fail get "NETPLAY ISN'T AVAILABLE FOR
       THIS CORE."
 
 **SX14.2** As a player, I want to play a two-player game with a friend online.
-- [ ] The INTERNET window in ZSNES's style: HOST, JOIN, an address field and a status line.
+- [x] The INTERNET window in ZSNES's style: HOST, JOIN, an address field and a status line.
       Direct connections first; a relay or lobby is a later story.
-- [ ] Both sides must have the same game (checksum) and core version; a mismatch says which.
-- [ ] Input delay is adjustable; rollback hides the rest. Savestate loading, rewind, cheats
+- [x] Both sides must have the same game (checksum) and core version; a mismatch says which.
+- [x] Input delay is adjustable; rollback hides the rest. Savestate loading, rewind, cheats
       and slow motion are off during a session, with messages.
-- [ ] A loopback test in CI runs two sessions of `testcore` for 600 frames with injected
+- [x] A loopback test in CI runs two sessions of `testcore` for 600 frames with injected
       latency and loss, and compares their frame hashes.
+
+[Netplay design and state timings](docs/netplay.md) records the choice of a direct UDP
+protocol and the 22 measured fixtures. The FinalBurn Neo measurement still requires a
+complete player-owned set. macOS and native ARM64 Linux each ran two sessions for
+600 frames with packet loss and variable delay and matched the reference frame hash
+`fe160c702036aea5`. The menu controls also passed a GUI test. Neither side advanced
+when the game checksums differed. A
+two-machine Internet session and native Windows networking still need field testing.
 
 ## X15 — Distribution channels
 
-Once M8 produces signed builds for all three OSes, put them where players look.
-
 **SX15.1** As a player, I want to install retroZ the way I install everything else.
-- [ ] Flathub (from X8's manifest), an AUR package, a Homebrew cask and a winget manifest,
-      each updated by the release workflow from the tag's checksums.
-- [ ] `docs/packaging.md` lists who maintains each and how a release reaches it.
-- [ ] plan.md §8's open licensing question (GPLv3 cores beside GPL-2.0-only ZSNES code) is
-      settled before any of these ships bundled cores.
+- [x] The tagged release workflow generates Flathub, AUR, Homebrew and winget submissions
+      from verified release assets and produces a signed checksum list.
+- [x] [Packaging](docs/packaging.md#distribution-channels) records each maintenance handoff
+      and the signing configuration for the first tagged release.
+- [ ] Configure the release signing credentials and publish a signed tag. Set up the
+      maintainers' accounts and submit the generated manifests to the four registries.
+- [ ] Review GPLv3 and other core redistribution terms before any future bundled-core
+      submission. The tagged and registry packages are core-free under plan.md §8.
+
+The generated core-free Flatpak built from the source archive, installed on ARM64
+and opened the GUI for 60 frames. Arch's `makepkg` generated `.SRCINFO`, verified
+the source checksum, built the x86-64 package and ran its installed executable.
+The ARM64 AppImage passed its GUI smoke test. The x86-64 AppImage's extracted payload
+passed the same GUI check under translation. The locally signed Mac archive passed
+its GUI smoke test and the Homebrew cask passed Ruby syntax checks.
+
+A disposable OpenPGP key signed and verified the checksum list. The generator
+rejected a tampered checksum before writing any submissions. All three winget
+documents passed Microsoft's schemas using a placeholder Windows ZIP. Native
+Windows installation, production signing, notarization and registry acceptance
+depend on the release owner and registry maintainers.
 
 ---
 
@@ -398,7 +514,6 @@ new information.
 
 | Idea | Why not |
 | --- | --- |
-| A game library with box art and scraping | ZSNES had a file loader, and "no library scan" is a goal (plan.md §1.1). Q7 adds favourites and play time to the loader instead. |
 | Cloud save sync | Needs accounts and a service to run. Saves are plain files in one folder, which any sync tool handles. |
 | Mobile, console and web ports | The GUI is built around a mouse pointer and a keyboard, and the cores' JITs aren't allowed on iOS. |
 | MAME | See X10: romsets tied to core versions. |

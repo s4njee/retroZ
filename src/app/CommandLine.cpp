@@ -54,6 +54,16 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
             opt.verbose = true;
         } else if (arg == "--headless") {
             opt.headless = true;
+        } else if (arg == "--game-mode") {
+            opt.gameMode = true;
+        } else if (arg == "--renderer") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            if (*value != "vulkan" && *value != "opengl") {
+                result.error = "--renderer expects vulkan or opengl";
+                return result;
+            }
+            opt.vulkanPresenter = *value == "vulkan";
         } else if (arg == "--hash") {
             opt.printHash = true;
         } else if (arg == "--frames") {
@@ -69,6 +79,14 @@ ParseResult parseCommandLine(std::span<const std::string_view> args) {
             const auto value = takeValue(i, arg);
             if (!value) return result;
             opt.corePath = platform::pathFromUtf8(*value);
+        } else if (arg == "--data-dir") {
+            const auto value = takeValue(i, arg);
+            if (!value) return result;
+            if (value->empty()) {
+                result.error = "--data-dir needs a non-empty path";
+                return result;
+            }
+            opt.dataDir = platform::pathFromUtf8(*value);
         } else if (arg == "--save-dir") {
             const auto value = takeValue(i, arg);
             if (!value) return result;
@@ -100,9 +118,12 @@ std::string usageText(std::string_view programName) {
         "      --version         Show the version and exit\n"
         "  -v, --verbose         Enable debug logging\n"
         "      --core NAME|PATH  Use this libretro core instead of choosing one\n"
+        "      --data-dir DIR    Store settings and user data in DIR\n"
         "      --save-dir DIR    Store battery saves in DIR\n"
         "      --frames N        Run N frames, then exit\n"
         "      --headless        Run without a window or sound (needs a ROM and --frames)\n"
+        "      --game-mode       Start fullscreen with integer scaling (for Steam Game Mode)\n"
+        "      --renderer NAME   Select the vulkan or opengl display backend\n"
         "      --hash            Print hashes of the last frame and the audio on exit\n"
         "  --                    Treat every following argument as a file\n",
         programName);

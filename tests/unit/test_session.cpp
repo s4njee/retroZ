@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -384,6 +385,83 @@ TEST_CASE("a subsystem runs two files, each with a save of its own") {
     save = retroz::file::readAll(addonSave);
     REQUIRE(save);
     CHECK((*save)[0] == 5);
+}
+
+TEST_CASE("a game whose save can't be read doesn't start, and the save is kept") {
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const auto gameSave = fx.dir / "saves" / "Sample Game.srm";
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session s(fx.dirs());
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    for (int i = 0; i < 3; ++i) s.runFrame();
+    s.unload();
+    REQUIRE(sramFrameCounter(gameSave) == 3);
+
+    // A folder in the save's place can't be read as a file, whoever runs the test.
+    const auto aside = fx.dir / "aside.srm";
+    std::filesystem::rename(gameSave, aside);
+    std::filesystem::create_directory(gameSave);
+    const auto error = s.load(kTestCore, fx.rom);
+    CHECK(error.find("Sample Game.srm") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+
+    // Once it can be read, the game carries on from it.
+    std::filesystem::remove(gameSave);
+    std::filesystem::rename(aside, gameSave);
+    REQUIRE(s.load(kTestCore, fx.rom).empty());
+    s.runFrame();
+    s.unload();
+    CHECK(sramFrameCounter(gameSave) == 4);
+
+    // The same goes for each save of a subsystem.
+    std::filesystem::create_directory(addonSave);
+    CHECK(s.loadSubsystem(kTestCore, "pair", files).find("Extra.sav") != std::string::npos);
+    CHECK_FALSE(s.loaded());
+    CHECK(sramFrameCounter(gameSave) == 4);
+}
+
+TEST_CASE("a background battery save preserves its snapshot and leaves newer data dirty") {
+    using namespace std::chrono_literals;
+    Fixture fx;
+    const auto addon = fx.dir / "Extra.rzadd";
+    REQUIRE(retroz::file::writeAtomic(addon, bytes("Add")).empty());
+    const std::filesystem::path files[] = {fx.rom, addon};
+    emu::Session session(fx.dirs());
+    REQUIRE(session.loadSubsystem(kTestCore, "pair", files).empty());
+    session.runFrame();
+    REQUIRE(session.requestSramSave().empty());
+    REQUIRE(session.sramSavePending());
+    session.runFrame();
+    REQUIRE(session.requestSramSave().empty()); // the first write still owns the queue
+
+    const auto wait = [&] {
+        std::optional<std::string> result;
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (!(result = session.pollSramSave()) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(1ms);
+        return result;
+    };
+    const auto first = wait();
+    REQUIRE(first);
+    CHECK(first->empty());
+    CHECK(sramFrameCounter(session.sramFile()) == 1);
+    const auto addonSave = fx.dir / "saves" / "Extra.sav";
+    auto save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->front() == 1);
+
+    REQUIRE(session.requestSramSave().empty());
+    const auto second = wait();
+    REQUIRE(second);
+    CHECK(second->empty());
+    CHECK(sramFrameCounter(session.sramFile()) == 2);
+    save = retroz::file::readAll(addonSave);
+    REQUIRE(save);
+    CHECK(save->front() == 2);
+    CHECK(session.unload().empty());
 }
 
 TEST_CASE("a subsystem's optional file can be left out, and mistakes are explained") {

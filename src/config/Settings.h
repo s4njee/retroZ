@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -200,6 +201,10 @@ enum class Hotkey : std::uint8_t {
     DiscPrevious,
     // MISC KEYS (retroZ): the whole keyboard goes to the core.
     GameFocus,
+    // MOVIE OPT (ZSNES cfg.psr: KeyInsrtChap, KeyPrevChap, KeyNextChap).
+    ChapterInsert,
+    ChapterPrevious,
+    ChapterNext,
     Count
 };
 inline constexpr std::size_t kHotkeyCount = static_cast<std::size_t>(Hotkey::Count);
@@ -247,8 +252,8 @@ struct Settings {
         bool win32SystemColors = false; // Windows only: the system's colors and dialog font
         // GUIwinposx/y when saveWindowPositions, by window number (gui::WindowId, 1..22;
         // 0,0 = never moved).
-        std::array<int, 26> windowX{};
-        std::array<int, 26> windowY{};
+        std::array<int, 27> windowX{};
+        std::array<int, 27> windowY{};
     } gui;
 
     struct Load {
@@ -265,7 +270,8 @@ struct Settings {
     } recent;
 
     struct Options {
-        bool pauseInBackground = false;   // PauseFocusChange
+        bool pauseInBackground = false; // PauseFocusChange
+        bool allowNetworkAccess = false;
         bool disableScreenSaver = true;   // DisableScreenSaver
         int screenshotFormat = 1;         // ScreenShotFormat: 0 = BMP, 1 = PNG
         bool autoPatch = true;            // AutoPatch (IPS/UPS/BPS)
@@ -287,6 +293,8 @@ struct Settings {
         bool adaptiveSync = true;   // use SDL's adaptive swap interval in fullscreen when supported
         bool keep43 = true;         // Keep4_3Ratio
         bool integerScale = false;
+        bool arcadePortraitWindow = false;
+        bool vulkanPresenter = false;
         video::FilterOptions effects;
         std::string shaderPreset; // UTF-8 path to the global .slangp selection
         bool bilinear = false;    // BilinearFilter
@@ -308,6 +316,8 @@ struct Settings {
         std::string bios;        // the libretro system directory (empty = <data dir>/system)
         std::string cores;       // extra core directory, searched first (empty = none)
         std::string eden;        // absolute Eden executable or macOS bundle (empty = search)
+        std::string pcsx2;       // absolute PCSX2 executable or macOS bundle (empty = search)
+        std::string azahar;      // absolute Azahar executable or macOS bundle (empty = search)
         std::string skyscraper;  // absolute path of the Skyscraper program (empty = search)
     } paths;
 
@@ -359,6 +369,7 @@ struct Settings {
     // The system the player chose for a disc image that didn't show which one it is for: the
     // file's full path (UTF-8), and the system's key.
     std::map<std::string, std::string> discSystems;
+    std::set<std::string> superGameBoyGames; // absolute paths of games that use bsnes
 
     // Core options the user changed, per core (by the name the core reports).
     std::map<std::string, std::map<std::string, std::string>> coreOptions;
@@ -387,7 +398,8 @@ Ini toIni(const Settings& settings);
 // retroz.cfg: loads and saves `Settings`, layered as global, then per system, then per game.
 class ConfigFile {
 public:
-    explicit ConfigFile(std::filesystem::path path) : path_(std::move(path)) {}
+    explicit ConfigFile(std::filesystem::path path, std::filesystem::path portableRoot = {})
+        : path_(std::move(path)), portableRoot_(std::move(portableRoot)) {}
 
     // Reads the file (if it exists) into `settings`. Warnings go to the log.
     void load(Settings& settings) const;
@@ -403,6 +415,7 @@ public:
 
 private:
     std::filesystem::path path_;
+    std::filesystem::path portableRoot_;
 };
 
 } // namespace retroz::config

@@ -1,6 +1,5 @@
 """Windowless CLI coverage for Switch dispatch and explicit libretro overrides."""
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -10,12 +9,11 @@ from tempfile import TemporaryDirectory
 def main(retroz, core):
     with TemporaryDirectory() as scratch:
         root = Path(scratch)
-        env = dict(os.environ, XDG_DATA_HOME=str(root / "data"), CFFIXED_USER_HOME=str(root))
         game = root / "Switch game.NRO"
         game.write_bytes(b"Test ROM")
 
         def run(*args):
-            return subprocess.run([retroz, *args, str(game)], env=env, text=True,
+            return subprocess.run([retroz, "--data-dir", str(root / "data"), *args, str(game)], text=True,
                                   capture_output=True, timeout=15)
 
         for flags in (["--headless", "--frames", "1"], ["--frames", "1"], ["--hash"]):

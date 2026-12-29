@@ -11,9 +11,9 @@
 #include "util/Log.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdlib>
 #include <random>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -25,8 +25,13 @@ using widgets::hitsRadio;
 using widgets::inArea;
 
 constexpr int kVisibleRows = 15; // visible list rows
-constexpr int kListTop = 27;     // first row of the lists
-constexpr int kRowHeight = 7;    // pixels per row
+bool isGameBoy(const fs::path& path) {
+    const auto ext = file::extensionLower(path);
+    return ext == "gb" || ext == "gbc" || ext == "cgb";
+}
+
+constexpr int kListTop = 27;  // first row of the lists
+constexpr int kRowHeight = 7; // pixels per row
 
 // Sniffing reads up to 66 KB of a file, so the list only sniffs the generic extensions dumps
 // often have; with any other name, a folder of large non-ROM files would stall the window.
@@ -49,6 +54,27 @@ std::string withSlash(const fs::path& dir) {
 
 std::size_t at(int i) { return static_cast<std::size_t>(i); }
 
+ListOptions listOptions(Gui& gui) {
+    const auto& load = gui.settings().load;
+    return {.showAllExtensions = load.showAllExtensions,
+            .headerNames = load.nameType == 1,
+            .isGame = isGameFile,
+            .volumes = gui.host().volumeRoots()};
+}
+
+DirListing readListing(fs::path dir, const ListOptions& options, bool fallBackToHome,
+                       const library::FileProgress& progress) {
+    std::error_code ec;
+    if (dir.empty() || (fallBackToHome && !fs::is_directory(dir, ec))) {
+        dir = platform::homeDir();
+        if (dir.empty()) dir = fs::current_path(ec);
+    }
+    if (progress.cancel) return {};
+    dir = fs::absolute(dir, ec).lexically_normal();
+    if (dir.has_relative_path() && !dir.has_filename()) dir = dir.parent_path();
+    return listDirectory(dir, options, &progress.cancel);
+}
+
 } // namespace
 
 void LoadScreen::opened(Gui& gui) {
@@ -57,36 +83,72 @@ void LoadScreen::opened(Gui& gui) {
     refresh(gui);
 }
 
-void LoadScreen::refresh(Gui& gui) {
-    auto& load = gui.settings().load;
-    fs::path dir = platform::pathFromUtf8(load.dir);
-    std::error_code ec;
-    if (dir.empty() || !fs::is_directory(dir, ec)) {
-        dir = platform::homeDir();
-        if (dir.empty()) dir = fs::current_path(ec);
-    }
-    dir = fs::absolute(dir, ec).lexically_normal();
-    if (dir.has_relative_path() && !dir.has_filename()) dir = dir.parent_path(); // drop the slash
-    load.dir = platform::pathToUtf8(dir);
+void LoadScreen::closed(Gui&) { browse_.cancel(); }
 
-    ListOptions options;
-    options.showAllExtensions = load.showAllExtensions;
-    options.headerNames = load.nameType == 1;
-    options.isGame = isGameFile;
-    options.volumes = gui.host().volumeRoots();
-    const auto start = std::chrono::steady_clock::now();
-    list_ = listDirectory(dir, options);
-    log::debug("Listed {} files and {} directories in {} ({:.1f} ms)", list_.names.size(),
-               list_.dirs.size(), load.dir,
-               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-                   .count());
-    view_ = cursor_ = dirView_ = dirCursor_ = 0;
+void LoadScreen::tick(Gui& gui) {
+    const bool wasReading = browse_.running();
+    if (auto result = browse_.poll()) {
+        applyBrowse(gui, std::move(*result));
+    } else if (wasReading && !browse_.running()) {
+        gui.showMessage("COULD NOT CHECK THE PATH.");
+    }
+}
+
+void LoadScreen::browse(Gui& gui, library::FileWork<BrowseResult>::Work work) {
+    if (gui.host().browseFilesInBackground()) {
+        browse_.start(std::move(work));
+    } else {
+        library::FileProgress progress;
+        applyBrowse(gui, work(progress));
+    }
+}
+
+void LoadScreen::applyBrowse(Gui& gui, BrowseResult result) {
+    if (auto* listing = std::get_if<DirListing>(&result)) {
+        list_ = std::move(*listing);
+        const auto dir = platform::pathToUtf8(list_.dir);
+        gui.settings().load.dir = dir;
+        view_ = cursor_ = dirView_ = dirCursor_ = 0;
+        lastClickEntry_ = -1;
+        if (list_.unavailable) {
+            dirPane_ = false;
+            log::warn("Could not list folder: {}", dir);
+        } else {
+            log::debug("Listed {} files and {} directories in {}", list_.names.size(),
+                       list_.dirs.size(), dir);
+        }
+    } else if (const auto* game = std::get_if<TypedFile>(&result)) {
+        if (game->remember) {
+            gui.host().requestGame(game->path, [&gui, path = game->path] {
+                gui.rememberGame(path);
+                gui.closeWindow(WindowId::Load);
+            });
+        } else {
+            gui.host().requestGame(game->path);
+        }
+    } else {
+        chooseEntry(gui);
+    }
+}
+
+void LoadScreen::refresh(Gui& gui) {
+    refresh(gui, platform::pathFromUtf8(gui.settings().load.dir));
+}
+
+void LoadScreen::refresh(Gui& gui, fs::path dir) {
+    const bool fallBackToHome = !gui.host().browseFilesInBackground();
+    browse(gui,
+           [dir = std::move(dir), options = listOptions(gui),
+            fallBackToHome](library::FileProgress& progress) -> BrowseResult {
+               return readListing(dir, options, fallBackToHome, progress);
+           });
 }
 
 // --- Drawing ----------------------------------------------------------------------------------
 
 void LoadScreen::draw(Gui& gui, Painter& p) {
     const auto& load = gui.settings().load;
+    const bool busy = browse_.running();
     if (!gui.holding()) arrowHeld_ = 0;
 
     p.text(21, 166, "LONG FILENAME");
@@ -96,10 +158,14 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
     p.text(146, 172, "FORCE");
 
     // The current directory, its last 39 characters if longer.
-    p.text(6, 138, withSlash(list_.dir), Ink::Label, {.maxChars = 39, .keepEnd = true});
+    const auto dir = list_.dir.empty() ? platform::pathFromUtf8(load.dir) : list_.dir;
+    p.text(6, 138, withSlash(dir), Ink::Label, {.maxChars = 39, .keepEnd = true});
 
+    const auto selected = selectedFile();
+    const bool gameBoy = isGameBoy(selected);
+    const bool cartB = gui.host().canLinkSufami() && file::extensionLower(selected) == "st";
     // The highlighted entry's full name under the lists.
-    {
+    if (!busy) {
         std::string name;
         if (dirPane_) {
             if (dirCursor_ >= 0 && dirCursor_ < static_cast<int>(list_.dirs.size())) {
@@ -108,9 +174,14 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
         } else if (cursor_ >= 0 && cursor_ < static_cast<int>(list_.shown.size())) {
             name = list_.shown[at(cursor_)];
         }
-        p.text(6, 158, name, Ink::Label, {.maxChars = 39});
+        p.text(6, 158, name, Ink::Label, {.maxChars = gameBoy || cartB ? 21 : 39});
     }
 
+    if (gameBoy) {
+        p.checkbox(136, 155, gui.host().superGameBoy(selected), "SUPER GAME BOY");
+    } else if (cartB) {
+        p.button(168, 154, 228, 164, "CART B", gui.pressedButton() == 2);
+    }
     p.button(186, 165, 228, 176, "LOAD", gui.pressedButton() == 1, ButtonTone::LoadQuirk);
 
     // The three boxes.
@@ -119,9 +190,9 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
     p.sunkenBox(5, 145, 228, 152);
 
     // The cursor bar.
-    if (dirPane_) {
+    if (!busy && dirPane_) {
         p.cursorBar(160, 228, (dirCursor_ - dirView_) * kRowHeight + kListTop, 7);
-    } else {
+    } else if (!busy && !list_.unavailable) {
         p.cursorBar(5, 144, (cursor_ - view_) * kRowHeight + kListTop, 7);
     }
 
@@ -129,15 +200,22 @@ void LoadScreen::draw(Gui& gui, Painter& p) {
     std::string typed = typed_;
     if ((gui.flash() & 8) == 0) typed += '_';
 
-    if (list_.names.empty()) dirPane_ = true;
+    if (!busy && list_.names.empty() && !list_.unavailable) dirPane_ = true;
 
-    for (int row = 0; row < kVisibleRows; ++row) {
+    if (busy) {
+        p.text(8, 34, "CHECKING PATH...", Ink::Label);
+        p.text(8, 45, "ESC CLOSES", Ink::Label);
+    } else if (list_.unavailable) {
+        p.text(8, 34, "FOLDER UNAVAILABLE", Ink::Label);
+        p.text(8, 45, "ENTER RETRIES", Ink::Label);
+    }
+    for (int row = 0; !busy && row < kVisibleRows; ++row) {
         const int i = view_ + row;
         if (i < 0 || i >= static_cast<int>(list_.shown.size())) break;
         const std::string& name = list_.shown[at(i)];
         p.text(8, 29 + row * kRowHeight, name, Ink::Value, {.maxChars = 23});
     }
-    for (int row = 0; row < kVisibleRows; ++row) {
+    for (int row = 0; !busy && row < kVisibleRows; ++row) {
         const int i = dirView_ + row;
         if (i < 0 || i >= static_cast<int>(list_.dirs.size())) break;
         const std::string& name = list_.dirs[at(i)].label;
@@ -317,6 +395,7 @@ bool LoadScreen::listPress(Gui& gui, int x, int y, int x1, int x2, Pane pane, bo
 }
 
 void LoadScreen::click(Gui& gui, int x, int y) {
+    if (browse_.running()) return;
     if (slideBarPress(gui, x, y, 146, files(), fileBar_)) return;
     if (slideBarPress(gui, x, y, 230, dirs(), dirBar_)) return;
     gui.scrollTimer1() = 0;
@@ -331,6 +410,16 @@ void LoadScreen::click(Gui& gui, int x, int y) {
     }
     if (listPress(gui, x, y, 5, 144, files(), false)) return;
     if (listPress(gui, x, y, 160, 228, dirs(), true)) return;
+    const auto selected = selectedFile();
+    if (isGameBoy(selected) && hitsCheckbox(x, y, 136, 155)) {
+        gui.host().toggleSuperGameBoy(selected);
+        return;
+    }
+    if (gui.host().canLinkSufami() && file::extensionLower(selected) == "st" &&
+        inArea(x, y, 168, 154, 228, 164)) {
+        gui.holdButton(168, 154, 228, 164, 2);
+        return;
+    }
     if (inArea(x, y, 186, 165, 228, 176)) gui.holdButton(186, 165, 228, 176, 1);
     if (hitsRadio(x, y, 9, 163)) {
         load.nameType = 0;
@@ -347,6 +436,7 @@ void LoadScreen::click(Gui& gui, int x, int y) {
 }
 
 void LoadScreen::drag(Gui& gui, int x, int y) {
+    if (browse_.running()) return;
     // DisplayGUIConfirmClick2, which falls through into the press handler.
     if (list_.names.size() > 1) {
         if (slideBarDrag(gui, x, y, 146, files(), false, 1)) return;
@@ -360,22 +450,27 @@ void LoadScreen::drag(Gui& gui, int x, int y) {
 }
 
 void LoadScreen::buttonReleased(Gui& gui, int id) {
-    if (id == 1) chooseEntry(gui);
+    if (id == 1 && !browse_.running()) chooseEntry(gui);
+    if (id == 2 && !browse_.running() && gui.host().linkSufami(selectedFile()))
+        gui.closeWindow(WindowId::Load);
 }
 
 // --- Loading ----------------------------------------------------------------------------------
 
-void LoadScreen::changeDir(Gui& gui, const fs::path& dir) {
-    gui.settings().load.dir = platform::pathToUtf8(dir);
-    refresh(gui);
+void LoadScreen::changeDir(Gui& gui, const fs::path& dir) { refresh(gui, dir); }
+
+fs::path LoadScreen::selectedFile() const {
+    if (dirPane_ || cursor_ < 0 || cursor_ >= static_cast<int>(list_.names.size())) return {};
+    return list_.dir / platform::pathFromUtf8(list_.names[at(cursor_)]);
 }
 
 void LoadScreen::loadFile(Gui& gui, std::size_t index) {
     const auto path = list_.dir / platform::pathFromUtf8(list_.names[index]);
     const std::string shown = list_.shown[index];
-    if (!gui.host().loadGame(path)) return;
-    gui.rememberGame(path, shown);
-    gui.closeWindow(WindowId::Load);
+    gui.host().requestGame(path, [&gui, path, shown] {
+        gui.rememberGame(path, shown);
+        gui.closeWindow(WindowId::Load);
+    });
 }
 
 void LoadScreen::chooseEntry(Gui& gui) {
@@ -383,6 +478,8 @@ void LoadScreen::chooseEntry(Gui& gui) {
         if (dirCursor_ >= 0 && dirCursor_ < static_cast<int>(list_.dirs.size())) {
             changeDir(gui, list_.dirs[at(dirCursor_)].target);
         }
+    } else if (list_.unavailable) {
+        refresh(gui);
     } else if (cursor_ >= 0 && cursor_ < static_cast<int>(list_.names.size())) {
         loadFile(gui, at(cursor_));
     }
@@ -390,32 +487,35 @@ void LoadScreen::chooseEntry(Gui& gui) {
 
 void LoadScreen::enterTyped(Gui& gui) {
     std::string text = std::exchange(typed_, {});
-    if (!text.empty()) {
-        if (text.size() > 1 && (text.back() == '/' || text.back() == '\\')) text.pop_back();
-        fs::path p = platform::pathFromUtf8(text);
-        if (p.is_relative()) p = list_.dir / p;
-        std::error_code ec;
-        const fs::path real = fs::canonical(p, ec);
-        if (!ec && fs::is_directory(real, ec)) {
-            changeDir(gui, real);
-            return;
-        }
-        if (systems::isSwitchExtension(file::extensionLower(p))) {
-            // Let the launcher report a missing Switch file instead of opening another entry.
-            // Pass the requested path so a symlink's extension still selects Eden.
-            if (gui.host().loadGame(p)) {
-                gui.rememberGame(p);
-                gui.closeWindow(WindowId::Load);
-            }
-            return;
-        }
-        if (!ec) {
-            // A typed libretro file name loads directly, without touching the recent list.
-            gui.host().loadGame(real);
-            return;
-        }
+    if (text.empty()) {
+        if (!browse_.running()) chooseEntry(gui);
+        return;
     }
-    chooseEntry(gui);
+    auto path = platform::pathFromUtf8(text);
+    if (path.has_relative_path() && !path.has_filename()) path = path.parent_path();
+    const bool explicitPath = path.has_parent_path() || path.has_extension();
+    if (path.is_relative()) {
+        const auto base =
+            list_.dir.empty() ? platform::pathFromUtf8(gui.settings().load.dir) : list_.dir;
+        path = base / path;
+    }
+    const bool background = gui.host().browseFilesInBackground();
+    browse(gui,
+           [path = std::move(path), options = listOptions(gui), background,
+            explicitPath](library::FileProgress& progress) -> BrowseResult {
+               std::error_code ec;
+               const fs::path real = fs::canonical(path, ec);
+               if (progress.cancel) return {};
+               if (!ec && fs::is_directory(real, ec)) {
+                   return readListing(real, options, !background, progress);
+               }
+               // Keep the requested Switch extension so a symlink still selects Eden.
+               if (systems::isSwitchExtension(file::extensionLower(path)))
+                   return TypedFile{path, true};
+               if (!ec) return TypedFile{real};
+               if (background && explicitPath) return TypedFile{path};
+               return {};
+           });
 }
 
 // --- Keys -------------------------------------------------------------------------------------
@@ -425,7 +525,7 @@ bool LoadScreen::navigate(GuiKey key) {
     switch (key) {
     case GuiKey::Left:
     case GuiKey::Right:
-        if (list_.names.empty() || list_.dirs.empty()) return false;
+        if ((list_.names.empty() && !list_.unavailable) || list_.dirs.empty()) return false;
         typed_.clear();
         dirPane_ = !dirPane_;
         return true;
@@ -505,7 +605,7 @@ void LoadScreen::key(Gui& gui, GuiKey key, char character, char) {
         enterTyped(gui);
         return;
     }
-    if (navigate(key)) return;
+    if (!browse_.running() && navigate(key)) return;
     if (key == GuiKey::Backspace) {
         if (!typed_.empty()) {
             gui.resetFlash();
@@ -516,7 +616,7 @@ void LoadScreen::key(Gui& gui, GuiKey key, char character, char) {
     if (key == GuiKey::Character && typed_.size() < 36) {
         gui.resetFlash();
         typed_ += character;
-        jump();
+        if (!browse_.running()) jump();
     }
 }
 
