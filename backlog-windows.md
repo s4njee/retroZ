@@ -710,8 +710,8 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   GX. Bundled Mesen also ran the local 2048 homebrew for 120 windowed frames. The
   headless default-profile check passed. The windowed check skipped the comparison
   while other retroZ sessions were active. Logs are in `out/windows-disc-open`.
-- Offline OneDrive recovery remains open. Both requested ROM roots were absent in Ubuntu
-  and Arch WSL and on the Windows drives.
+- Both requested ROM roots were absent in Ubuntu and Arch WSL and on the Windows drives.
+  [Later OneDrive recovery test](#opening-games-from-windows-cloud-files-placeholders)
 
 ### Cancelling a live Windows SMB open
 
@@ -954,6 +954,15 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
   were removed. The real provider was online for this run.
   [OneDrive Library log](out/windows-soak/onedrive/library-profile/retroz.log)
   · [Files On-Demand commands](https://learn.microsoft.com/en-us/onedrive/files-on-demand-windows)
+- On Windows 11 build 26300, the exact hosted PR ZIP with SHA-256
+  `6dacda60fbcb349398b131ecda9535a17d49af964d0458393ee60a6f6ee05d85` listed a generated
+  Unicode NES cartridge while it was still online-only. The test closed the personal
+  OneDrive sync client before confirming the download. retroZ named the file and offered
+  **Retry** while the window responded to Windows messages. The cartridge still required
+  recall. After restarting OneDrive, **Retry** hydrated the file and launched it with bundled
+  Mesen. The hydrated bytes matched the fixture. The test left OneDrive running and removed
+  its generated file and folder.
+  [Offline OneDrive and Retry log](out/windows-soak/onedrive-unavailable/5bb63c2c/profile/retroz.log)
 
 ### Windows reduced motion in the Library
 
@@ -1386,7 +1395,7 @@ checks. The [AMD measurements](#windows-2048-gameplay-soak) cover 60 Hz and 120 
 
 **SW6.1** As a player, I want a session to survive ordinary Windows desktop changes.
 
-- [ ] Open the same game by drag and drop, **Add folder**, the Classic loader and a quoted
+- [x] Open the same game by drag and drop, **Add folder**, the Classic loader and a quoted
       CLI path. Cover Unicode, long paths, a second drive, a disconnected share and an
       offline OneDrive file. An unavailable file should give a recovery action and leave
       the library responsive.

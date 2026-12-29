@@ -96,10 +96,11 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
 
       - name: Set up software OpenGL for CTest
-        if: runner.os == 'Windows' && runner.arch == 'X64'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa"
+          $driver = packaging/windows/software-gl.ps1 -OutputDirectory "$env:RUNNER_TEMP/retroz-mesa" `
+              -Architecture $env:RUNNER_ARCH.ToLowerInvariant()
           "SDL_OPENGL_LIBRARY=$(Join-Path $driver 'opengl32.dll')" >> $env:GITHUB_ENV
           'GALLIUM_DRIVER=llvmpipe', 'LP_NUM_THREADS=4' >> $env:GITHUB_ENV
           $driver >> $env:GITHUB_PATH
@@ -110,6 +111,7 @@ jobs:
         run: ctest --preset ${{ matrix.preset }}
 
       - name: Run an NES test program with ARM64 Mesen
+        id: arm64_mesen
         if: ${{ !cancelled() && matrix.preset == 'windows-arm64-release' && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -140,12 +142,35 @@ jobs:
             throw 'The native ARM64 Mesen run did not reach 120 frames.'
           }
 
+      - name: Run windowed ARM64 Mesen with Mesa
+        if: ${{ !cancelled() && steps.arm64_mesen.outcome == 'success' }}
+        shell: pwsh
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          $work = 'build/windows-arm64-release/mesen-smoke'
+          $core = (Resolve-Path "$work/cores/mesen_libretro.dll").Path
+          $rom = (Resolve-Path "$work/roms/loop.nes").Path
+          $play = @('--frames', '120', '--hash', '--core', $core,
+                    '--data-dir', "$work/windowed player data", $rom)
+          & build/windows-arm64-release/retroz.exe @play 2>&1 | Tee-Object -FilePath "$work/windowed.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $trace = Get-Content "$work/windowed.log" -Raw
+          $headless = Get-Content "$work/retroz.log" -Raw
+          $frameHash = [regex]::Match($headless, '(?m)^frame-hash: [0-9a-f]+').Value
+          if (!$frameHash -or $trace -notmatch '(?m)OpenGL .*llvmpipe' -or !$trace.Contains($frameHash) -or
+              $trace -notmatch '(?m)^frames: 120\r?$') {
+            throw 'Windowed ARM64 Mesen did not render the same 120 frames with Mesa llvmpipe.'
+          }
+
       - name: Upload ARM64 gameplay log
         if: always() && matrix.preset == 'windows-arm64-release'
         uses: actions/upload-artifact@v4
         with:
           name: windows-arm64-mesen
-          path: build/windows-arm64-release/mesen-smoke/retroz.log
+          path: |
+            build/windows-arm64-release/mesen-smoke/retroz.log
+            build/windows-arm64-release/mesen-smoke/windowed.log
           if-no-files-found: ignore
 
       - name: OpenGL sanitizer tests (Xvfb)

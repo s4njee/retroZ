@@ -61,7 +61,22 @@ for the smoke test so an existing x64 installation can keep its own cores.
 python .\tools\fetch-cores.py --platform windows-arm64 --out build\arm64-smoke\cores
 python .\tools\make-test-roms.py build\arm64-smoke\roms
 .\build\windows-arm64-release\retroz.exe --headless --frames 120 --hash --verbose `
+    --core build\arm64-smoke\cores\mesen_libretro.dll `
     --data-dir build\arm64-smoke build\arm64-smoke\roms\loop.nes
+```
+
+On an ARM64 test machine without OpenGL 3.3, run the windowed checks with the pinned
+Mesa software driver. These environment variables apply to the current PowerShell session.
+[ApiTrace Mesa build](https://github.com/apitrace/build-mesa/releases/tag/26.3.1-1)
+
+```powershell
+$driver = .\packaging\windows\software-gl.ps1 -Architecture arm64
+$env:SDL_OPENGL_LIBRARY = Join-Path $driver 'opengl32.dll'
+$env:GALLIUM_DRIVER = 'llvmpipe'
+ctest --preset windows-arm64-release
+.\build\windows-arm64-release\retroz.exe --frames 120 --hash `
+    --core build\arm64-smoke\cores\mesen_libretro.dll `
+    --data-dir build\arm64-smoke-windowed build\arm64-smoke\roms\loop.nes
 ```
 
 The native build and core are available for evaluation. ARM64 runtime and
@@ -214,7 +229,8 @@ You can select another game once you cancel, even if the first check is still wa
 its drive. The current game stays available to resume. If a game file or a track named by a
 cue sheet or playlist is unavailable, the library shows its path. Reconnect a network
 share or drive in File Explorer, or make a OneDrive file available offline. When Explorer
-can reach the file, choose **Retry** in the library.
+can reach the file, choose **Retry** in the library. If the OneDrive sync client is closed,
+start OneDrive from the Start menu before retrying an online-only file.
 
 The library can list Files On-Demand games while their contents are still online-only.
 Choose **Download and play** to let OneDrive fetch the game. For offline play, right-click
