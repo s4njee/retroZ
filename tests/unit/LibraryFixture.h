@@ -66,6 +66,8 @@ struct LibraryFixture {
     std::filesystem::path picture(unsigned seed, unsigned width = 256, unsigned height = 224) {
         const auto path =
             dir.path() / ("picture" + std::to_string(seed) + "x" + std::to_string(width) + ".png");
+        // The view may be reading it in the background, and Windows can't replace an open file.
+        if (std::filesystem::exists(path)) return path;
         video::Frame f;
         f.width = width;
         f.height = height;
